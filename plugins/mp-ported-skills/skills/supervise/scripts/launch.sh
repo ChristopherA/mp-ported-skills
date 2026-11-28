@@ -196,6 +196,8 @@ set -u
 . "$(dirname -- "$0")/own-repo.sh"
 . "$(dirname -- "$0")/protected.sh"
 . "$(dirname -- "$0")/distribution-repo.sh"
+. "$(dirname -- "$0")/tracker.sh"
+. "$(dirname -- "$0")/ticket.sh"
 . "$(dirname -- "$0")/../../../scripts/session-tag.sh"
 
 DIR=""
@@ -215,8 +217,8 @@ while [ $# -gt 0 ]; do
         --continue) need_value "$@"; CONTINUE="$2"; shift 2 ;;
         --dist-start) need_value "$@"; DIST_CONTINUE="$2"; shift 2 ;;
         --help)
-            printf 'Usage: launch.sh --dir DIR --ticket N [--model MODEL] [--effort LEVEL] [--continue START [--dist-start DIST_START]]\n'
-            printf 'Starts /mattpocock-skills:implement #N as a background session in DIR. Outputs: its short id\n'
+            printf 'Usage: launch.sh --dir DIR --ticket N|SLUG#NN [--model MODEL] [--effort LEVEL] [--continue START [--dist-start DIST_START]]\n'
+            printf 'Starts /mattpocock-skills:implement #N (or SLUG#NN on Local Markdown) as a background session in DIR. Outputs: its short id\n'
             exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 1 ;;
     esac
@@ -225,9 +227,10 @@ done
 fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 [ -n "$DIR" ] || fail "--dir is required"
 [ -d "$DIR" ] || fail "not a directory: $DIR"
-case $TICKET in
-    '' | *[!0-9]*) fail "--ticket needs an issue number, not '$TICKET'" ;;
-esac
+ticket_kind "$TICKET" >/dev/null ||
+    fail "--ticket needs an issue number or a <feature-slug>#<NN> id, not '$TICKET'"
+REF=$(ticket_ref "$TICKET")
+KEY=$(ticket_key "$TICKET")
 case $MODEL in
     *haiku*) fail "$MODEL has no auto mode, so its session would stop at the first permission prompt; use a model that supports auto mode" ;;
 esac
@@ -277,7 +280,7 @@ check_repo() {
 }
 check_repo "$DIR" ""
 project_default=$default
-PROMPT="/mattpocock-skills:implement #$TICKET"
+PROMPT="/mattpocock-skills:implement $REF"
 start=$(git -C "$DIR" rev-parse --short HEAD)
 if [ -n "$CONTINUE" ]; then
     short=$(git -C "$DIR" rev-parse -q --verify --short "$CONTINUE^{commit}") ||
@@ -316,6 +319,23 @@ fi
 printf 'setup: %s %s\n' "$SUPERVISION" "$supervision" >&2
 [ -z "$missing" ] ||
     fail "$top lacks $missing; /setup-matt-pocock-skills writes them $you_type; not launched"
+
+# The tracker (#235), as resuming's state.sh reads it: GitHub takes an issue
+# number, Local Markdown a <feature-slug>#<NN> id whose file must exist, and
+# any other backend is refused, since its tickets cannot be read.
+backend=$(tracker_backend "$top/docs/agents/issue-tracker.md")
+case $backend in
+    github | local) ;;
+    *) fail "$top's docs/agents/issue-tracker.md names a tracker that is neither GitHub nor Local Markdown (backend $backend), so /supervise cannot read its tickets; not launched" ;;
+esac
+if ! why=$(ticket_check "$backend" "$TICKET"); then
+    [ "$backend" = local ] && tname="a Local Markdown" || tname="a GitHub"
+    fail "--ticket on $tname tracker needs $why; not launched"
+fi
+ticket_path=""
+if [ "$backend" = local ]; then
+    ticket_path=$(ticket_file "$top" "$TICKET") || fail "$ticket_path in $top; not launched"
+fi
 
 # The Distribution repo (#125), named on origin's default branch, read once
 # here and kept for the run. distribution.sh passes its own notes (a copy
@@ -361,7 +381,7 @@ fi
 if [ -n "$CONTINUE" ]; then
     work="Its commits since $start"
     [ -z "$DIST_CONTINUE" ] || work="$work, its commits since $dist_start in Distribution repo $DIST,"
-    PROMPT="$PROMPT continues: an earlier worker on #$TICKET passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. $work and its capture's notes on #$TICKET are the work so far: build on them and finish the ticket."
+    PROMPT="$PROMPT continues: an earlier worker on $REF passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. $work and its capture's notes on $REF are the work so far: build on them and finish the ticket."
 fi
 default=$project_default
 
@@ -449,8 +469,21 @@ fi
 This Project's tracker is Local Markdown, so issue-close, issue-comment, issue-create, label and sub-issue are not shared actions here: a tracker write is an edit to a ticket file, committed like any other change and seen by nobody until git push, so make it and commit it without asking or waiting. A gh issue or gh api command is not a tracker write here, and no grant covers one."
 GRANTS="$GRANTS
 A shared action no grant covers (git push, gh pr create, gh pr merge, gh issue close, gh issue comment, gh issue create, a gh api link or reorder of a sub-issue, a gh issue edit) is not yours to take: do not take it or try it. Finish and commit the rest of the work, then end your turn with one line naming the action you wait on, as \`Waiting on: git push origin $default\`."
-[ -z "$comment_granted" ] || [ -z "$sub_issue_granted" ] || GRANTS="$GRANTS
-Park the ticket instead of waiting when you reach a decision only the maintainer can make: a spec question, or a shared action no grant covers other than a push, an issue comment or a new issue, which /supervise asks the maintainer for after your turn ends. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-$TICKET\` (\`git branch parked-$TICKET\`), and run \`git reset --hard $start\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking, under a push grant or not. Post your question on #$TICKET under the issue-comment grant, as a comment whose first line is \`$park_heading\` and which names the branch. Move #$TICKET to the end of its parent's open sub-issues under the sub-issue grant: \`gh api repos/{owner}/{repo}/issues/$TICKET/parent\` names the parent (with none, skip this), and a PATCH to the parent's sub_issues/priority with sub_issue_id set to #$TICKET's id (the issue's \`id\` field, not its number) and after_id to the id of the last open child other than #$TICKET moves it. Then end your turn on one line, \`Parked: <your question>\`."
+if [ "$backend" = local ]; then
+    # On Local Markdown the park comment is a commit of the ticket file,
+    # made after the reset so it stays on the default branch, and a
+    # ticket has no order to move in (#235). Its form is park.sh's
+    # park_local_def, which state.sh reads.
+    parking=1
+    GRANTS="$GRANTS
+Park the ticket instead of waiting when you reach a decision only the maintainer can make: a spec question, or a shared action no grant covers other than a push, which /supervise asks the maintainer for after your turn ends. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-$KEY\` (\`git branch parked-$KEY\`), and run \`git reset --hard $start\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking, under a push grant or not. Then add your question to $ticket_path as its last comment under \`## Comments\` (the heading added at the end when it has none): a block whose first line opens \`**YYYY-MM-DD.** **Parked.**\` with today's date in UTC, which names the branch and holds no \`#\`-heading. Commit that file alone, after the reset, so the comment stays on the default branch; the ticket is not moved. Then end your turn on one line, \`Parked: <your question>\`."
+elif [ -n "$comment_granted" ] && [ -n "$sub_issue_granted" ]; then
+    parking=1
+    GRANTS="$GRANTS
+Park the ticket instead of waiting when you reach a decision only the maintainer can make: a spec question, or a shared action no grant covers other than a push, an issue comment or a new issue, which /supervise asks the maintainer for after your turn ends. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-$KEY\` (\`git branch parked-$KEY\`), and run \`git reset --hard $start\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking, under a push grant or not. Post your question on $REF under the issue-comment grant, as a comment whose first line is \`$park_heading\` and which names the branch. Move $REF to the end of its parent's open sub-issues under the sub-issue grant: \`gh api repos/{owner}/{repo}/issues/$TICKET/parent\` names the parent (with none, skip this), and a PATCH to the parent's sub_issues/priority with sub_issue_id set to $REF's id (the issue's \`id\` field, not its number) and after_id to the id of the last open child other than $REF moves it. Then end your turn on one line, \`Parked: <your question>\`."
+else
+    parking=""
+fi
 GRANTS="$GRANTS
 Read each file once: read a large file (over about 20KB, or a long one such as a SKILL.md or a test file) with Read in ranges, or grep -n it first and read the range you need, never whole with cat; read one file per call, since a result over the output limit is saved to a file and has to be read again; and do not print a file you have already read in this session unless it has changed since."
 # A worker that wanted the code before its change (a control run, a red
@@ -459,20 +492,36 @@ Read each file once: read a large file (over about 20KB, or a long one such as a
 # Distribution repo's "no new branch or worktree" line when there is one.
 GRANTS="$GRANTS
 For a copy of another commit (a control run, or a test shown failing on the code before your change), never run \`git worktree add\`: /supervise sees the new worktree and stops the run. Put one file back with \`git show <sha>:<path> > <path>\` and restore it after, or export the commit into a scratch folder under your job's directory, \$CLAUDE_JOB_DIR/tmp: \`mkdir -p <dir>; git -C <repo> archive <sha> | tar -x -C <dir>\`."
+# The held close (#186, #217). On Local Markdown the close is the ticket
+# file's Closed: line, which close.sh --pushed writes after the push
+# (#235): the worker still names it as \`gh issue close <id>\`, the form
+# Push on approval reads, and runs nothing.
+if [ -z "$DIST" ]; then
+    dist_close=""
+elif [ "$backend" = local ]; then
+    dist_close="Closing the ticket waits for the Distribution push (#186): while the Distribution repo holds commits its upstream lacks, do not add the Closed: line to $ticket_path. Name the close with the push only when the ticket's work is done, as \`Waiting on: git -C $DIST push origin $dist_default; gh issue close $TICKET\`, a line /supervise reads and runs no gh for; when work is left on the ticket, name the push alone, as \`Waiting on: git -C $DIST push origin $dist_default\` (#217). /supervise writes the Closed: line after the push lands."
+else
+    dist_close="Closing the ticket waits for the Distribution push, under an issue-close grant or not (#186): while the Distribution repo holds commits its upstream lacks, do not close it. Name the close with the push only when the ticket's work is done, as \`Waiting on: git -C $DIST push origin $dist_default; gh issue close $TICKET\`; when work is left on the ticket, name the push alone, as \`Waiting on: git -C $DIST push origin $dist_default\` (#217). /supervise closes the ticket after the push lands."
+fi
 [ -z "$DIST" ] || GRANTS="$GRANTS
 This Project's code lives in its Distribution repo, $DIST, named in docs/agents/distribution-repo.md. Make the ticket's code changes and commits there, by path (\`git -C $DIST\`), on its current branch, with no new branch or worktree; read the ticket and the Project's docs from this folder.
 A push in the Distribution repo is covered only by a distribution-push grant, never by push (#141). With none, do not push it: end your turn on \`Waiting on: git -C $DIST push origin $dist_default\`, or, when this Project's push waits too, on \`Waiting on: git push origin $default; git -C $DIST push origin $dist_default\`.
-Closing the ticket waits for the Distribution push, under an issue-close grant or not (#186): while the Distribution repo holds commits its upstream lacks, do not close it. Name the close with the push only when the ticket's work is done, as \`Waiting on: git -C $DIST push origin $dist_default; gh issue close $TICKET\`; when work is left on the ticket, name the push alone, as \`Waiting on: git -C $DIST push origin $dist_default\` (#217). /supervise closes the ticket after the push lands."
-[ -z "$DIST" ] || [ -z "$comment_granted" ] || [ -z "$sub_issue_granted" ] || GRANTS="$GRANTS
-When you park, park the Distribution repo the same way: put its commits on a local branch \`parked-$TICKET\` there (\`git -C $DIST branch parked-$TICKET\`), run \`git -C $DIST reset --hard $dist_start\`, and name both branches in the comment."
+$dist_close"
+[ -z "$DIST" ] || [ -z "$parking" ] || GRANTS="$GRANTS
+When you park, park the Distribution repo the same way: put its commits on a local branch \`parked-$KEY\` there (\`git -C $DIST branch parked-$KEY\`), run \`git -C $DIST reset --hard $dist_start\`, and name both branches in the comment."
 
 # The worker's name (#103, #171), in characters, not bytes, whatever the
 # locale.
-NAME="worker@#$TICKET"
+NAME="worker@$REF"
 [ -z "$CONTINUE" ] || NAME="$NAME (continued)"
 NAME="$NAME » ${top##*/} ($(session_tag "$CONFIG"))"
 NAME_MAX=80
-if title=$(cd "$DIR" && gh issue view "$TICKET" --json title --jq .title </dev/null 2>&1); then
+if [ "$backend" = local ]; then
+    # The file's `# ` title line (#235), with no gh call.
+    title=$(ticket_title "$top/$ticket_path")
+    if [ -n "$title" ]; then NAME="$NAME » $title"
+    else printf "note: %s has no \`# \` title line, so the worker's name leaves out the ticket's title\n" "$ticket_path" >&2; fi
+elif title=$(cd "$DIR" && gh issue view "$TICKET" --json title --jq .title </dev/null 2>&1); then
     [ -z "$title" ] || NAME="$NAME » $title"
 else
     printf "note: gh issue view %s failed (%s), so the worker's name leaves out the ticket's title\n" \

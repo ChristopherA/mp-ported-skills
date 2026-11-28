@@ -40,7 +40,7 @@ check() { # <name> <expected> <actual>
 
 # Every variable the scripts read, set or unset here, so the result does not
 # depend on the session running the test.
-unset FAKE_AGENTS_HANG MP_AGENTS_TIMEOUT FAKE_GROW MP_SUPERVISE_WAIT MP_RESUME_BUDGET CLAUDE_PROJECT_DIR FAKE_AGENTS_FAIL FAKE_BG_OUT FAKE_NO_STATE FAKE_STATE_FILTER FAKE_RM_FAIL FAKE_GH_TITLE FAKE_GH_FAIL CLAUDE_CODE_SESSION_ATTENDED
+unset FAKE_AGENTS_HANG MP_AGENTS_TIMEOUT FAKE_GROW MP_SUPERVISE_WAIT MP_RESUME_BUDGET CLAUDE_PROJECT_DIR FAKE_AGENTS_FAIL FAKE_BG_OUT FAKE_NO_STATE FAKE_STATE_FILTER FAKE_RM_FAIL FAKE_GH_TITLE FAKE_GH_FAIL FAKE_GH_99 CLAUDE_CODE_SESSION_ATTENDED
 cfg="$work/config"
 mkdir -p "$cfg/plugins/cache/mkt/mattpocock-skills/1.2.3/skills/engineering/implement"
 touch "$cfg/plugins/cache/mkt/mattpocock-skills/1.2.3/skills/engineering/implement/SKILL.md"
@@ -746,6 +746,9 @@ fi
 # folder; the fake serves FAKE_GH_TITLE, or fails with FAKE_GH_FAIL.
 cat >"$work/bin/gh" <<'EOF'
 #!/bin/sh
+# FAKE_GH_99 names a log: a call is logged there and exits 99, as a Local
+# Markdown tracker's launch must make none (#235).
+[ -z "${FAKE_GH_99:-}" ] || { printf '%s\n' "$*" >>"$FAKE_GH_99"; exit 99; }
 printf '%s\n' "$*" >"$FAKE_DIR/gh-args"; pwd -P >"$FAKE_DIR/gh-cwd"
 [ -z "${FAKE_GH_FAIL:-}" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
 case "$1 $2" in
@@ -1493,13 +1496,15 @@ lgranted_git() { git -C "$lgranted" -c commit.gpgsign=false -c user.name=t -c us
 tracker_docs "$lgranted"
 echo '# Issue tracker: Local Markdown' >"$lgranted/docs/agents/issue-tracker.md"
 printf '# Supervision\n\n## Grants\n\n- push: to main, once tests pass\n- issue-comment: findings\n- sub-issue: under its parent\n' >"$lgranted/docs/agents/supervision.md"
-lgranted_git add docs
+mkdir -p "$lgranted/.scratch/api/issues"
+printf '# Add the local thing\n\nStatus: ready-for-agent\n\nBody.\n' >"$lgranted/.scratch/api/issues/02-add-thing.md"
+lgranted_git add docs .scratch
 lgranted_git commit -m grants
 lgranted_git remote add origin "$work/lgranted.git"
 lgranted_git push origin main
 lgranted_git remote set-head origin main
 local_commits="This Project's tracker is Local Markdown, so issue-close, issue-comment, issue-create, label and sub-issue are not shared actions here: a tracker write is an edit to a ticket file, committed like any other change and seen by nobody until git push, so make it and commit it without asking or waiting. A gh issue or gh api command is not a tracker write here, and no grant covers one."
-out=$(launch_in "$lgranted" --ticket 56 2>/dev/null); rc=$?
+out=$(launch_in "$lgranted" --ticket 'api#02' 2>/dev/null); rc=$?
 grants_text=$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d')
 check "launch local: exit 0" "0 c2a368ee" "$rc $out"
 check "launch local: lists only the push grant" "- push: to main, once tests pass" \
@@ -1508,8 +1513,8 @@ check "launch local: says tracker writes are commits" "$local_commits" \
     "$(printf '%s\n' "$grants_text" | grep "^This Project's tracker is Local Markdown")"
 check "launch local: grant.sh's line is never a citation" "" \
     "$(printf '%s\n' "$grants_text" | grep 'not a shared action on this tracker')"
-check "launch local: no comment form or park under grants that gate nothing" "" \
-    "$(printf '%s\n' "$grants_text" | grep -e '^Post a granted comment' -e '^Park ')"
+check "launch local: no comment form under grants that gate nothing" "" \
+    "$(printf '%s\n' "$grants_text" | grep -e '^Post a granted comment')"
 check "launch with grants on GitHub: no Local Markdown line" "" \
     "$(launch_in "$checked" --ticket 56 2>/dev/null >/dev/null; sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep "^This Project's tracker")"
 command rm -f "$(git -C "$checked" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
@@ -1518,11 +1523,79 @@ command rm -f "$(git -C "$lgranted" rev-parse --path-format=absolute --git-path 
 printf '# Supervision\n' >"$lgranted/docs/agents/supervision.md"
 lgranted_git commit -am 'no grants'
 lgranted_git push origin main
-launch_in "$lgranted" --ticket 56 >/dev/null 2>&1
+launch_in "$lgranted" --ticket 'api#02' >/dev/null 2>&1
 check "launch local, no grants: the line follows the no-grants text" "$(printf '%s\n' "$no_grants" | head -n 1)
 $local_commits" \
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | sed -n 1,2p)"
 command rm -f "$(git -C "$lgranted" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
+
+# On a Local Markdown tracker (#235) the ticket is a `<feature-slug>#<NN>`
+# id: the worker is named from its file's `# ` title and prompted with the
+# id, and nothing calls gh, whose fake here logs and exits 99. The doc
+# mentions GitHub and still reads Local Markdown, from its title.
+lproj="$work/lproj"
+git init -q --bare "$work/lproj.git"
+git init -q -b main "$lproj"
+lproj_git() { git -C "$lproj" -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
+tracker_docs "$lproj"
+printf '# Issue tracker: Local Markdown\n\nTickets live in .scratch/. There are no GitHub Issues: never run gh issue against origin.\n' \
+    >"$lproj/docs/agents/issue-tracker.md"
+mkdir -p "$lproj/.scratch/api/issues"
+printf '# Add the local thing\n\nStatus: ready-for-agent\n\nBody.\n' >"$lproj/.scratch/api/issues/02-add-thing.md"
+lproj_git add docs .scratch
+lproj_git commit -m seed
+lproj_git remote add origin "$work/lproj.git"
+lproj_git push -u origin main
+lproj_git remote set-head origin main
+lmarker=$(git -C "$lproj" rev-parse --path-format=absolute --git-path mp-supervise-worker)
+lstart=$(git -C "$lproj" rev-parse --short HEAD)
+: >"$work/gh99.log"
+llaunch() { # [args...] -- launch.sh --dir $lproj, gh logging to gh99.log and exiting 99
+    (export FAKE_GH_99="$work/gh99.log"; launch_in "$lproj" "$@")
+}
+out=$(llaunch --ticket 'api#02' 2>&1); rc=$?
+command rm -f "$lmarker"
+check "launch local id: exit 0" "0 c2a368ee" "$rc $out"
+check "launch local id: named from the file's title" "worker@api#02 » lproj (config) » Add the local thing" "$(name_of)"
+check "launch local id: prompted with the id" "/mattpocock-skills:implement api#02" "$(tail -n 1 "$fake/args")"
+check "launch local id: no gh call" "" "$(command cat "$work/gh99.log")"
+lpark="Park the ticket instead of waiting when you reach a decision only the maintainer can make: a spec question, or a shared action no grant covers other than a push, which /supervise asks the maintainer for after your turn ends. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-api-02\` (\`git branch parked-api-02\`), and run \`git reset --hard $lstart\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking, under a push grant or not. Then add your question to .scratch/api/issues/02-add-thing.md as its last comment under \`## Comments\` (the heading added at the end when it has none): a block whose first line opens \`**YYYY-MM-DD.** **Parked.**\` with today's date in UTC, which names the branch and holds no \`#\`-heading. Commit that file alone, after the reset, so the comment stays on the default branch; the ticket is not moved. Then end your turn on one line, \`Parked: <your question>\`."
+check "launch local id: told to park with a park comment, with no grant needed" "$lpark" \
+    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep '^Park ')"
+out=$(llaunch --ticket 'api#02' --continue "$lstart" 2>&1)
+command rm -f "$lmarker"
+check "launch local id --continue: the prompt names the id" "/mattpocock-skills:implement api#02 continues: an earlier worker on api#02 passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. Its commits since $lstart and its capture's notes on api#02 are the work so far: build on them and finish the ticket." \
+    "$(tail -n 1 "$fake/args")"
+check "launch local id --continue: the name says continued" "worker@api#02 (continued) » lproj (config) » Add the local thing" "$(name_of)"
+# A title line that is missing names the Project and id, with a note.
+printf 'Status: ready-for-agent\n\nNo title.\n' >"$lproj/.scratch/api/issues/03-untitled.md"
+lproj_git add .scratch
+lproj_git commit -m untitled
+out=$(llaunch --ticket 'api#03' 2>&1); rc=$?
+command rm -f "$lmarker"
+check "launch local id: no title still launches, with a note" "0 note: .scratch/api/issues/03-untitled.md has no \`# \` title line, so the worker's name leaves out the ticket's title
+c2a368ee" "$rc $out"
+check "launch local id: no title names the Project and id" "worker@api#03 » lproj (config)" "$(name_of)"
+# Refused, with nothing launched and no gh call: a number on Local
+# Markdown, an id with no file, and an id that is neither form.
+lrefused() { # <name> <ticket> <expected message>
+    out=$(llaunch --ticket "$2" 2>&1); rc=$?
+    check "launch local id: $1 refused" "1 $3" "$rc $out"
+    check "launch local id: $1 never launched" "no" "$([ -f "$fake/args" ] && echo yes || echo no)"
+}
+lrefused "an issue number" 56 "Error: --ticket on a Local Markdown tracker needs a Local Markdown id, <feature-slug>#<NN>, not '56'; not launched"
+lrefused "an id with no file" 'api#09' "Error: no ticket file .scratch/api/issues/09-*.md in $lproj; not launched"
+lrefused "an id with no number" 'api#x' "Error: --ticket needs an issue number or a <feature-slug>#<NN> id, not 'api#x'"
+check "launch local id: the refusals called no gh" "" "$(command cat "$work/gh99.log")"
+# A Local Markdown id is refused on GitHub, and a tracker that is neither
+# is refused with its backend named.
+out=$(launch --ticket 'api#02' 2>&1); rc=$?
+check "launch: a Local Markdown id on GitHub is refused" "1 Error: --ticket on a GitHub tracker needs an issue number, not 'api#02'; not launched" "$rc $out"
+printf '# Issue tracker: Jira\n' >"$lproj/docs/agents/issue-tracker.md"
+lproj_git commit -am jira
+out=$(llaunch --ticket 'api#02' 2>&1); rc=$?
+check "launch: another backend is refused, named" "1 Error: $lproj's docs/agents/issue-tracker.md names a tracker that is neither GitHub nor Local Markdown (backend other), so /supervise cannot read its tickets; not launched" "$rc $out"
+check "launch: another backend never launched" "no" "$([ -f "$fake/args" ] && echo yes || echo no)"
 
 # --- release.sh --------------------------------------------------------------
 printf 'c2a368ee\ndistribution\n' >"$marker"
