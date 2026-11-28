@@ -9,7 +9,11 @@
 #   3. reads the worker's shared actions, with actions.sh;
 #   4. takes the supervisor's glance, with glance.sh;
 #   5. writes the run record to RECORD, with record.sh;
-#   6. posts RECORD on the ticket, with `gh issue comment`, run in DIR.
+#   6. posts RECORD on the ticket, with `gh issue comment`, run in DIR; on a
+#      Local Markdown tracker (#235) it appends RECORD under the ticket
+#      file's `## Comments` instead, and commits that file alone, with no gh
+#      call. The worker is stopped and its marker released by then, so
+#      nothing in .scratch/ is written while it holds the checkout.
 # Each script's full output goes to the detail file, under a `== <step>`
 # heading.
 #
@@ -29,6 +33,8 @@
 #   post failed: <error>; the record is in RECORD
 #   post printed no URL; the record is in RECORD
 #                                      gh exited 0 with no https: line
+# On Local Markdown the post's failures read `post failed: <why>; the record
+# is in RECORD`, as for gh, and <url> below is `<ticket file> at <sha>`.
 # then `record <url>` when the record was posted, `shared actions: none` or
 # `shared actions: N, listed in the record`, and `glance: <reading>`.
 # When there is none of those, it prints one line instead:
@@ -40,7 +46,7 @@
 # it runs, so they come with every run.
 #
 # Usage:
-#   finish.sh --dir DIR --id ID --start SHA --ticket N --record RECORD
+#   finish.sh --dir DIR --id ID --start SHA --ticket N|SLUG#NN --record RECORD
 #             [--cwd CWD] [--dist-start DIST_SHA]
 #             [--session SESSION_ID] [--session-dir SDIR]
 #             [--tmux | --pane 'SESSION WINDOW TAB'] [--detail PATH]
@@ -61,6 +67,8 @@
 # failed or an option is wrong.
 
 set -u
+. "$(dirname -- "$0")/tracker.sh"
+. "$(dirname -- "$0")/ticket.sh"
 
 DIR=""
 CWD=""
@@ -106,10 +114,23 @@ fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 [ -n "$START" ] || fail "--start is required"
 [ -n "$TICKET" ] || fail "--ticket is required"
 [ -n "$RECORD" ] || fail "--record is required"
-case $TICKET in *[!0-9]*) fail "--ticket needs an issue number, not '$TICKET'" ;; esac
+ticket_kind "$TICKET" >/dev/null || fail "--ticket needs an issue number or a <feature-slug>#<NN> id, not '$TICKET'"
 [ -z "$TMUX_VIEW" ] || [ -z "$PANE" ] || fail "--tmux and --pane are exclusive"
 [ -d "$DIR" ] || fail "not a directory: $DIR"
 [ -n "$CWD" ] || CWD=$DIR
+# The tracker (#235): Local Markdown takes a <feature-slug>#<NN> id whose
+# file is in the Project, and the record is a commit of that file.
+backend=$(ticket_backend_of "$DIR")
+case $backend in
+    github | local) why=$(ticket_check "$backend" "$TICKET") ||
+        fail "--ticket on this tracker needs $why" ;;
+    *) [ "$(ticket_kind "$TICKET")" = github ] ||
+        fail "--ticket '$TICKET' is a Local Markdown id, but $DIR's docs/agents/issue-tracker.md does not name a Local Markdown tracker (backend $backend)" ;;
+esac
+if [ "$backend" = local ]; then
+    top=$(git -C "$DIR" rev-parse --show-toplevel)
+    ticket_path=$(ticket_file "$top" "$TICKET") || fail "$ticket_path in $top"
+fi
 [ -n "$DETAIL" ] || DETAIL="$(dirname -- "$RECORD")/finish-$ID.txt"
 # The post runs in DIR, so keep the record and detail paths absolute.
 case $RECORD in /*) ;; *) RECORD="$PWD/$RECORD" ;; esac
@@ -180,13 +201,32 @@ fi
 run glance sh "$here/../../glance/scripts/glance.sh" "$SDIR" "$SESSION"
 glance=$(head -n 1 "$tmp/out")
 
+# post_local: RECORD appended to the ticket file and committed alone (#235).
+# A file that already holds changes not committed is left as it is, since
+# the commit would take them too.
+post_local() {
+    if [ -n "$(git -C "$top" status --porcelain -- "$ticket_path" 2>&1)" ]; then
+        flag "post failed: $ticket_path has changes not committed, so the record was not added; the record is in $RECORD"
+        return
+    fi
+    ticket_append "$top/$ticket_path" "$RECORD"
+    if run post ticket_commit "$top" "$ticket_path" "Record the supervised run of $TICKET"; then
+        url="$ticket_path at $(head -n 1 "$tmp/out")"
+    else
+        git -C "$top" checkout -q HEAD -- "$ticket_path" 2>/dev/null
+        flag "post failed: $(why); the record is in $RECORD"
+    fi
+}
+
 # 5 and 6. The record, and its post.
 url=""
 set -- --id "$ID" --dir "$CWD" --project "$DIR" --start "$START" --ticket "$TICKET" --supervisor "$SESSION"
 [ -z "$DIST_START" ] || set -- "$@" --dist-start "$DIST_START"
 if run record.sh sh "$here/record.sh" "$@"; then
     if command cp "$tmp/out" "$RECORD" 2>"$tmp/err"; then
-        if (cd "$DIR" && run post gh issue comment "$TICKET" --body-file "$RECORD"); then
+        if [ "$backend" = local ]; then
+            post_local
+        elif (cd "$DIR" && run post gh issue comment "$TICKET" --body-file "$RECORD"); then
             url=$(sed -n '/^https:/p' "$tmp/out" | tail -n 1)
             [ -n "$url" ] || flag "post printed no URL; the record is in $RECORD"
         else

@@ -32,7 +32,7 @@ check() { # <name> <expected> <actual>
 
 # Every variable the scripts read, set or unset here, so the result does not
 # depend on the session running the test.
-unset MP_SMART_ZONE_K CLAUDE_CODE_SESSION_ID FAKE_AGENTS FAKE_GH_FAIL FAKE_GH_NOURL WORKSTREAM_KIT_CONTEXT_DIR CLAUDE_CODE_SESSION_ATTENDED TMUX MP_SESSION_TITLE
+unset MP_SMART_ZONE_K CLAUDE_CODE_SESSION_ID FAKE_AGENTS FAKE_GH_FAIL FAKE_GH_NOURL FAKE_GH_99 WORKSTREAM_KIT_CONTEXT_DIR CLAUDE_CODE_SESSION_ATTENDED TMUX MP_SESSION_TITLE
 cfg="$work/config"
 mkdir -p "$cfg"
 export CLAUDE_CONFIG_DIR="$cfg"
@@ -51,6 +51,7 @@ esac
 EOF
 cat >"$work/bin/gh" <<EOF
 #!/bin/sh
+[ -z "\${FAKE_GH_99:-}" ] || { printf '%s\n' "\$*" >>"$work/gh-99"; exit 99; }
 case "\$1 \$2" in
     "issue view") echo OPEN; exit 0 ;;
     "issue comment") ;;
@@ -244,6 +245,76 @@ check "finish: another worker's marker exits 1" "1" "$rc"
 check "finish: another worker's marker says so" "stop failed: the marker in $work/granted names worker 7a6a0741, not c2a368ee; not stopped
 detail $work/out/finish-c2a368ee.txt" "$out"
 check "finish: another worker's marker, nothing stopped" "" "$(grep '^stop' "$work/claude-calls" 2>/dev/null)"
+
+# --- a Local Markdown tracker (#235) ----------------------------------------
+# The record is appended under the ticket file's ## Comments, in the comment
+# form state.sh reads, and committed alone, with no gh call (a fake gh that
+# exits 99). The repo's own config turns signing off for ticket_commit.
+project lm '- push: to main'
+lm=$work/lm
+git -C "$lm" config commit.gpgsign false
+git -C "$lm" config user.name t
+git -C "$lm" config user.email t@t
+echo '# Issue tracker: Local Markdown' >"$lm/docs/agents/issue-tracker.md"
+mkdir -p "$lm/.scratch/api/issues"
+printf '# Add the endpoint\n\nStatus: ready-for-agent\n\nPriority: Medium.\n\nThe body.\n' >"$lm/.scratch/api/issues/02-add-endpoint.md"
+repo_git "$lm" add docs .scratch
+repo_git "$lm" commit -q -m "a Local Markdown ticket"
+repo_git "$lm" push -q origin main 2>/dev/null
+lstart=$(git -C "$lm" rev-parse HEAD~2)
+lmfinish() {
+    (export FAKE_GH_99=1; sh "$scripts/finish.sh" --dir "$lm" --id c2a368ee --start "$lstart" --ticket 'api#02' \
+        --record "$work/out/run-record-api.md" --session "$sid" --session-dir "$work" \
+        --settle 0 --interval 0 "$@" </dev/null 2>&1)
+}
+worker lm
+command rm -f "$work/gh-99"
+before=$(git -C "$lm" rev-parse HEAD)
+out=$(lmfinish); rc=$?
+tf=.scratch/api/issues/02-add-endpoint.md
+sha=$(git -C "$lm" rev-parse --short HEAD)
+check "finish local: exits 0" "0" "$rc"
+check "finish local: names the file and commit" "clean $tf at $sha; shared actions: 2, listed in the record; glance: $glance" \
+    "$(printf '%s\n' "$out" | head -n 1)"
+check "finish local: no gh call" "" "$(command cat "$work/gh-99" 2>/dev/null)"
+check "finish local: one commit" "$before" "$(git -C "$lm" rev-parse HEAD~1)"
+check "finish local: the commit changes only the ticket file" "$tf" "$(git -C "$lm" show --format= --name-only HEAD)"
+check "finish local: the tree is clean" "" "$(git -C "$lm" status --porcelain)"
+check "finish local: a Comments heading added" "1" "$(grep -cx '## Comments' "$lm/$tf")"
+check "finish local: the record opens a dated comment" "1" \
+    "$(grep -cE '^\*\*[0-9]{4}-[0-9]{2}-[0-9]{2}\.\*\* \*\*Supervised run of api#02\.\*\*$' "$lm/$tf")"
+check "finish local: the record holds no heading" "0" "$(sed -n '/^## Comments$/,$p' "$lm/$tf" | sed 1d | grep -c '^#')"
+check "finish local: the record's lines are in the file" "1" "$(grep -cFx -- "- worker: c2a368ee, claude-sonnet-5" "$lm/$tf")"
+check "finish local: the body is kept" "1" "$(grep -cx 'The body.' "$lm/$tf")"
+check "finish local: state.sh reads it as a run record" "1" \
+    "$(. "$scripts/park.sh"; . "$scripts/ticket.sh"; ticket_comments "$lm/$tf" | jq -r 'select(test("^\\*\\*[0-9-]+\\.\\*\\* \\*\\*Supervised run of "))' | grep -c 'Supervised run')"
+
+# A second run appends below the first, under the same heading.
+worker lm
+out=$(lmfinish)
+check "finish local: a second record, one heading" "1 2" \
+    "$(grep -cx '## Comments' "$lm/$tf") $(grep -c 'Supervised run of api#02' "$lm/$tf")"
+
+# A ticket file with changes not committed is left as it is.
+worker lm
+echo 'an edit' >>"$lm/$tf"
+before=$(git -C "$lm" rev-parse HEAD)
+out=$(lmfinish)
+check "finish local: an uncommitted edit, no commit" "$before" "$(git -C "$lm" rev-parse HEAD)"
+check "finish local: an uncommitted edit says so" "post failed: $tf has changes not committed, so the record was not added; the record is in $work/out/run-record-api.md" \
+    "$(printf '%s\n' "$out" | head -n 1)"
+check "finish local: an uncommitted edit, the file untouched" "an edit" "$(tail -n 1 "$lm/$tf")"
+git -C "$lm" checkout -q -- "$tf"
+
+# Each backend refuses the other's id, before any stop.
+worker lm
+out=$(sh "$scripts/finish.sh" --dir "$lm" --id c2a368ee --start "$lstart" --ticket 56 --record "$work/out/r.md" </dev/null 2>&1); rc=$?
+check "finish local: an issue number refused" "1 Error: --ticket on this tracker needs a Local Markdown id, <feature-slug>#<NN>, not '56'" "$rc $out"
+out=$(sh "$scripts/finish.sh" --dir "$lm" --id c2a368ee --start "$lstart" --ticket 'api#09' --record "$work/out/r.md" </dev/null 2>&1); rc=$?
+check "finish local: a missing file refused" "1 Error: no ticket file .scratch/api/issues/09-*.md in $lm" "$rc $out"
+out=$(sh "$scripts/finish.sh" --dir "$work/granted" --id c2a368ee --start x --ticket 'api#02' --record "$work/out/r.md" </dev/null 2>&1); rc=$?
+check "finish: a Local Markdown id on no tracker doc refused" "1 Error: --ticket 'api#02' is a Local Markdown id, but $work/granted's docs/agents/issue-tracker.md does not name a Local Markdown tracker (backend none)" "$rc $out"
+check "finish local: refusals stopped nothing" "" "$(grep '^stop' "$work/claude-calls" 2>/dev/null)"
 
 # --- arguments -------------------------------------------------------------
 worker granted
