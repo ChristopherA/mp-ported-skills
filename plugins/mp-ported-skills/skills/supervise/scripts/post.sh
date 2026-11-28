@@ -31,12 +31,25 @@
 # name the post as the supervisor's, and record.sh to keep the worker's wait
 # for it off the waits on a human; a `note` line follows when that write
 # fails.
+#
+# On a Local Markdown tracker (docs/agents/issue-tracker.md, #235) a post is
+# a file edit and a commit scoped to it, with no gh call: --comment
+# <feature-slug>#<NN> appends the body under the ticket file's `## Comments`
+# as a comment dated today (UTC), and --create --folder <feature-slug>
+# writes .scratch/<feature-slug>/issues/<NN>-<slug>.md at the next free NN,
+# with `Status: needs-triage` and a `Labels:` line from --label. The first
+# line reads `post <action>: <file>`, the comment adds a `body` check that it
+# holds no `#`-heading (one would end the `## Comments` section) and a `file`
+# check that the ticket file holds no uncommitted changes, and the result
+# reads `posted <action> <file> at <sha>`.
+#
 # A post is refused in a background session (CLAUDE_CODE_SESSION_ATTENDED=0),
 # as push.sh refuses a push, though --check still runs there: there an issue
 # comment or new issue goes only on a standing grant.
 #
 # Usage:
-#   post.sh --dir DIR --id ID (--comment N | --create --title T [--label L]...)
+#   post.sh --dir DIR --id ID (--comment N|SLUG#NN
+#                              | --create --title T [--folder SLUG] [--label L]...)
 #           [--repo OWNER/REPO] --body-file FILE (--sweep CMD | --no-sweep)
 #           [--check]
 #
@@ -47,6 +60,8 @@
 set -u
 . "$(dirname -- "$0")/marker.sh"
 . "$(dirname -- "$0")/records.sh"
+. "$(dirname -- "$0")/tracker.sh"
+. "$(dirname -- "$0")/ticket.sh"
 
 DIR=""
 ID=""
@@ -54,6 +69,7 @@ COMMENT=""
 CREATE=0
 TITLE=""
 LABELS=""
+FOLDER=""
 REPO=""
 BODY=""
 SWEEP=""
@@ -71,12 +87,13 @@ while [ $# -gt 0 ]; do
         --label)     need_value "$@"; LABELS="$LABELS$2
 "; shift 2 ;;
         --repo)      need_value "$@"; REPO="$2"; shift 2 ;;
+        --folder)    need_value "$@"; FOLDER="$2"; shift 2 ;;
         --body-file) need_value "$@"; BODY="$2"; shift 2 ;;
         --sweep)     need_value "$@"; SWEEP="$2"; shift 2 ;;
         --no-sweep)  NO_SWEEP=1; shift ;;
         --check)     CHECK=1; shift ;;
         --help)
-            printf 'Usage: post.sh --dir DIR --id ID (--comment N | --create --title T [--label L]...) [--repo OWNER/REPO]\n'
+            printf 'Usage: post.sh --dir DIR --id ID (--comment N|SLUG#NN | --create --title T [--folder SLUG] [--label L]...) [--repo OWNER/REPO]\n'
             printf '               --body-file FILE (--sweep CMD | --no-sweep) [--check]\n'
             printf 'Checks a stopped worker'\''s issue comment or new issue and, without --check, posts it.\n'
             exit 0 ;;
@@ -90,7 +107,8 @@ if [ -n "$COMMENT" ] && [ "$CREATE" = 1 ]; then
     fail "give --comment N or --create, not both"
 fi
 [ -n "$COMMENT" ] || [ "$CREATE" = 1 ] || fail "--comment N or --create is required"
-case $COMMENT in *[!0-9]*) fail "--comment needs an issue number, not '$COMMENT'" ;; esac
+[ -z "$COMMENT" ] || ticket_kind "$COMMENT" >/dev/null ||
+    fail "--comment needs an issue number or a <feature-slug>#<NN> id, not '$COMMENT'"
 if [ "$CREATE" = 1 ]; then
     [ -n "$TITLE" ] || fail "--create needs --title"
 else
@@ -110,6 +128,26 @@ if [ "$CHECK" = 0 ] && [ "${CLAUDE_CODE_SESSION_ATTENDED:-1}" = 0 ]; then
 fi
 DIR=$(CDPATH= cd -- "$DIR" && pwd -P)
 git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git checkout: $DIR"
+
+# The tracker (#235). Local Markdown takes a <feature-slug>#<NN> id and a
+# --folder for a new ticket; GitHub takes neither.
+backend=$(ticket_backend_of "$DIR")
+if [ "$backend" = local ]; then
+    top=$(git -C "$DIR" rev-parse --show-toplevel)
+    [ -z "$REPO" ] || fail "--repo names a GitHub repo, and this tracker is Local Markdown"
+    if [ "$CREATE" = 1 ]; then
+        [ -n "$FOLDER" ] || fail "--create on a Local Markdown tracker needs --folder <feature-slug>"
+        ticket_kind "$FOLDER#01" >/dev/null || fail "--folder needs a <feature-slug>, not '$FOLDER'"
+        [ -d "$top/.scratch/$FOLDER" ] || fail "no folder .scratch/$FOLDER in $top"
+    else
+        why=$(ticket_check local "$COMMENT") || fail "--comment on this tracker needs $why"
+        ticket_path=$(ticket_file "$top" "$COMMENT") || fail "$ticket_path in $top"
+    fi
+else
+    [ -z "$FOLDER" ] || fail "--folder goes with --create on a Local Markdown tracker"
+    [ -z "$COMMENT" ] || [ "$(ticket_kind "$COMMENT")" = github ] ||
+        fail "--comment '$COMMENT' is a Local Markdown id, but $DIR's docs/agents/issue-tracker.md does not name a Local Markdown tracker (backend $backend)"
+fi
 
 # The command, as positional parameters, built only from the options.
 if [ "$CREATE" = 1 ]; then
@@ -141,6 +179,24 @@ quote() {
 }
 shown="gh"
 for w in "$@"; do shown="$shown $(quote "$w")"; done
+if [ "$backend" = local ] && [ "$CREATE" = 1 ]; then
+    # The next free NN in the folder, two digits at least, and a slug from
+    # the title.
+    last=0
+    for f in "$top/.scratch/$FOLDER/issues/"[0-9]*-*.md; do
+        [ -f "$f" ] || continue
+        n=${f##*/}; n=${n%%-*}
+        case $n in (*[!0-9]*) continue ;; esac
+        n=$(printf '%s\n' "$n" | sed 's/^0*//'); n=${n:-0}
+        [ "$n" -le "$last" ] || last=$n
+    done
+    nn=$(printf '%02d' $((last + 1)))
+    slug=$(printf '%s' "$TITLE" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9][^a-z0-9]*/-/g; s/^-//; s/-$//' | cut -c 1-50 | sed 's/-$//')
+    ticket_path=".scratch/$FOLDER/issues/$nn-${slug:-ticket}.md"
+    shown=$ticket_path
+elif [ "$backend" = local ]; then
+    shown=$ticket_path
+fi
 
 failed=0
 ok() { printf 'ok %s\n' "$1"; }
@@ -165,6 +221,17 @@ elif [ "$lines" = 1 ]; then
 else
     ok "body: $lines lines"
 fi
+if [ "$backend" = local ] && [ "$CREATE" = 0 ]; then
+    heading=$(grep -n '^#' "$BODY" | head -n 1 | cut -d: -f1)
+    if [ -n "$heading" ]; then
+        bad "body: line $heading is a #-heading, which would end the ticket file's ## Comments section"
+    fi
+    if [ -n "$(git -C "$top" status --porcelain -- "$ticket_path" 2>&1)" ]; then
+        bad "file: $ticket_path has changes not committed; commit or drop them first"
+    else
+        ok "file: $ticket_path has no changes not committed"
+    fi
+fi
 
 if [ "$NO_SWEEP" = 1 ]; then
     echo "skip sweep: --no-sweep given, the text was not swept"
@@ -185,16 +252,60 @@ fi
 [ "$failed" = 0 ] || exit 2
 [ "$CHECK" = 0 ] || exit 0
 
+# post_local: the file edit and its commit (#235); prints the result's
+# `<file> at <sha>`.
+post_local() {
+    pl_today=$(date -u +%Y-%m-%d)
+    if [ "$CREATE" = 1 ]; then
+        pl_labels=$(printf '%s' "$LABELS" | grep -vx 'needs-triage' | grep . | paste -sd, - | sed 's/,/, /g')
+        {
+            printf '# %s\n\nStatus: needs-triage\n' "$TITLE"
+            [ -z "$pl_labels" ] || printf 'Labels: %s\n' "$pl_labels"
+            printf '\n'
+            cat "$BODY"
+        } >"$top/$ticket_path" || return 1
+        pl_msg="Add ticket $FOLDER#$nn: $TITLE"
+    else
+        pl_block=$(mktemp) || return 1
+        ticket_comment_block "$pl_today" "$BODY" "$pl_block" &&
+            ticket_append "$top/$ticket_path" "$pl_block"
+        pl_rc=$?
+        rm -f "$pl_block"
+        [ "$pl_rc" = 0 ] || return 1
+        pl_msg="Comment on $COMMENT"
+    fi
+    if pl_sha=$(ticket_commit "$top" "$ticket_path" "$pl_msg"); then
+        printf '%s at %s\n' "$ticket_path" "$pl_sha"
+    else
+        if [ "$CREATE" = 1 ]; then
+            git -C "$top" rm -q --cached -- "$ticket_path" 2>/dev/null
+            rm -f "$top/$ticket_path"
+        else
+            git -C "$top" checkout -q HEAD -- "$ticket_path" 2>/dev/null
+        fi
+        return 1
+    fi
+}
+
 err=$(mktemp)
-if ! out=$(cd "$DIR" && gh "$@" </dev/null 2>"$err"); then
+if [ "$backend" = local ]; then
+    if ! url=$(post_local 2>"$err"); then
+        command cat "$err" >&2
+        command rm -f "$err"
+        printf 'Error: the %s to %s failed, and the file was put back\n' "$action" "$ticket_path" >&2
+        exit 3
+    fi
+    command rm -f "$err"
+elif ! out=$(cd "$DIR" && gh "$@" </dev/null 2>"$err"); then
     command cat "$err" >&2
     command rm -f "$err"
     printf 'Error: %s failed\n' "$shown" >&2
     exit 3
+else
+    command rm -f "$err"
+    url=$(printf '%s\n' "$out" | grep '^https\{0,1\}://' | tail -n 1)
+    [ -n "$url" ] || url=no-url
 fi
-command rm -f "$err"
-url=$(printf '%s\n' "$out" | grep '^https\{0,1\}://' | tail -n 1)
-[ -n "$url" ] || url=no-url
 echo "posted $action $url"
 record=$(records_path "$DIR" mp-supervise-posted)
 printf '%s %s %s %s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$action" "$url" >>"$record" ||

@@ -242,5 +242,103 @@ check "background: nothing posted" "no" "$([ -f "$work/gh-args" ] && echo yes ||
 out=$( (export CLAUDE_CODE_SESSION_ATTENDED=0; post --comment 139 --body-file "$body" --sweep "$sweep" --check) )
 check "background: --check still runs" "ok sweep: clean" "$(printf '%s\n' "$out" | tail -n 1)"
 
+# --- a Local Markdown tracker (#235) ----------------------------------------
+# A post is a file edit and one scoped commit, with no gh call: a gh that
+# exits 99 logs any call. The repo's own config turns signing off.
+lm="$work/lm"
+git init -q -b main "$lm"
+git -C "$lm" config commit.gpgsign false
+git -C "$lm" config user.name t
+git -C "$lm" config user.email t@t
+mkdir -p "$lm/docs/agents" "$lm/.scratch/api/issues" "$work/gh99"
+echo '# Issue tracker: Local Markdown' >"$lm/docs/agents/issue-tracker.md"
+printf '# Add the endpoint\n\nStatus: ready-for-agent\n\nThe body.\n' >"$lm/.scratch/api/issues/02-add-endpoint.md"
+printf '# Old one\n\nStatus: needs-info\n' >"$lm/.scratch/api/issues/09-old-one.md"
+git -C "$lm" add . && git -C "$lm" commit -q -m start
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/gh99-calls"\nexit 99\n' "$work" >"$work/gh99/gh"
+chmod +x "$work/gh99/gh"
+lmpost() { (PATH="$work/gh99:$PATH"; sh "$scripts/post.sh" --dir "$lm" --id 2da1baa1 "$@" </dev/null 2>&1); }
+tf=.scratch/api/issues/02-add-endpoint.md
+today=$(date -u +%Y-%m-%d)
+
+out=$(lmpost --comment 'api#02' --body-file "$body" --sweep "$sweep" --check)
+check "local check comment: the file and the checks" "post issue-comment: $tf
+body:
+  Data point from the #108 run.
+
+  The push closed #108; no grant covered the close.
+ok marker: no worker marker in the checkout
+ok body: 3 lines
+ok file: $tf has no changes not committed
+ok sweep: clean" "$out"
+before=$(git -C "$lm" rev-parse HEAD)
+out=$(lmpost --comment 'api#02' --body-file "$body" --sweep "$sweep"); rc=$?
+sha=$(git -C "$lm" rev-parse --short HEAD)
+check "local comment: exits 0" "0" "$rc"
+check "local comment: names the file and commit" "posted issue-comment $tf at $sha" "$(printf '%s\n' "$out" | tail -n 1)"
+check "local comment: one commit" "$before" "$(git -C "$lm" rev-parse HEAD~1)"
+check "local comment: only the ticket file" "$tf" "$(git -C "$lm" show --format= --name-only HEAD)"
+check "local comment: the dated comment" "## Comments
+
+**$today.** Data point from the #108 run.
+
+The push closed #108; no grant covered the close." "$(sed -n '/^## Comments$/,$p' "$lm/$tf")"
+check "local comment: recorded" "issue-comment $tf at $sha" "$(cut -d' ' -f3- "$(git -C "$lm" rev-parse --path-format=absolute --git-path mp-supervise-posted)")"
+check "local comment: no gh call" "" "$(command cat "$work/gh99-calls" 2>/dev/null)"
+
+# A heading in a comment, and a ticket file with uncommitted changes, are
+# refused, with nothing committed.
+printf 'A finding.\n\n## Details\n' >"$work/hbody.md"
+before=$(git -C "$lm" rev-parse HEAD)
+out=$(lmpost --comment 'api#02' --body-file "$work/hbody.md" --no-sweep); rc=$?
+check "local heading: refused" "2 fail body: line 3 is a #-heading, which would end the ticket file's ## Comments section" \
+    "$rc $(printf '%s\n' "$out" | grep '^fail')"
+echo edit >>"$lm/$tf"
+out=$(lmpost --comment 'api#02' --body-file "$body" --no-sweep); rc=$?
+check "local dirty: refused" "2 fail file: $tf has changes not committed; commit or drop them first" \
+    "$rc $(printf '%s\n' "$out" | grep '^fail')"
+git -C "$lm" checkout -q -- "$tf"
+check "local refusals: nothing committed" "$before" "$(git -C "$lm" rev-parse HEAD)"
+
+# A new ticket at the next free NN, Status needs-triage, and its labels.
+out=$(lmpost --create --folder api --title 'Count the posts: twice!' --label needs-triage --label bug --label docs --body-file "$body" --sweep "$sweep"); rc=$?
+nf=.scratch/api/issues/10-count-the-posts-twice.md
+check "local create: exits 0" "0" "$rc"
+check "local create: shows the new file" "post issue-create: $nf" "$(printf '%s\n' "$out" | head -n 1)"
+check "local create: names the file and commit" "posted issue-create $nf at $(git -C "$lm" rev-parse --short HEAD)" "$(printf '%s\n' "$out" | tail -n 1)"
+check "local create: only the new file" "$nf" "$(git -C "$lm" show --format= --name-only HEAD)"
+check "local create: the file" "# Count the posts: twice!
+
+Status: needs-triage
+Labels: bug, docs
+
+$(command cat "$body")" "$(command cat "$lm/$nf")"
+check "local create: the sweep reads the title and body" "Count the posts: twice!
+$(command cat "$body")" "$(command cat "$work/sweep-text")"
+check "local create, no labels: none" "Status: needs-triage" \
+    "$(lmpost --create --folder api --title x --body-file "$body" --no-sweep >/dev/null; sed -n 3,4p "$lm/.scratch/api/issues/11-x.md" | grep .)"
+check "local: no gh call" "" "$(command cat "$work/gh99-calls" 2>/dev/null)"
+
+# What each backend refuses.
+lmusage() { name=$1; want=$2; shift 2
+    before=$(git -C "$lm" rev-parse HEAD)
+    out=$(lmpost "$@"); rc=$?
+    check "$name: refused" "1 Error: $want" "$rc $out"
+    check "$name: nothing committed" "$before" "$(git -C "$lm" rev-parse HEAD)"
+}
+lmusage "local issue number" "--comment on this tracker needs a Local Markdown id, <feature-slug>#<NN>, not '139'" --comment 139 --body-file "$body" --no-sweep
+lmusage "local missing file" "no ticket file .scratch/api/issues/03-*.md in $lm" --comment 'api#03' --body-file "$body" --no-sweep
+lmusage "local create, no folder" "--create on a Local Markdown tracker needs --folder <feature-slug>" --create --title t --body-file "$body" --no-sweep
+lmusage "local create, missing folder" "no folder .scratch/web in $lm" --create --folder web --title t --body-file "$body" --no-sweep
+lmusage "local --repo" "--repo names a GitHub repo, and this tracker is Local Markdown" --comment 'api#02' --repo o/r --body-file "$body" --no-sweep
+out=$(post --comment 'api#02' --body-file "$body" --no-sweep); rc=$?
+check "github: a Local Markdown id refused" "1 Error: --comment 'api#02' is a Local Markdown id, but $project's docs/agents/issue-tracker.md does not name a Local Markdown tracker (backend none)" "$rc $out"
+out=$(post --create --folder api --title t --body-file "$body" --no-sweep); rc=$?
+check "github: --folder refused" "1 Error: --folder goes with --create on a Local Markdown tracker" "$rc $out"
+echo 2da1baa1 >"$(git -C "$lm" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
+out=$(lmpost --comment 'api#02' --body-file "$body" --no-sweep); rc=$?
+check "local marker: refused" "2" "$rc"
+command rm -f "$(git -C "$lm" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
+
 echo "supervise-post: $pass passed, $fail failed"
 [ "$fail" = 0 ]
