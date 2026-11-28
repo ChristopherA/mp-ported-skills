@@ -3,7 +3,8 @@
 # state.sh.
 #
 # Runs state.sh in the Project's folder and reads its `next:` line. Prints
-# `implement #N` when that step is /implement of a ready-for-agent ticket and
+# `implement #N` (`implement <feature-slug>#<NN>` on a Local Markdown
+# tracker, #235) when that step is /implement of a ready-for-agent ticket and
 # nothing else is in flight: case 2, or case 1 when its only work in flight is
 # an in-motion parent whose next child is ready-for-agent. When the step is
 # refused only because it carries unpushed commits that a supervised run of
@@ -29,6 +30,7 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 state="$SCRIPT_DIR/../../resuming/scripts/state.sh"
 . "$SCRIPT_DIR/accept.sh"
+. "$SCRIPT_DIR/ticket.sh"
 
 case "${1:-}" in
     --from)
@@ -63,7 +65,7 @@ n=$(accept_step "$line")
 cont=$(printf '%s\n' "$report" | sed -n 's/^continue: \(#[0-9][0-9]* from [0-9a-f]\{40\}\(, dist start [0-9a-f]\{40\}\)\{0,1\}\)$/\1/p' | head -n 1)
 push=$(printf '%s\n' "$report" | sed -n 's/^push: #\([0-9][0-9]*\) after [0-9][0-9]* unpushed commits; .*/\1/p' | head -n 1)
 if [ -n "$n" ]; then
-    echo "implement #$n"
+    echo "implement $(ticket_ref "$n")"
 elif [ -n "$cont" ]; then
     echo "continue $cont"
 elif [ -n "$push" ]; then

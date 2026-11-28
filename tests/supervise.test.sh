@@ -59,6 +59,16 @@ check "step: in-motion parent's ready-for-agent child" "implement #28" \
     "$(step "next: 1 work in flight: in motion #24 t24; next child #28 (ready-for-agent, /implement #28, $you): t28")"
 check "step: child under a custom agent label" "implement #28" \
     "$(step "next: 1 work in flight: in motion #24 t24; next child #28 (agent-ok, /implement #28, $you): t28")"
+# A Local Markdown id is taken as GitHub's number is (#235), and its by-hand
+# child stops the same way.
+check "step: a Local Markdown ready ticket" "implement api#02" \
+    "$(step "next: 2 /implement api#02 ($you): api#02 t2")"
+check "step: a Local Markdown in-motion parent's ready-for-agent child" "implement par#03" \
+    "$(step "next: 1 work in flight: in motion par#01 t1; next child par#03 (ready-for-agent, /implement par#03, $you): t3")"
+line="next: 1 work in flight: in motion par#01 t1; next child par#02 (ready-for-human, by hand): t2"
+check "step: a Local Markdown hand child" "stop: $line" "$(step "$line")"
+line="next: 1 work in flight: in motion par#01 t1; next child par#03 (ready-for-agent, /implement par#04, $you): t3"
+check "step: a child whose /implement names another id stops" "stop: $line" "$(step "$line")"
 line="next: 1 work in flight: 2 uncommitted paths, in motion #24 t24; next child #28 (ready-for-agent, /implement #28, $you): t28"
 check "step: git work in flight comes first" "stop: $line" "$(step "$line")"
 line="next: 1 work in flight: 1 unpushed commits in distribution repo /d, in motion #24 t24; next child #28 (ready-for-agent, /implement #28, $you): t28"

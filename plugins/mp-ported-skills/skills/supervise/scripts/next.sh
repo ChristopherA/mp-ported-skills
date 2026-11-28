@@ -74,6 +74,7 @@ ZONE_STOP=100
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/marker.sh"
 . "$HERE/compact.sh"
+. "$HERE/ticket.sh"
 DIR=""
 SESSION=""
 HAS_SESSION=""
@@ -103,7 +104,9 @@ while [ $# -gt 0 ]; do
 done
 fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 halt() { printf 'stop %s\n' "$1"; exit 2; }
-ran_list() { printf '%s\n' "$RAN" | tr -c '0-9' '\n' | grep -v '^$'; } # one ticket number a line
+# One ticket id a line, `N` or `<feature-slug>#<NN>` (#235): --ran's ids
+# are split on spaces and commas, a GitHub id's `#` dropped.
+ran_list() { printf '%s\n' "$RAN" | tr ', ' '\n\n' | sed 's/^#//' | grep -v '^$'; }
 plural() { [ "$1" = 1 ] && printf '%s %s' "$1" "$2" || printf '%s %ss' "$1" "$2"; }
 if [ -n "$HAS_MAX" ]; then
     case $MAX in
@@ -225,10 +228,13 @@ fi
 
 read_step
 case $step in
-    "implement #"*)
-        n=${step#implement #}
+    "implement "*)
+        n=${step#implement }
+        n=${n#\#}
+        if [ "$(ticket_kind "$n")" = local ]; then closed_by="was its ticket file given its Closed: line?"
+        else closed_by="was its work committed with Closes #$n?"; fi
         ! ran_has "$n" ||
-            halt "repeat: #$n ran earlier in this loop and state.sh still recommends it; was its work committed with Closes #$n?"
+            halt "repeat: $(ticket_ref "$n") ran earlier in this loop and state.sh still recommends it; $closed_by"
         [ -z "$scripts_line" ] || printf '%s\n' "$scripts_line"
         echo "next $step" ;;
     "continue #"*)

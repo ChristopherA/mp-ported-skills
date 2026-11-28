@@ -137,6 +137,16 @@ git -C "$repo" branch -q --unset-upstream
 check "next: no upstream" "stop not-landed: main has no upstream, so its work is on no remote
 exit 2" "$(next "$repo")"
 
+# A Local Markdown id (#235) is taken and matched whole: api#02 is not
+# api#020 or web#02.
+repo=$(new_repo localids)
+state "2 /implement api#02 ($you): api#02 t2"
+check "next: a Local Markdown ready ticket" "next implement api#02
+exit 0" "$(next "$repo" --ran "api#020 web#02")"
+check "next: a Local Markdown ticket this loop already ran" "stop repeat: api#02 ran earlier in this loop and state.sh still recommends it; was its ticket file given its Closed: line?
+exit 2" "$(next "$repo" --ran "web#01, api#02")"
+state "2 /implement #61 ($you): #61 t61"
+
 repo=$(new_repo held)
 echo abc12345 >"$(git -C "$repo" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
 check "next: a worker's marker still held" "stop held: the checkout's marker still names worker abc12345, so it is read-only; finish its stop first
