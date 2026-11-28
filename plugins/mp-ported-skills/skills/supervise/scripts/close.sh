@@ -67,8 +67,22 @@
 # session (CLAUDE_CODE_SESSION_ATTENDED=0), as push.sh and post.sh are,
 # though --check still runs there.
 #
+# On a Local Markdown tracker (docs/agents/issue-tracker.md, #235) the
+# ticket is a <feature-slug>#<NN> id and every outcome is an edit of its
+# file and one commit scoped to it, with no gh call: --pushed adds a
+# `Closed: <date> -- <reason>` line and the comment, and leaves `Status:` as
+# it is; --held, --declined and --failed remove any `Closed:` line, set
+# `Status: ready-for-human` and add the comment. Comments go under
+# `## Comments`, dated today (UTC). A ticket is held there when it has no
+# `Closed:` line, its `Status:` is ready-for-human, and a comment opens with
+# hold_lead after its date. The close is no shared action there (#234), so
+# the grant is not checked (`skip grant: ...`), and a `file` check refuses
+# a ticket file with changes not committed. The result lines name
+# `<file> at <sha>` where GitHub names the issue's URL, `closed already` and
+# `held already` the file.
+#
 # Usage:
-#   close.sh --dir DIR --id ID --ticket N
+#   close.sh --dir DIR --id ID --ticket N|SLUG#NN
 #            (--held | --pushed [--approved] | --declined | --failed FILE)
 #            [--check]
 #
@@ -82,6 +96,8 @@ here=$(dirname -- "$0")
 . "$here/marker.sh"
 . "$here/own-repo.sh"
 . "$here/records.sh"
+. "$here/tracker.sh"
+. "$here/ticket.sh"
 
 DIR=""
 ID=""
@@ -118,7 +134,7 @@ done
 [ -n "$DIR" ] || fail "--dir is required"
 [ -n "$ID" ] || fail "--id is required"
 [ -n "$TICKET" ] || fail "--ticket is required"
-case $TICKET in *[!0-9]*) fail "--ticket needs an issue number, not '$TICKET'" ;; esac
+ticket_kind "$TICKET" >/dev/null || fail "--ticket needs an issue number or a <feature-slug>#<NN> id, not '$TICKET'"
 [ -n "$OUTCOME" ] || fail "one of --held, --pushed, --declined or --failed is required"
 [ "$APPROVED" = 0 ] || [ "$OUTCOME" = pushed ] || fail "--approved goes with --pushed"
 [ -d "$DIR" ] || fail "not a directory: $DIR"
@@ -133,12 +149,23 @@ if [ "$CHECK" = 0 ] && [ "${CLAUDE_CODE_SESSION_ATTENDED:-1}" = 0 ]; then
 fi
 DIR=$(CDPATH= cd -- "$DIR" && pwd -P)
 git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git checkout: $DIR"
+# The tracker (#235), read from the working tree as resuming's state.sh
+# reads it.
+backend=$(ticket_backend_of "$DIR")
+if [ "$backend" = local ]; then
+    why=$(ticket_check local "$TICKET") || fail "--ticket on this tracker needs $why"
+    top=$(git -C "$DIR" rev-parse --show-toplevel)
+    ticket_path=$(ticket_file "$top" "$TICKET") || fail "$ticket_path in $top"
+elif [ "$(ticket_kind "$TICKET")" = local ]; then
+    fail "--ticket '$TICKET' is a Local Markdown id, but $DIR's docs/agents/issue-tracker.md does not name a Local Markdown tracker (backend $backend)"
+fi
+REF=$(ticket_ref "$TICKET")
 
 failed=0
 ok() { printf 'ok %s\n' "$1"; }
 bad() { printf 'fail %s\n' "$1"; failed=1; }
 
-echo "close $OUTCOME: #$TICKET"
+echo "close $OUTCOME: $REF"
 
 marker=$(marker_path "$DIR")
 if [ -f "$marker" ]; then
@@ -190,14 +217,30 @@ if [ -n "$REPO" ]; then
     fi
 fi
 
+if [ "$backend" = local ]; then
+    if [ -n "$(git -C "$top" status --porcelain -- "$ticket_path" 2>&1)" ]; then
+        bad "file: $ticket_path has changes not committed; commit or drop them first"
+    else
+        ok "file: $ticket_path has no changes not committed"
+    fi
+fi
+
 # grant.sh exits 3 on a Local Markdown tracker (#234), read from origin as
-# its grants are: the close there is a ticket-file edit, no shared action,
-# which this script does not make, so every outcome is refused before any
-# gh call reaches GitHub, and grant.sh's line is never a citation.
-cited=$(sh "$here/grant.sh" --dir "$DIR" --action issue-close </dev/null 2>/dev/null)
-grant_rc=$?
-if [ "$grant_rc" = 3 ]; then
-    bad "tracker: $DIR's tracker is Local Markdown, where the close is an edit to the ticket file, not a shared action, and close.sh closes only GitHub issues; edit the ticket file and commit it"
+# its grants are: the close there is a ticket-file edit, no shared action.
+# On a working tree that names Local Markdown too, that edit is made below
+# (#235); one that names another tracker while origin names Local Markdown
+# is refused before any gh call, and grant.sh's line is never a citation.
+if [ "$backend" = local ]; then
+    cited="" grant_rc=3
+else
+    cited=$(sh "$here/grant.sh" --dir "$DIR" --action issue-close </dev/null 2>/dev/null)
+    grant_rc=$?
+fi
+if [ "$backend" = local ]; then
+    [ "$OUTCOME" != pushed ] || [ "$APPROVED" = 1 ] ||
+        echo "skip grant: the tracker is Local Markdown, where the close is an edit to the ticket file, not a shared action"
+elif [ "$grant_rc" = 3 ]; then
+    bad "tracker: origin's docs/agents/issue-tracker.md in $DIR names Local Markdown, where the close is an edit to the ticket file, not a shared action, but the working tree's names another tracker; settle the doc first"
 fi
 if [ "$OUTCOME" = pushed ]; then
     if [ "$APPROVED" = 1 ]; then
@@ -224,6 +267,97 @@ run() {
         exit 3
     fi
 }
+
+# --- Local Markdown (#235): the outcome is one commit of the ticket file.
+if [ "$backend" = local ]; then
+    tfile="$top/$ticket_path"
+    today=$(date -u +%Y-%m-%d)
+    hold_lead='The Distribution push is waiting on the maintainer, so this ticket is held open'
+    closed_line=$(ticket_header "$tfile" Closed)
+    held=0
+    if [ "$OUTCOME" != pushed ] && [ -z "$closed_line" ] &&
+        [ "$(ticket_header "$tfile" Status)" = ready-for-human ] &&
+        ticket_comments "$tfile" | jq -e --arg l "$hold_lead" -s \
+            'any(.[]; sub("^\\*\\*[0-9]{4}-[0-9]{2}-[0-9]{2}\\.\\*\\* "; "") | startswith($l))' >/dev/null; then
+        held=1
+    fi
+    # commit_ticket <message>: commits the file alone, and prints the sha;
+    # on a failure puts the file back and exits 3.
+    commit_ticket() {
+        if ! sha=$(ticket_commit "$top" "$ticket_path" "$1" 2>"$err"); then
+            command cat "$err" >&2
+            git -C "$top" checkout -q HEAD -- "$ticket_path" 2>/dev/null
+            printf 'Error: the commit of %s failed, and the file was put back\n' "$ticket_path" >&2
+            exit 3
+        fi
+        echo "ran: commit $sha $ticket_path"
+    }
+    # comment_ticket: the body appended as today's comment.
+    block=$(mktemp) || fail "mktemp failed"
+    trap 'command rm -f "$err" "$body" "$block"' EXIT
+    comment_ticket() { ticket_comment_block "$today" "$body" "$block" && ticket_append "$tfile" "$block"; }
+    if [ "$OUTCOME" = pushed ]; then
+        if [ -n "$DIST" ]; then
+            landed="the Distribution push landed" record_tag=""
+        else
+            landed="the push landed" record_tag=" project"
+        fi
+        if [ -n "$closed_line" ]; then
+            echo "closed already: $ticket_path"
+            exit 0
+        fi
+        printf 'Closed after %s: %s is even with its upstream at %s.\n' "$landed" "$REPO" "$head_line" >"$body"
+        ticket_set_header "$tfile" Closed "$today -- $landed at $(printf '%s' "$head_line" | cut -d' ' -f1)" &&
+            comment_ticket || fail "the edit of $ticket_path failed"
+        commit_ticket "Close $TICKET after the push"
+        echo "closed $ticket_path at $sha"
+        record=$(records_path "$DIR" mp-supervise-posted)
+        printf '%s %s %s %s%s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" issue-close "$ticket_path at $sha" "$record_tag" >>"$record" ||
+            echo "note the close was not recorded in $record, so record.sh will count the worker's wait for it as a human's"
+        exit 0
+    fi
+    if [ "$OUTCOME" = held ] && [ "$held" = 1 ]; then
+        echo "held already $ticket_path"
+        exit 0
+    fi
+    human=ready-for-human
+    case $OUTCOME in
+        held)
+            {
+                printf '%s for them (Status: %s) until it lands. %s holds these commits its upstream lacks:\n\n' "$hold_lead" "$human" "$DIST"
+                printf '%s\n' "$unpushed" | sed 's/^/- /'
+            } >"$body" ;;
+        declined)
+            if [ "$held" = 1 ]; then
+                printf 'The Distribution push was declined, so this ticket stays held for the maintainer (Status: %s). Its unpushed commits are listed in the comment that held it.\n' "$human" >"$body"
+            else
+                {
+                    printf 'The Distribution push was declined, so this ticket stays open and waits on the maintainer (Status: %s). %s holds these commits its upstream lacks:\n\n' "$human" "$DIST"
+                    printf '%s\n' "$unpushed" | sed 's/^/- /'
+                } >"$body"
+            fi ;;
+        failed)
+            {
+                printf 'The Distribution push was not asked: `push.sh --check` failed, so this ticket stays held for the maintainer (Status: %s). The failed checks:\n\n```\n' "$human"
+                printf '%s\n' "$fail_lines"
+                printf '```\n'
+            } >"$body" ;;
+    esac
+    { [ -z "$closed_line" ] || ticket_set_header "$tfile" Closed; } &&
+        ticket_set_header "$tfile" Status "$human" &&
+        comment_ticket || fail "the edit of $ticket_path failed"
+    case $OUTCOME in
+        held) commit_ticket "Hold $TICKET open while its Distribution push waits" ;;
+        declined) commit_ticket "Keep $TICKET open: its Distribution push was declined" ;;
+        failed) commit_ticket "Keep $TICKET open: its Distribution push check failed" ;;
+    esac
+    if [ "$OUTCOME" = held ]; then
+        echo "held open $ticket_path at $sha"
+    else
+        echo "kept open $ticket_path at $sha"
+    fi
+    exit 0
+fi
 
 # Label string for a triage role, as live-check.sh reads it.
 label_for() {

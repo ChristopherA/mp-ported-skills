@@ -390,28 +390,158 @@ check "no Distribution repo, --approved: closes" "exit=0" "$(last "$out")"
 check "no Distribution repo, --approved: closed" "closed https://github.com/o/r/issues/7" \
     "$(printf '%s\n' "$out" | grep '^closed ')"
 
-# On a Local Markdown tracker (#234) the close is no shared action: every
-# outcome is refused before gh runs, since the close there is an edit to
-# the ticket file, and grant.sh's line is never cited.
+# On a Local Markdown tracker (#234) the close is no shared action. When
+# origin's doc names Local Markdown but the working tree's names GitHub,
+# every outcome is still refused before gh runs, and grant.sh's line is
+# never cited.
 printf '# Issue tracker: Local Markdown\n' >"$proj/docs/agents/issue-tracker.md"
 g "$proj" add docs/agents/issue-tracker.md
 g "$proj" -c commit.gpgsign=false commit -q -m 'a local tracker'
 g "$proj" push -q origin main 2>/dev/null
+printf '# Issue tracker: GitHub\n' >"$proj/docs/agents/issue-tracker.md"
 for a in "" --approved; do
     reset OPEN '["afk"]'
     # shellcheck disable=SC2086
     out=$(close --pushed $a)
-    check "local $a: refused" "exit=2" "$(last "$out")"
-    [ -n "$a" ] || check "local: no grant line, and grant.sh's line is never cited" "" \
+    check "origin local $a: refused" "exit=2" "$(last "$out")"
+    [ -n "$a" ] || check "origin local: no grant line, and grant.sh's line is never cited" "" \
         "$(printf '%s\n' "$out" | grep -e 'grant' -e 'not a shared action on this tracker')"
-    check "local $a: says the close is a file edit" \
-        "fail tracker: $proj's tracker is Local Markdown, where the close is an edit to the ticket file, not a shared action, and close.sh closes only GitHub issues; edit the ticket file and commit it" \
+    check "origin local $a: says the close is a file edit" \
+        "fail tracker: origin's docs/agents/issue-tracker.md in $proj names Local Markdown, where the close is an edit to the ticket file, not a shared action, but the working tree's names another tracker; settle the doc first" \
         "$(printf '%s\n' "$out" | grep '^fail tracker')"
-    check "local $a: gh not called" "no" "$([ -f "$work/gh-log" ] && echo yes || echo no)"
+    check "origin local $a: gh not called" "no" "$([ -f "$work/gh-log" ] && echo yes || echo no)"
 done
-printf '# Issue tracker: GitHub\n' >"$proj/docs/agents/issue-tracker.md"
 g "$proj" -c commit.gpgsign=false commit -q -am 'back to GitHub'
 g "$proj" push -q origin main 2>/dev/null
+
+# --- a Local Markdown tracker (#235) ----------------------------------------
+# Each outcome is one commit of the ticket file, with no gh call: FAKE_GH_FAIL
+# makes any call fail, and gh-log stays absent.
+for r in lm lmdist; do
+    git init -q --bare "$work/$r.git"
+    git init -q -b main "$work/$r"
+    g "$work/$r" commit -q --allow-empty -m start
+    g "$work/$r" remote add origin "$work/$r.git"
+    g "$work/$r" push -q -u origin main 2>/dev/null
+done
+lm="$work/lm"
+lmdist="$work/lmdist"
+mkdir -p "$lm/docs/agents" "$lm/.scratch/api/issues"
+printf '# Issue tracker: Local Markdown\n' >"$lm/docs/agents/issue-tracker.md"
+printf '## Grants\n\n- push\n' >"$lm/docs/agents/supervision.md"
+printf '../lmdist\n' >"$lm/docs/agents/distribution-repo.md"
+tf=.scratch/api/issues/02-add-endpoint.md
+printf '# Add the endpoint\n\nStatus: ready-for-agent\nLabels: bug\n\nPriority: Medium.\n\nThe body.\n' >"$lm/$tf"
+g "$lm" add docs .scratch
+g "$lm" commit -q -m 'a Local Markdown ticket'
+g "$lm" push -q origin main 2>/dev/null
+lmrecord=$(g "$lm" rev-parse --path-format=absolute --git-path mp-supervise-posted)
+g "$lmdist" commit -q --allow-empty -m 'Add the endpoint'
+lcode=$(g "$lmdist" log -1 --format='%h %s')
+today=$(date -u +%Y-%m-%d)
+lclose() { # [args...] -- close.sh on api#02 with any gh call failing
+    (export FAKE_GH_FAIL=1; sh "$scripts/close.sh" --dir "$lm" --id 2da1baa1 --ticket 'api#02' "$@" </dev/null 2>&1; echo "exit=$?")
+}
+lreset() { command rm -f "$work/gh-log" "$lmrecord"; }
+# one_commit <name> <sha before>: HEAD is one commit after it, of the ticket file alone.
+one_commit() {
+    check "$1: one commit" "$2" "$(g "$lm" rev-parse HEAD~1)"
+    check "$1: the commit changes only the ticket file" "$tf" "$(g "$lm" show --format= --name-only HEAD)"
+    check "$1: the tree is clean" "" "$(g "$lm" status --porcelain)"
+    check "$1: gh not called" "no" "$([ -f "$work/gh-log" ] && echo yes || echo no)"
+}
+comments() { sed -n '/^## Comments$/,$p' "$lm/$tf"; }
+
+lreset
+out=$(lclose --held --check)
+check "local held --check: passes" "exit=0" "$(last "$out")"
+check "local held --check: names the id" "close held: api#02" "$(printf '%s\n' "$out" | head -n 1)"
+check "local held --check: the file is clean" "ok file: $tf has no changes not committed" "$(printf '%s\n' "$out" | grep '^ok file')"
+
+before=$(g "$lm" rev-parse HEAD)
+out=$(lclose --held)
+check "local held: exit 0" "exit=0" "$(last "$out")"
+check "local held: names the file and commit" "held open $tf at $(g "$lm" rev-parse --short HEAD)" "$(printf '%s\n' "$out" | grep '^held open')"
+one_commit "local held" "$before"
+check "local held: Status ready-for-human, labels kept" "Status: ready-for-human
+Labels: bug" "$(sed -n 3,4p "$lm/$tf")"
+check "local held: the dated comment" "## Comments
+
+**$today.** The Distribution push is waiting on the maintainer, so this ticket is held open for them (Status: ready-for-human) until it lands. $lmdist holds these commits its upstream lacks:
+
+- $lcode" "$(comments)"
+
+before=$(g "$lm" rev-parse HEAD)
+out=$(lclose --held)
+check "local held again: held already" "held already $tf" "$(printf '%s\n' "$out" | grep '^held already')"
+check "local held again: no commit" "$before" "$(g "$lm" rev-parse HEAD)"
+
+out=$(lclose --declined)
+check "local declined on a held ticket: says so" "**$today.** The Distribution push was declined, so this ticket stays held for the maintainer (Status: ready-for-human). Its unpushed commits are listed in the comment that held it." \
+    "$(comments | tail -n 1)"
+check "local declined: kept open" "kept open $tf at $(g "$lm" rev-parse --short HEAD)" "$(printf '%s\n' "$out" | grep '^kept open')"
+
+printf 'ok marker: x\nfail sweep: 2 hits\n' >"$work/lfailed"
+before=$(g "$lm" rev-parse HEAD)
+out=$(lclose --failed "$work/lfailed")
+check "local failed: exit 0" "exit=0" "$(last "$out")"
+one_commit "local failed" "$before"
+check "local failed: the fenced fail lines" '```
+fail sweep: 2 hits
+```' "$(comments | tail -n 3)"
+
+# A file with changes not committed is refused, nothing committed.
+echo edit >>"$lm/$tf"
+before=$(g "$lm" rev-parse HEAD)
+out=$(lclose --held)
+check "local dirty: refused" "exit=2" "$(last "$out")"
+check "local dirty: says so" "fail file: $tf has changes not committed; commit or drop them first" "$(printf '%s\n' "$out" | grep '^fail file')"
+check "local dirty: no commit" "$before" "$(g "$lm" rev-parse HEAD)"
+g "$lm" checkout -q -- "$tf"
+
+# --pushed before the push lands: refused, as on GitHub.
+out=$(lclose --pushed)
+check "local pushed, unpushed: refused" "exit=2" "$(last "$out")"
+
+# --pushed after it: the Closed: line and the comment, Status unchanged, with
+# no grant asked for.
+g "$lmdist" push -q origin main 2>/dev/null
+lreset
+before=$(g "$lm" rev-parse HEAD)
+out=$(lclose --pushed)
+sha=$(g "$lm" rev-parse --short HEAD)
+check "local pushed: exit 0" "exit=0" "$(last "$out")"
+check "local pushed: no grant needed" "skip grant: the tracker is Local Markdown, where the close is an edit to the ticket file, not a shared action" \
+    "$(printf '%s\n' "$out" | grep 'grant')"
+check "local pushed: names the file and commit" "closed $tf at $sha" "$(printf '%s\n' "$out" | grep '^closed ')"
+one_commit "local pushed" "$before"
+check "local pushed: the header" "Status: ready-for-human
+Labels: bug
+Closed: $today -- the Distribution push landed at ${lcode%% *}" "$(sed -n 3,5p "$lm/$tf")"
+check "local pushed: the comment" "**$today.** Closed after the Distribution push landed: $lmdist is even with its upstream at $lcode." "$(comments | tail -n 1)"
+check "local pushed: recorded" "2da1baa1 issue-close $tf at $sha" "$(awk '{ print $1, $3, $4, $5, $6 }' "$lmrecord")"
+check "local pushed: state.sh reads it closed" "$today -- the Distribution push landed at ${lcode%% *}" \
+    "$(. "$scripts/ticket.sh"; ticket_header "$lm/$tf" Closed)"
+
+lreset
+before=$(g "$lm" rev-parse HEAD)
+out=$(lclose --pushed)
+check "local pushed again: closed already" "closed already: $tf" "$(printf '%s\n' "$out" | grep '^closed already')"
+check "local pushed again: no commit, no record" "$before no" "$(g "$lm" rev-parse HEAD) $([ -f "$lmrecord" ] && echo yes || echo no)"
+
+# A held outcome on a closed ticket removes the Closed: line.
+g "$lmdist" commit -q --allow-empty -m 'Fix the endpoint'
+out=$(lclose --declined)
+check "local declined on a closed ticket: reopened" "" "$(. "$scripts/ticket.sh"; ticket_header "$lm/$tf" Closed)"
+check "local declined on a closed ticket: kept open" "exit=0" "$(last "$out")"
+
+# What each backend refuses.
+out=$( (export FAKE_GH_FAIL=1; sh "$scripts/close.sh" --dir "$lm" --id 2da1baa1 --ticket 7 --held </dev/null 2>&1) ); rc=$?
+check "local: an issue number refused" "1 Error: --ticket on this tracker needs a Local Markdown id, <feature-slug>#<NN>, not '7'" "$rc $out"
+out=$( (export FAKE_GH_FAIL=1; sh "$scripts/close.sh" --dir "$lm" --id 2da1baa1 --ticket 'api#05' --held </dev/null 2>&1) ); rc=$?
+check "local: a missing file refused" "1 Error: no ticket file .scratch/api/issues/05-*.md in $lm" "$rc $out"
+out=$(sh "$scripts/close.sh" --dir "$proj" --id 2da1baa1 --ticket 'api#02' --held </dev/null 2>&1); rc=$?
+check "GitHub: a Local Markdown id refused" "1 Error: --ticket 'api#02' is a Local Markdown id, but $proj's docs/agents/issue-tracker.md does not name a Local Markdown tracker (backend github)" "$rc $out"
 
 # A Project branch with no upstream holds the close.
 g "$proj" branch -q --unset-upstream

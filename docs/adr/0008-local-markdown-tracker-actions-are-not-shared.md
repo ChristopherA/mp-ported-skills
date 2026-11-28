@@ -11,7 +11,7 @@ Each caller handles the new status apart from a grant:
 - `before-clear.sh` prints the line, exit 0, attended or not, so `capturing` asks nothing about the job and treats it as neither granted nor refused.
 - `launch.sh` leaves the action out of the worker's grant list and adds a line saying tracker writes on this backend are commits it makes without asking.
 - `answer.sh` reports a worker waiting on such an action as not routine, naming it as not shared on this tracker.
-- `close.sh` refuses every outcome on a Local Markdown Project with one `fail tracker` line, before any `gh` call, since the close there is a file edit, which #235 builds. It reads the backend only through `grant.sh`'s exit 3.
+- `close.sh` makes the close on a Local Markdown Project an edit of the ticket file and a commit of that file alone (#235), with no `gh` call and no grant asked for. When origin's doc names Local Markdown and the working tree's names another tracker, it refuses every outcome with one `fail tracker` line, before any `gh` call.
 - `actions.sh` keeps a `gh` tracker write `ungranted`, with a note: the command still wrote to GitHub, which is not this Project's tracker, and `finish.sh` raises the line to the maintainer.
 
 None of them shows the line as a citation.
