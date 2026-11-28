@@ -354,7 +354,7 @@ check "hand: a ready-for-agent child is accept_step's" "" \
     "$(hand_step '1 work in flight: in motion #40 Supervise; next child #41 (ready-for-agent, /implement #41, you type it): t41')"
 
 # The patterns live only in accept.sh: step.sh and state.sh both use it.
-copies=$(grep -l 'in motion #\[0-9\]\[0-9\]\* \[^;\]\*; next child' "$skills"/*/scripts/*.sh | sed "s|$skills/||")
+copies=$(grep -l '\[^;\]\*; next child' "$skills"/*/scripts/*.sh | sed "s|$skills/||")
 check "accept: the patterns are written only in accept.sh" "supervise/scripts/accept.sh" "$copies"
 for f in supervise/scripts/step.sh resuming/scripts/state.sh; do
     grep -q 'accept\.sh"' "$skills/$f"; rc=$?
