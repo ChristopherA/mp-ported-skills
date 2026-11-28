@@ -283,7 +283,7 @@ check "local comment: the dated comment" "## Comments
 **$today.** Data point from the #108 run.
 
 The push closed #108; no grant covered the close." "$(sed -n '/^## Comments$/,$p' "$lm/$tf")"
-check "local comment: recorded" "issue-comment $tf at $sha" "$(cut -d' ' -f3- "$(git -C "$lm" rev-parse --path-format=absolute --git-path mp-supervise-posted)")"
+check "local comment: recorded" "issue-comment $tf@$sha" "$(cut -d' ' -f3- "$(git -C "$lm" rev-parse --path-format=absolute --git-path mp-supervise-posted)")"
 check "local comment: no gh call" "" "$(command cat "$work/gh99-calls" 2>/dev/null)"
 
 # A heading in a comment, and a ticket file with uncommitted changes, are

@@ -78,7 +78,8 @@
 # hold_lead after its date. The close is no shared action there (#234), so
 # the grant is not checked (`skip grant: ...`), and a `file` check refuses
 # a ticket file with changes not committed. The result lines name
-# `<file> at <sha>` where GitHub names the issue's URL, `closed already` and
+# `<file> at <sha>` where GitHub names the issue's URL (recorded as
+# `<file>@<sha>`), `closed already` and
 # `held already` the file.
 #
 # Usage:
@@ -312,7 +313,7 @@ if [ "$backend" = local ]; then
         commit_ticket "Close $TICKET after the push"
         echo "closed $ticket_path at $sha"
         record=$(records_path "$DIR" mp-supervise-posted)
-        printf '%s %s %s %s%s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" issue-close "$ticket_path at $sha" "$record_tag" >>"$record" ||
+        printf '%s %s %s %s%s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" issue-close "$ticket_path@$sha" "$record_tag" >>"$record" ||
             echo "note the close was not recorded in $record, so record.sh will count the worker's wait for it as a human's"
         exit 0
     fi

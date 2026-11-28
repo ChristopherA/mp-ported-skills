@@ -519,7 +519,7 @@ check "local pushed: the header" "Status: ready-for-human
 Labels: bug
 Closed: $today -- the Distribution push landed at ${lcode%% *}" "$(sed -n 3,5p "$lm/$tf")"
 check "local pushed: the comment" "**$today.** Closed after the Distribution push landed: $lmdist is even with its upstream at $lcode." "$(comments | tail -n 1)"
-check "local pushed: recorded" "2da1baa1 issue-close $tf at $sha" "$(awk '{ print $1, $3, $4, $5, $6 }' "$lmrecord")"
+check "local pushed: recorded" "2da1baa1 issue-close $tf@$sha" "$(awk '{ print $1, $3, $4 }' "$lmrecord")"
 check "local pushed: state.sh reads it closed" "$today -- the Distribution push landed at ${lcode%% *}" \
     "$(. "$scripts/ticket.sh"; ticket_header "$lm/$tf" Closed)"
 

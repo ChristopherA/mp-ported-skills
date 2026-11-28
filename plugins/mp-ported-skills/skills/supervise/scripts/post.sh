@@ -41,7 +41,7 @@
 # line reads `post <action>: <file>`, the comment adds a `body` check that it
 # holds no `#`-heading (one would end the `## Comments` section) and a `file`
 # check that the ticket file holds no uncommitted changes, and the result
-# reads `posted <action> <file> at <sha>`.
+# reads `posted <action> <file> at <sha>`, recorded as `<file>@<sha>`.
 #
 # A post is refused in a background session (CLAUDE_CODE_SESSION_ATTENDED=0),
 # as push.sh refuses a push, though --check still runs there: there an issue
@@ -308,5 +308,6 @@ else
 fi
 echo "posted $action $url"
 record=$(records_path "$DIR" mp-supervise-posted)
-printf '%s %s %s %s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$action" "$url" >>"$record" ||
+# The record's url is one word, <file>@<sha> on Local Markdown.
+printf '%s %s %s %s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$action" "$(printf '%s' "$url" | sed 's/ at /@/')" >>"$record" ||
     echo "note the post was not recorded in $record, so record.sh will count the worker's wait for it as a human's"
