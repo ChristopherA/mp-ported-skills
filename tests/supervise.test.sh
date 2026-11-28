@@ -573,7 +573,7 @@ check "watch --since: a turn ended not parked, after parked-<own ticket>, is mov
 cwd $project
 $parked_made" "$(watch_park done 9121ff49 --ticket 158)"
 out=$(watch_park working-busy c2a368ee --ticket '#' 2>&1)
-check "watch: --ticket needs a number after its #" "1 Error: --ticket needs the ticket's number, not ''" "$? $out"
+check "watch: --ticket needs a number after its #" "1 Error: --ticket needs the ticket's number or its <feature-slug>#<NN> id, not ''" "$? $out"
 check "watch --since: without --ticket, parked-158 is moved" "moved
 cwd $project
 $parked_made" "$(watch_park working-busy c2a368ee)"
@@ -581,13 +581,20 @@ check "watch --since: parked-158 is moved for another ticket" "moved
 cwd $project
 $parked_made" "$(watch_park working-busy c2a368ee --ticket 15)"
 out=$(watch_park working-busy c2a368ee --ticket 15x 2>&1)
-check "watch: --ticket needs a number" "1 Error: --ticket needs the ticket's number, not '15x'" "$? $out"
+check "watch: --ticket needs a number" "1 Error: --ticket needs the ticket's number or its <feature-slug>#<NN> id, not '15x'" "$? $out"
 project_git branch -m parked-158 parked-159
 check "watch --since: parked-<another ticket> is moved" "moved
 cwd $project
 branch parked-159
 commit $(git -C "$project" rev-parse --short parked-159) Parked work" "$(watch_park working-busy c2a368ee --ticket 158)"
-project_git branch -m parked-159 parked-158
+# A Local Markdown id parks on parked-<feature-slug>-<NN> (#235).
+project_git branch -m parked-159 parked-api-02
+check "watch --since: a park in progress on parked-<feature-slug>-<NN> is working" "working
+cwd $project
+branch parked-api-02
+commit $(git -C "$project" rev-parse --short parked-api-02) Parked work" "$(watch_park working-busy c2a368ee --ticket 'api#02')"
+check "watch --since: parked-api-02 is moved for api#03" "moved" "$(watch_park working-busy c2a368ee --ticket 'api#03' | head -n 1)"
+project_git branch -m parked-api-02 parked-158
 project_git branch side
 project_git checkout -q side
 project_git commit --allow-empty -m "On side"

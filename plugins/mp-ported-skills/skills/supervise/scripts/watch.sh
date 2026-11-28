@@ -239,6 +239,7 @@ fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 . "$(dirname -- "$0")/transcript.sh"
 . "$(dirname -- "$0")/signing.sh"
 . "$(dirname -- "$0")/records.sh"
+. "$(dirname -- "$0")/ticket.sh"
 if [ -n "$DIR" ]; then
     [ -d "$DIR" ] || fail "not a directory: $DIR"
     DIR=$(CDPATH= cd -- "$DIR" && pwd -P)
@@ -277,7 +278,12 @@ case $STALL in '' | *[!0-9]*) fail "--stall needs whole seconds, not '$STALL'" ;
 case $AFTER in *[!0-9]*) fail "--after needs epoch seconds, not '$AFTER'" ;; esac
 case $HELD in *[!0-9]*) fail "--held needs the pid on a helper line, not '$HELD'" ;; esac
 [ -z "$HELD" ] || [ -n "$ZONE" ] || fail "--held is read only with --zone"
-[ -z "$TICKET_GIVEN" ] || case $TICKET in '' | *[!0-9]*) fail "--ticket needs the ticket's number, not '$TICKET'" ;; esac
+[ -z "$TICKET_GIVEN" ] || ticket_kind "$TICKET" >/dev/null ||
+    fail "--ticket needs the ticket's number or its <feature-slug>#<NN> id, not '$TICKET'"
+# The parked branch's name carries the id as ticket_key gives it,
+# parked-api-02 for a Local Markdown api#02 (#235).
+KEY=""
+[ -z "$TICKET" ] || KEY=$(ticket_key "$TICKET")
 # claude agents and the job's state.json both follow the config dir, so an
 # unset one would read another profile's sessions.
 [ -n "${CLAUDE_CONFIG_DIR:-}" ] || fail "CLAUDE_CONFIG_DIR is not set, so the profile being watched is unknown"
@@ -580,14 +586,14 @@ report() {
     own_park=""
     parking=""
     if [ -n "$TICKET" ]; then
-        own_park="branch parked-$TICKET"
+        own_park="branch parked-$KEY"
         if printf '%s\n' "$made" | grep -Fqx "$own_park"; then
             parking=1
         elif [ -n "$ZONE" ]; then
             started=$(started_of "$1")
             for park_repo in "$DIR" "$dist"; do
                 [ -n "$park_repo" ] || continue
-                if made_after "$park_repo" "parked-$TICKET" "$started"; then parking=1; fi
+                if made_after "$park_repo" "parked-$KEY" "$started"; then parking=1; fi
             done
         fi
     fi
