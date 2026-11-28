@@ -140,6 +140,8 @@
 # the Project's commits are counted in PROJECT.
 
 set -u
+. "$(dirname -- "$0")/tracker.sh"
+. "$(dirname -- "$0")/ticket.sh"
 
 ID=""
 SESSION=""
@@ -177,7 +179,7 @@ fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 [ -n "$DIR" ] || fail "--dir is required"
 [ -n "$START" ] || fail "--start is required"
 [ -n "$TICKET" ] || fail "--ticket is required"
-case $TICKET in *[!0-9]*) fail "--ticket needs an issue number, not '$TICKET'" ;; esac
+ticket_kind "$TICKET" >/dev/null || fail "--ticket needs an issue number or a <feature-slug>#<NN> id, not '$TICKET'"
 [ -d "$DIR" ] || fail "not a directory: $DIR"
 [ -n "${CLAUDE_CONFIG_DIR:-}" ] || fail "CLAUDE_CONFIG_DIR is not set, so the worker's job is unknown"
 # A linked worktree's main checkout is the first one git lists.
@@ -189,6 +191,15 @@ if [ -z "$PROJECT" ]; then
 fi
 [ -d "$PROJECT" ] || fail "not a directory: $PROJECT"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# The tracker (#235): on Local Markdown the ticket is a
+# <feature-slug>#<NN> id, read from its file, and the record a comment.
+backend=$(ticket_backend_of "$PROJECT")
+case $backend in
+    github | local) why=$(ticket_check "$backend" "$TICKET") ||
+        fail "--ticket on this tracker needs $why" ;;
+esac
+REF=$(ticket_ref "$TICKET")
+KEY=$(ticket_key "$TICKET")
 # The Project's Distribution repo, when it names one (#216). One it names
 # that distribution.sh cannot read, or that is not a repo of its own, is
 # counted as unknown, not as none: a plain folder inside another repo would
@@ -674,18 +685,30 @@ else
     note "git rev-list $DIST_START..HEAD failed in Distribution repo $dist, so its commits were not counted"
     dist_outcome=unknown
 fi
-# The ticket is read from the Project's tracker, which DIR may not be.
-if state=$(cd "$PROJECT" && gh issue view "$TICKET" --json state --jq .state </dev/null 2>/dev/null) && [ -n "$state" ]; then
+# The ticket is read from the Project's tracker, which DIR may not be. On
+# Local Markdown it is closed when its file has a Closed: line (#235), as
+# state.sh reads it, and the state is named as gh names it.
+if [ "$backend" = local ]; then
+    ptop=$(git -C "$PROJECT" rev-parse --show-toplevel 2>/dev/null)
+    if tpath=$(ticket_file "$ptop" "$TICKET") && [ -r "$ptop/$tpath" ]; then
+        if [ -n "$(ticket_header "$ptop/$tpath" Closed)" ]; then state=CLOSED; else state=OPEN; fi
+        ticket="ticket $REF $state"
+    else
+        note "$tpath, so the ticket's state was not read"
+        ticket="ticket $REF state unknown"
+    fi
+elif state=$(cd "$PROJECT" && gh issue view "$TICKET" --json state --jq .state </dev/null 2>/dev/null) && [ -n "$state" ]; then
     ticket="ticket #$TICKET $state"
 else
     note "gh issue view $TICKET failed, so the ticket's state was not read"
     ticket="ticket #$TICKET state unknown"
 fi
 
-# A parked worker's work, on its local branch parked-N (#158).
+# A parked worker's work, on its local branch parked-N (#158), or
+# parked-<feature-slug>-<NN> on Local Markdown (ticket_key).
 parked_branch=""
-if git -C "$proj_git" rev-parse -q --verify "refs/heads/parked-$TICKET" >/dev/null 2>&1; then
-    parked_branch="parked-$TICKET"
+if git -C "$proj_git" rev-parse -q --verify "refs/heads/parked-$KEY" >/dev/null 2>&1; then
+    parked_branch="parked-$KEY"
     parked_count=$(git -C "$proj_git" rev-list --count "$START..$parked_branch" 2>/dev/null) || parked_count=""
     parked_branch="$parked_branch, $(if [ -z "$parked_count" ]; then echo "commits unknown"
         elif [ "$parked_count" = 1 ]; then echo "1 commit after $short"
@@ -696,7 +719,7 @@ fi
 jq -rn --arg id "$ID" --arg session "$SESSION" --arg model "$model" --arg launched "$launched" --arg now "$NOW" \
     --argjson w "$worker" --arg sub "$subcalls" --argjson subs "$subs_json" --arg sup "$supervisor" --arg supctx "$sup_context" --arg waits "$waits" \
     --arg actions "$actions" --arg short "$short" --arg count "$count" --arg children "$children" \
-    --arg ticket "$ticket" --arg n "$TICKET" --argjson ap "$approvals_json" --argjson wr "$watches_json" --arg pb "$parked_branch" \
+    --arg ticket "$ticket" --arg n "$TICKET" --arg ref "$REF" --arg key "$KEY" --arg local "$( [ "$backend" = local ] && echo 1)" --argjson ap "$approvals_json" --argjson wr "$watches_json" --arg pb "$parked_branch" \
     --arg dist "$dist_outcome" --arg dcount "$dist_count" --arg dshort "$dist_short" "$defs"'
     def plural($k; $word): "\($k) \($word)\(if $k == 1 then "" else "s" end)";
     def after($k; $s): if $k == "" then "commits unknown"
@@ -716,7 +739,10 @@ jq -rn --arg id "$ID" --arg session "$SESSION" --arg model "$model" --arg launch
     # The first watch return at or after the last turn end.
     | (if $e == null then null
        else [$wr[] | . + {epoch: (.at | epoch)} | select(.epoch >= $e)] | sort_by(.epoch) | first end) as $wret
-    | (if $hand then "## Hand run of #\($n)" else "## Supervised run of #\($n)" end),
+    # On Local Markdown the heading is the bold first line of a comment,
+    # dated (#235), the form local_run_record in park.sh reads.
+    | (if $hand then "Hand run of \($ref)" else "Supervised run of \($ref)" end) as $title
+    | (if $local == "" then "## \($title)" else "**\($now | .[0:10]).** **\($title).**" end),
       "",
       (if $hand then "- session: \($session), \($w.model // "unknown")",
                      "- started: \(if $launched == "" then "unknown" else $launched | stamp end)"
@@ -801,5 +827,5 @@ jq -rn --arg id "$ID" --arg session "$SESSION" --arg model "$model" --arg launch
                      (select($children != "") | $children), $ticket] | join(", "))",
       ([$w.marks // [] | .[] | select(.end and (.parked // null) != null) | .parked] | last) as $pq
       | select($pq != null)
-      | "- parked: \"\($pq)\", \(if $pb == "" then "no branch parked-\($n)" else "work on branch \($pb)" end)"'
+      | "- parked: \"\($pq)\", \(if $pb == "" then "no branch parked-\($key)" else "work on branch \($pb)" end)"'
 printf '%s' "$notes"

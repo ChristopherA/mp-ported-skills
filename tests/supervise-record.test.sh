@@ -900,7 +900,7 @@ check "record: --id and --session are exclusive" "1" "$?"
 # actions.sh failing makes the field unknown, never a list of its errors.
 setup
 mkdir -p "$work/scripts"
-command cp "$scripts/record.sh" "$scripts/park.sh" "$scripts/own-repo.sh" "$scripts/transcript.sh" "$scripts/records.sh" "$work/scripts/"
+command cp "$scripts/record.sh" "$scripts/park.sh" "$scripts/own-repo.sh" "$scripts/transcript.sh" "$scripts/records.sh" "$scripts/tracker.sh" "$scripts/ticket.sh" "$work/scripts/"
 printf '#!/bin/sh\necho "branch origin/x ungranted: partial"\necho "Error: the shared-action hook is missing" >&2\nexit 1\n' \
     >"$work/scripts/actions.sh"
 out=$(PATH="$work/bin:$PATH" sh "$work/scripts/record.sh" --id c2a368ee --dir "$repo" --start "$start" --ticket 56 \
@@ -1158,6 +1158,35 @@ sh "$scripts/record.sh" --id c2a368ee --dir "$repo" --start "$start" --ticket 56
 check "record: a bad --now exits 1" "1" "$?"
 ( unset CLAUDE_CONFIG_DIR; sh "$scripts/record.sh" --id c2a368ee --dir "$repo" --start "$start" --ticket 56 </dev/null >/dev/null 2>&1 )
 check "record: config dir required" "1" "$?"
+
+# --- a Local Markdown tracker (#235) -----------------------------------------
+# The ticket is a <feature-slug>#<NN> id, its state read from its file with
+# no gh call (the fake fails, and no note names it), and the record opens
+# with the dated comment line park.sh's local_run_record reads.
+setup
+mkdir -p "$repo/docs/agents" "$repo/.scratch/api/issues"
+echo '# Issue tracker: Local Markdown' >"$repo/docs/agents/issue-tracker.md"
+printf '# Add it\n\nStatus: ready-for-agent\n\nBody.\n' >"$repo/.scratch/api/issues/02-add-it.md"
+out=$( (export FAKE_GH_FAIL=1; record --ticket 'api#02') ); rc=$?
+check "record local: exit 0" "0" "$rc"
+check "record local: the dated comment line" "**2026-09-29.** **Supervised run of api#02.**" "$(printf '%s\n' "$out" | sed -n 1p)"
+check "record local: the comment line is a run record to state.sh" "true" \
+    "$(printf '%s\n' "$out" | jq -Rs "$(. "$scripts/park.sh"; printf '%s' "$park_local_def") local_run_record")"
+check "record local: no #-heading" "" "$(printf '%s\n' "$out" | grep '^#')"
+check "record local: an open ticket" "2 commits after $short, PR #72, ticket api#02 OPEN" "$(field outcome "$out")"
+check "record local: no gh note" "" "$(printf '%s\n' "$out" | grep '^- note: gh')"
+printf '# Add it\n\nStatus: ready-for-agent\nClosed: 2026-09-29 -- done\n\nBody.\n' >"$repo/.scratch/api/issues/02-add-it.md"
+check "record local: a Closed: line is closed" "2 commits after $short, PR #72, ticket api#02 CLOSED" \
+    "$(field outcome "$( (export FAKE_GH_FAIL=1; record --ticket 'api#02') )")"
+command rm -f "$repo/.scratch/api/issues/02-add-it.md"
+check "record local: no file, state unknown" "2 commits after $short, PR #72, ticket api#02 state unknown" \
+    "$(field outcome "$( (export FAKE_GH_FAIL=1; record --ticket 'api#02') )")"
+out=$(record --ticket 56 2>&1); rc=$?
+check "record local: an issue number refused" "1 Error: --ticket on this tracker needs a Local Markdown id, <feature-slug>#<NN>, not '56'" "$rc $out"
+echo '# Issue tracker: GitHub' >"$repo/docs/agents/issue-tracker.md"
+out=$(record --ticket 'api#02' 2>&1); rc=$?
+command rm -rf "$repo/docs" "$repo/.scratch"
+check "record: a Local Markdown id on GitHub refused" "1 Error: --ticket on this tracker needs an issue number, not 'api#02'" "$rc $out"
 
 echo "supervise-record: $pass passed, $fail failed"
 [ "$fail" = 0 ]
