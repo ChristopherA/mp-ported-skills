@@ -184,6 +184,9 @@ if run actions.sh sh "$here/actions.sh" --id "$ID" --dir "$CWD" --start "$START"
         case $line in
             '' | none) continue ;;
             'note '*) flag "$line"; continue ;;
+            # A Local Markdown tracker write is a commit, no shared
+            # action (#235); the record lists it.
+            'tracker-write '*) continue ;;
         esac
         actions=$((actions + 1))
         case ${line%%:*} in

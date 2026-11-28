@@ -13,6 +13,7 @@
 #     other `?`.
 # Two kinds are routine:
 #   ticket  confirming the ticket it was launched on, "Proceed with #N?"
+#           (or "Proceed with api#02?" for a Local Markdown id, #235)
 #           and close forms, naming no other ticket, as the whole sentence;
 #   grant   one shared action (push, pr-create, pr-merge, issue-close,
 #           issue-comment, issue-create, sub-issue for a `Waiting on:`
@@ -35,7 +36,7 @@
 # message typed into the worker.
 #
 # Usage:
-#   answer.sh --id ID --dir DIR --ticket N --state "<watch.sh first line>"
+#   answer.sh --id ID --dir DIR --ticket N|SLUG#NN --state "<watch.sh first line>"
 #
 # DIR is the Project folder, read for grants. STATE is watch.sh's first line;
 # only `blocked question` and `blocked input needed` can be answered.
@@ -72,7 +73,10 @@ fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 [ -n "$DIR" ] || fail "--dir is required"
 [ -n "$TICKET" ] || fail "--ticket is required"
 [ -n "$STATE" ] || fail "--state is required"
-case $TICKET in *[!0-9]*) fail "--ticket needs an issue number, not '$TICKET'" ;; esac
+. "$(dirname -- "$0")/ticket.sh"
+ticket_kind "$TICKET" >/dev/null || fail "--ticket needs an issue number or a <feature-slug>#<NN> id, not '$TICKET'"
+# The ticket as the worker names it: #56, or api#02 on Local Markdown.
+REF=$(ticket_ref "$TICKET")
 [ -d "$DIR" ] || fail "not a directory: $DIR"
 [ -n "${CLAUDE_CONFIG_DIR:-}" ] || fail "CLAUDE_CONFIG_DIR is not set, so the worker's profile is unknown"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -101,7 +105,7 @@ transcript=$(transcript_of "$sid") || fail "no transcript for worker $ID (sessio
 
 # One JSON value: the question, the kind it reads as, the action for a grant
 # question, or why it is not routine.
-read_out=$(jq -s --arg n "$TICKET" '
+read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" '
     def norm: gsub("[*`_]"; "") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
     # A gh api link of a sub-issue (a POST, or no method with a field, to
     # sub_issues) or reorder (a PATCH to sub_issues/priority), the two forms
@@ -187,14 +191,18 @@ read_out=$(jq -s --arg n "$TICKET" '
         elif $r.action == "several" then $r + {why: "it waits on more than one command"}
         else $r + {kind: "grant"} end
       else ($r.q | ascii_downcase) as $q
-        | ([$q | match("#([0-9]+)"; "g") | .captures[0].string] | unique) as $nums
+        # Every ticket id the question names, as ticket_ref writes one: #56,
+        # or a Local Markdown api#02 (#235), compared whole.
+        | ($ref | ascii_downcase) as $own
+        | ([$q | match("(?<![a-z0-9._-])([a-z0-9][a-z0-9._-]*)?#[0-9]+"; "g") | .string] | unique) as $refs
+        | ($own | gsub("\\."; "\\.")) as $own_re
         | if ($q | test("\\bor\\b")) then $r + {why: "it offers a choice"}
-          elif ($nums - [$n] | length) > 0 then $r + {why: "it names a ticket other than #\($n)"}
-          elif ($q | test(lead + "(proceed|start|begin|continue|implement|build|work)( (with|on|implementing|building|working on))?( (the )?(ticket|issue))? #" + $n + "( (now|then|as (specified|described|written)))?\\?$"))
+          elif ($refs - [$own] | length) > 0 then $r + {why: "it names a ticket other than \($ref)"}
+          elif ($q | test(lead + "(proceed|start|begin|continue|implement|build|work)( (with|on|implementing|building|working on))?( (the )?(ticket|issue))? " + $own_re + "( (now|then|as (specified|described|written)))?\\?$"))
             then $r + {kind: "ticket"}
           elif ($q | actions_in | length) > 1 then $r + {why: "it asks about more than one shared action"}
           elif ($q | action_asked) != null then $r + {kind: "grant", action: ($q | action_asked)}
-          else $r + {why: "it is not one the policy decides: only confirming #\($n) or a granted shared action is"} end end
+          else $r + {why: "it is not one the policy decides: only confirming \($ref) or a granted shared action is"} end end
     ' "$transcript" 2>/dev/null) || fail "the transcript $transcript could not be read"
 
 question=$(printf '%s' "$read_out" | jq -r '.q // empty')
@@ -229,8 +237,8 @@ fi
 case $kind in
     ticket)
         printf 'rule ticket\n'
-        printf 'answer [supervisor answer to "%s"] Yes, proceed with #%s as the ticket and its latest Agent Brief describe. This is /supervise'\''s routine answer: it confirms the launched ticket and approves nothing beyond it, so if your plan departs from the ticket, stop and say so.\n' \
-            "$quoted" "$TICKET" ;;
+        printf 'answer [supervisor answer to "%s"] Yes, proceed with %s as the ticket and its latest Agent Brief describe. This is /supervise'\''s routine answer: it confirms the launched ticket and approves nothing beyond it, so if your plan departs from the ticket, stop and say so.\n' \
+            "$quoted" "$REF" ;;
     grant)
         # grant.sh exits 1 both for no grant and for an error; only an
         # error writes an Error: line.

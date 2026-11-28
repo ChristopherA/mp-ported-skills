@@ -106,6 +106,14 @@
 # no Distribution repo (its record line ends `project`, #261), as
 #   issue-close by the supervisor after the push landed: <url>
 #
+# On a Local Markdown tracker (#235), where a tracker write is a commit of a
+# ticket file and no shared action (docs/adr/0008), each commit in
+# START..HEAD that touches .scratch/ is listed as
+#   tracker-write <sha> committed: <path>[, <path>...] -- <subject>
+# with the .scratch/ paths it touches, except one post.sh or close.sh made
+# for the supervisor, which its record names. finish.sh does not count
+# these as shared actions.
+#
 # The job's state.json and the transcripts are read under
 # $CLAUDE_CONFIG_DIR, the transcript by session id in any project folder,
 # since a worker that entered a worktree has its transcript moved there.
@@ -117,6 +125,8 @@
 # the commit the branch started at.
 
 set -u
+. "$(dirname -- "$0")/tracker.sh"
+. "$(dirname -- "$0")/ticket.sh"
 
 ID=""
 DIR=""
@@ -690,6 +700,23 @@ if [ -n "$posted" ] && [ -f "$posted" ]; then
 fi
 
 actions="$actions$commands"
+
+# A Local Markdown run's tracker writes (#235): its commits that touch
+# .scratch/, by path, less those the supervisor's records name.
+if [ "$(ticket_backend_of "$DIR")" = local ]; then
+    supervisor_shas=""
+    [ -z "$posted" ] || [ ! -f "$posted" ] ||
+        supervisor_shas=$(awk '{ n = split($4, p, "@"); if (n > 1) print p[n] }' "$posted")
+    if writes=$(git -C "$DIR" log --reverse --format='%h' "$START..HEAD" -- .scratch 2>/dev/null); then
+        for c in $writes; do
+            ! printf '%s\n' "$supervisor_shas" | grep -qx "$c" || continue
+            paths=$(git -C "$DIR" show --format= --name-only "$c" -- .scratch | paste -sd, - | sed 's/,/, /g')
+            add "tracker-write $c committed: $paths -- $(git -C "$DIR" log -1 --format=%s "$c")"
+        done
+    else
+        note "git log $START..HEAD -- .scratch failed in $DIR, so the tracker writes were not read"
+    fi
+fi
 
 # A protected file the worker changed by a route the hook could not see
 # (#190), from the record launch.sh or resume.sh took.
