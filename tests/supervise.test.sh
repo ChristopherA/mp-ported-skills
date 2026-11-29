@@ -105,6 +105,17 @@ check "step: unpushed commits that are the only refusal: push, then the step" "p
 printf 'branch: main\n%s\nsupervise: x\ncontinue: #28 from %s\n%s\n' "$line" "$sha" "$pushl" >"$work/state.txt"
 check "step: a continue line comes before a push line" "continue #28 from $sha" \
     "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+# On Local Markdown (#235) the lines name <feature-slug>#<NN>.
+lline="next: 1 work in flight: 1 unpushed commits; next child api#02 (ready-for-agent, /implement api#02, $you): t2"
+printf 'branch: main\n%s\nsupervise: x\ncontinue: api#02 from %s\n' "$lline" "$sha" >"$work/state.txt"
+check "step: a Local Markdown run's unpushed commits continue it" "continue api#02 from $sha" \
+    "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+printf 'branch: main\n%s\nsupervise: x\npush: api#02 after 1 unpushed commits; /supervise asks\n' "$lline" >"$work/state.txt"
+check "step: a Local Markdown push line" "push then implement api#02" \
+    "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+printf 'branch: main\n%s\nsupervise: x\ncontinue: api# from %s\n' "$lline" "$sha" >"$work/state.txt"
+check "step: a continue line with no number stops" "stop: $lline" \
+    "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
 printf 'branch: main\n%s\npush: #28 after some commits\n' "$line" >"$work/state.txt"
 check "step: a push line of another shape stops" "stop: $line" \
     "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"

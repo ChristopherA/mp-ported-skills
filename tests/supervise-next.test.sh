@@ -110,6 +110,14 @@ check "next: a run only in the Distribution repo continues, with its start" "nex
 exit 0" "$(next "$level")"
 check "next: a run only in the Distribution repo continues once per loop" "stop repeat: #28 ran earlier in this loop and state.sh still offers to continue it
 exit 2" "$(next "$level" --ran "28")"
+# A Local Markdown run continues the same way, once per loop (#235).
+printf 'branch: main\nnext: %s\ncontinue: api#02 from %s\n' "$contline" "$sha" >"$work/state.txt"
+check "next: a Local Markdown run continues" "next continue api#02 from $sha
+exit 0" "$(next "$repo")"
+check "next: a Local Markdown run continues once per loop" "stop not-landed: 1 commit on main not on origin/main
+exit 2" "$(next "$repo" --ran "api#02")"
+check "next: a Local Markdown run continues past another ticket" "next continue api#02 from $sha
+exit 0" "$(next "$repo" --ran "api#03 02")"
 printf 'branch: main\nnext: %s\n' "$contline" >"$work/state.txt"
 check "next: unpushed commits no run accounts for" "stop not-landed: 1 commit on main not on origin/main
 exit 2" "$(next "$repo")"

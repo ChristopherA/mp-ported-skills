@@ -62,14 +62,16 @@ fi
 # Which steps it takes is accept.sh's, shared with state.sh's supervise:
 # offer (#115).
 n=$(accept_step "$line")
-cont=$(printf '%s\n' "$report" | sed -n 's/^continue: \(#[0-9][0-9]* from [0-9a-f]\{40\}\(, dist start [0-9a-f]\{40\}\)\{0,1\}\)$/\1/p' | head -n 1)
-push=$(printf '%s\n' "$report" | sed -n 's/^push: #\([0-9][0-9]*\) after [0-9][0-9]* unpushed commits; .*/\1/p' | head -n 1)
+# The id in continue: and push: lines is `#N`, or `<feature-slug>#<NN>` on
+# Local Markdown (#235).
+cont=$(printf '%s\n' "$report" | sed -n "s/^continue: \($accept_id_re from [0-9a-f]\{40\}\(, dist start [0-9a-f]\{40\}\)\{0,1\}\)\$/\1/p" | head -n 1)
+push=$(printf '%s\n' "$report" | sed -n "s/^push: \($accept_id_re\) after [0-9][0-9]* unpushed commits; .*/\1/p" | head -n 1)
 if [ -n "$n" ]; then
     echo "implement $(ticket_ref "$n")"
 elif [ -n "$cont" ]; then
     echo "continue $cont"
 elif [ -n "$push" ]; then
-    echo "push then implement #$push"
+    echo "push then implement $push"
 else
     echo "stop: next: $line"
 fi

@@ -27,10 +27,24 @@
 # may be `no commits`. A record that names no Distribution start (one that
 # did not count that repo) accounts for it only when it holds no unpushed
 # commits, and its start is then the repo's HEAD.
+#
+# On a Local Markdown tracker (#235) the ticket is `<feature-slug>#<NN>`, and
+# its comments are the ticket file's comment blocks, a record opening
+# `**YYYY-MM-DD.** **Supervised run of <id>.**` (park.sh's local_run_record).
+# There finish.sh commits each record to the ticket file, and the
+# supervisor's posts and closes are commits too, so newer commits that
+# change only .scratch/ may follow the K in the Project repo.
 run_start() {
-    run_start_out=$(printf '%s' "$3" | jq -r --arg n "$2" '
-        [.[] | (.body // "") | select(test("^\\s*## (Supervised|Hand) run of #" + $n + "(\\D|$)"))]
-        | last // "" | select(test("^\\s*## Supervised run of #"))
+    case $2 in
+        (*'#'*) run_start_local=1 ;;
+        (*) run_start_local= ;;
+    esac
+    run_start_out=$(printf '%s' "$3" | jq -r --arg n "$2" --arg local "$run_start_local" '
+        ($n | gsub("\\."; "\\.")) as $id
+        | (if $local == "" then "^\\s*## " else "^\\s*\\*\\*[0-9]{4}-[0-9]{2}-[0-9]{2}\\.\\*\\* +\\*\\*" end) as $lead
+        | (if $local == "" then "#" + $id + "(\\D|$)" else $id + "\\.\\*\\*" end) as $tail
+        | [.[] | (.body // "") | select(test($lead + "(Supervised|Hand) run of " + $tail))]
+        | last // "" | select(test($lead + "Supervised run of "))
         | [splits("\r?\n") | capture("^- outcome: (?<k>no|[0-9]+) commits? after (?<s>[0-9a-f]{7,40})( in the Project repo(, (?<dk>no|[0-9]+) commits? after (?<ds>[0-9a-f]{7,40}) in the Distribution repo)?)?(,|$)")]
         | first // empty | "\(.k) \(.s) \(.dk // "-") \(.ds // "-")"' 2>/dev/null) || return 1
     [ -n "$run_start_out" ] || return 1
@@ -38,11 +52,11 @@ run_start() {
     [ "$5" = no ] && run_start_k=0 || run_start_k=$5
     if [ -z "$4" ]; then
         [ "$run_start_k" -gt 0 ] || return 1
-        run_start_sha=$(run_start_exact "$1" "$6" "$run_start_k") || return 1
+        run_start_sha=$(run_start_exact "$1" "$6" "$run_start_k" "$run_start_local") || return 1
         printf '%s\n' "$run_start_sha"
         return 0
     fi
-    run_start_sha=$(run_start_exact "$1" "$6" "$run_start_k") || return 1
+    run_start_sha=$(run_start_exact "$1" "$6" "$run_start_k" "$run_start_local") || return 1
     if [ "$8" = - ]; then
         run_start_dk=0
         run_start_dsha=$(run_start_exact "$4" HEAD 0) || return 1
@@ -54,14 +68,24 @@ run_start() {
     printf '%s %s\n' "$run_start_sha" "$run_start_dsha"
 }
 
-# run_start_exact <dir> <start> <count>: the full sha of <start> in <dir>
-# when the commits after it on HEAD are exactly the <count> that no remote
-# holds; exits 1 otherwise.
+# run_start_exact <dir> <start> <count> [local]: the full sha of <start> in
+# <dir> when the commits after it on HEAD are exactly the <count> that no
+# remote holds; exits 1 otherwise. With `local` set, newer commits that
+# change only .scratch/ may follow the <count>.
 run_start_exact() {
     run_start_full=$(git -C "$1" rev-parse -q --verify "$2^{commit}" 2>/dev/null) || return 1
     run_start_range=$(git -C "$1" rev-list "$run_start_full..HEAD" 2>/dev/null | sort) || return 1
     run_start_unpushed=$(git -C "$1" rev-list HEAD --not --remotes 2>/dev/null | sort) || return 1
     [ "$run_start_range" = "$run_start_unpushed" ] || return 1
-    [ "$(printf '%s' "$run_start_range" | grep -c '^')" = "$3" ] || return 1
+    run_start_n=$(printf '%s' "$run_start_range" | grep -c '^')
+    [ "$run_start_n" -ge "$3" ] || return 1
+    if [ "$run_start_n" -gt "$3" ]; then
+        [ -n "${4:-}" ] || return 1
+        for run_start_c in $(git -C "$1" rev-list --max-count=$((run_start_n - $3)) HEAD 2>/dev/null); do
+            run_start_paths=$(git -C "$1" diff-tree --no-commit-id --name-only -r "$run_start_c" 2>/dev/null) || return 1
+            [ -n "$run_start_paths" ] || return 1
+            ! printf '%s\n' "$run_start_paths" | grep -qv '^\.scratch/' || return 1
+        done
+    fi
     printf '%s\n' "$run_start_full"
 }

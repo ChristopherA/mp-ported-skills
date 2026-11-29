@@ -56,6 +56,9 @@ distribution="$supervise_scripts/distribution.sh"
 . "$supervise_scripts/park.sh"
 # Whether unpushed commits are a supervised run of a ticket (#214).
 . "$supervise_scripts/run-start.sh"
+# A ticket's id as a step names it, and a Local Markdown ticket's file and
+# comments (#235).
+. "$supervise_scripts/ticket.sh"
 # Whether the installed plugin is older than the checkout's (#238).
 . "$supervise_scripts/plugin-version.sh"
 # Which tracker docs/agents/issue-tracker.md names (#233).
@@ -376,11 +379,13 @@ git_inflight() {
 }
 
 # implement_of <case line>: the ticket a case 2 line or a case 1 line's
-# ready-for-agent next child names for /implement, or nothing.
+# ready-for-agent next child names for /implement, or nothing: `N`, or a
+# Local Markdown `<feature-slug>#<NN>` (#235), as accept.sh prints one.
 implement_of() {
     printf '%s\n' "$1" | sed -n \
-        -e 's/^2 \/implement #\([0-9][0-9]*\) .*/\1/p' \
-        -e 's/^1 work in flight: .*; next child #\([0-9][0-9]*\) ([^,)]*, \/implement #\1, .*/\1/p'
+        -e "s/^2 \/implement \($accept_id_re\) .*/\1/p" \
+        -e "s/^1 work in flight: .*; next child \($accept_id_re\) ([^,)]*, \/implement \1, .*/\1/p" |
+        sed 's/^#//'
 }
 
 gather() {
@@ -797,16 +802,11 @@ gather() {
     # a run record that accounts for both continues the run, and its
     # continue: line names the Distribution start too (#263); with none,
     # they refuse as that repo's work in flight, with no push: line.
+    #
+    # On a Local Markdown tracker (#235) the ids are `<feature-slug>#<NN>`,
+    # the run records are the ticket file's comment blocks, and no reorder
+    # is offered: a parent's order there is its children's NN order.
     first=$(printf '%s' "$cases" | sed -n 1p)
-    # /supervise does not run on a Local Markdown tracker yet (#235): an
-    # /implement step says so, and nothing else is printed.
-    if [ $tracker = local ]; then
-        case $first in
-            ('2 /implement '* | '1 '*'; next child '*', /implement '*)
-                echo "supervise: not offered: /supervise does not run on a Local Markdown tracker yet" ;;
-        esac
-        return 0
-    fi
     offer=$first
     held=$((unpushed + dist_unpushed))
     if [ "$held" -gt 0 ] || [ -n "$dist_unread" ]; then
@@ -837,12 +837,12 @@ gather() {
     # the queue is closed, is offered as a reorder ahead of it (reorder:).
     qlen=0 qout=
     if [ -n "$step_n$hand_child" ]; then
-        parent=$(printf '%s\n' "$offer" | sed -n 's/^1 work in flight: in motion #\([0-9][0-9]*\) .*/\1/p')
+        parent=$(printf '%s\n' "$offer" | sed -n "s/^1 work in flight: in motion \($accept_id_re\) .*/\1/p" | sed 's/^#//')
         if [ -n "$parent" ]; then cands=$(cat "$tmp/kids-$parent.json")
         # Parked rows are dropped here, though frontier skips them too, so
         # their links are not read below.
-        else cands=$(printf '%s' "$rows" | jq -c --argjson open "$open_nums" --argjson fx "$fixed_nums" "$frontier_def"'
-            [.[] | select(.role == "agent" and (.l | index("parked") | not) and (.n as $n | $fx | index($n) | not))
+        else cands=$(printf '%s' "$rows" | jq -c --argjson open "$open_nums" --argjson fx "$fixed_nums" "$frontier_def$ref_def"'
+            [.[] | select(.role == "agent" and (.l | index("parked") | not) and (fxkey as $n | $fx | index($n) | not))
              | open_line($open)]'); fi
         # Links unblocks: already read are reused: each read spends the budget.
         qlinks=$links
@@ -850,10 +850,21 @@ gather() {
             b=$(open_link_blockers "$n")
             qlinks=$(printf '%s' "$qlinks" | jq -c --arg n "$n" --argjson b "${b:-null}" '.[$n] = $b')
         done
-        qr=$(printf '%s' "$cands" | jq -c --argjson links "$qlinks" --arg ta "$t_agent" --arg p "$parent" "$frontier_def"'
+        # No reorder on Local Markdown. There a parent's pick passes over a
+        # ready-for-human child when a ready-for-agent one free to start
+        # follows it, as next_child does (pass).
+        reorder_p=$parent pass=
+        [ "$tracker" != local ] || reorder_p=
+        [ "$tracker" != local ] || [ -z "$parent" ] || pass=1
+        qr=$(printf '%s' "$cands" | jq -c --argjson links "$qlinks" --arg ta "$t_agent" --arg th "$t_human" \
+            --arg p "$reorder_p" --arg pass "$pass" "$frontier_def"'
             def startable($q): (.n as $n | $q | index($n) | not) and frontier($q);
             def replay($c): def go: .q as $q
-                | ([$c[] | select(startable($q))] | first) as $k
+                | [$c[] | select(startable($q))] as $s
+                | ([range($s | length) as $i | $s[$i]
+                    | select($pass == "" or (.l | index($th) | not)
+                             or ([$s[$i + 1:][] | select(.l | index($ta))] | length == 0))]
+                   | first) as $k
                 | if $k == null then .
                   elif ($k.l | index($ta)) then .q += [$k.n] | go
                   else .end = $k.n end;
@@ -879,7 +890,7 @@ gather() {
         fi
         # Empty when the children or the replay could not be read: refused below.
         qlen=$(printf '%s' "$qr" | jq '.len' 2>/dev/null)
-        qout=$(echo "queue: $(printf '%s' "$qr" | jq -r '.q | map("#\(.)") | join(" ")')"
+        qout=$(echo "queue: $(printf '%s' "$qr" | jq -r "$ref_def"'.q | map(ref) | join(" ")')"
         printf '%s' "$qr" | jq -r --arg p "$parent" \
             --arg path "'repos/{owner}/{repo}/issues/$parent/sub_issues/priority'" '.m // empty
             | "reorder: #\(.y) (open child \(.yi) of #\($p)) ahead of #\(.x) (open child \(.xi)): "
@@ -910,7 +921,7 @@ gather() {
     if [ -n "$refusal" ]; then :
     elif ! [ "$qlen" -ge 0 ] 2>/dev/null; then refusal="the queue could not be read"
     elif [ "$qlen" -lt 2 ] && [ "$held" -eq 0 ]; then
-        refusal="a queue of one (#$step_n); /supervise is worth running only for two or more tickets"
+        refusal="a queue of one ($(ticket_ref "$step_n")); /supervise is worth running only for two or more tickets"
     else
         [ "$qlen" -ge 2 ] || lone=1
         here=$(pwd -P)
@@ -939,6 +950,16 @@ gather() {
     start= dist_start= push= records_unread=
     if [ "$held" -gt 0 ] && [ -z "$early" ]; then
         if [ -n "$hard" ]; then :
+        elif [ "$tracker" = local ]; then
+            # The ticket file's comment blocks, oldest first, as gh lists
+            # an issue's comments.
+            if ! step_file=$(ticket_file . "$step_n") ||
+                ! comments=$(ticket_comments "$step_file" | jq -cs 'map({body: .})' 2>/dev/null); then
+                records_unread=1
+            else
+                start=$(run_start . "$step_n" "$comments" ${dist:+"$dist"}) || start=
+                [ -z "$dist" ] || [ -z "$start" ] || dist_start=${start#* } start=${start%% *}
+            fi
         elif ! comments=$(gh api "repos/{owner}/{repo}/issues/$step_n/comments?per_page=100" --paginate 2>/dev/null) ||
             ! comments=$(printf '%s' "$comments" | jq -cs 'add // []' 2>/dev/null); then
             records_unread=1
@@ -947,7 +968,7 @@ gather() {
             [ -z "$dist" ] || [ -z "$start" ] || dist_start=${start#* } start=${start%% *}
         fi
         if [ -n "$records_unread" ]; then
-            [ -n "$refusal" ] || refusal="the run records on #$step_n could not be read"
+            [ -n "$refusal" ] || refusal="the run records on $(ticket_ref "$step_n") could not be read"
         elif [ -n "$start" ]; then :
         elif [ "$unpushed" -gt 0 ]; then
             if [ -n "$refusal$lone" ] || [ "$dist_unpushed" -gt 0 ]; then refusal="$unpushed unpushed commits; push them first"
@@ -963,9 +984,9 @@ gather() {
     fi
     if [ -n "$refusal" ]; then echo "supervise: not offered: $refusal"
     else echo "supervise: $loop $you_type"; fi
-    [ -z "$start" ] || echo "continue: #$step_n from $start${dist_start:+, dist start $dist_start}"
+    [ -z "$start" ] || echo "continue: $(ticket_ref "$step_n") from $start${dist_start:+, dist start $dist_start}"
     [ -z "$push" ] ||
-        echo "push: #$step_n after $unpushed unpushed commits; /supervise asks to push them with git push origin $default before its first launch"
+        echo "push: $(ticket_ref "$step_n") after $unpushed unpushed commits; /supervise asks to push them with git push origin $default before its first launch"
 }
 
 # gather runs in the background so the watchdog can stop a hung `gh`. The EXIT

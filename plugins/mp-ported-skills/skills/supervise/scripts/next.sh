@@ -163,7 +163,8 @@ read_step() {
     fi
 }
 ran_has() { for r in $(ran_list); do [ "$r" = "$1" ] && return 0; done; return 1; }
-cont_ticket() { n=${1#continue #}; printf '%s\n' "${n%% *}"; } # continue #N from S -> N
+# continue #N from S -> N, continue api#02 from S -> api#02 (#235)
+cont_ticket() { n=${1#continue }; n=${n%% *}; printf '%s\n' "${n#\#}"; }
 
 status=$(git -C "$DIR" status --porcelain) || fail "git status failed in $DIR"
 dirty=$(printf '%s' "$status" | grep -c '^')
@@ -187,7 +188,7 @@ ahead=${counts##*[!0-9]}
 if [ "$ahead" -gt 0 ]; then
     read_step
     case $step in
-        "continue #"*) ! ran_has "$(cont_ticket "$step")" ;;
+        "continue "*) ! ran_has "$(cont_ticket "$step")" ;;
         *) false ;;
     esac || halt "not-landed: $(plural "$ahead" commit) on $branch not on $up"
 fi
@@ -237,10 +238,10 @@ case $step in
             halt "repeat: $(ticket_ref "$n") ran earlier in this loop and state.sh still recommends it; $closed_by"
         [ -z "$scripts_line" ] || printf '%s\n' "$scripts_line"
         echo "next $step" ;;
-    "continue #"*)
+    "continue "*)
         n=$(cont_ticket "$step")
         ! ran_has "$n" ||
-            halt "repeat: #$n ran earlier in this loop and state.sh still offers to continue it"
+            halt "repeat: $(ticket_ref "$n") ran earlier in this loop and state.sh still offers to continue it"
         [ -z "$scripts_line" ] || printf '%s\n' "$scripts_line"
         echo "next $step" ;;
     "stop: next: 7 "*) halt "nothing-left: ${step#stop: }" ;;

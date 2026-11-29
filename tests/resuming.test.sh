@@ -1376,7 +1376,8 @@ check "local: next" "2 /implement api#02 (you type it; user-invoked): api#02 t2"
 check "local: runner-up, with no reply read" "3 /triage (you type it; user-invoked): 0 unlabelled, 1 needs-triage, replied needs-info: not read" "$(runner "$out")"
 check "local: the needs-info reply read is skipped with a note" "needs-info replies are not read on Local Markdown, since its comments record no author" "$(line_of "$out" note)"
 check "local: what a ready ticket unblocks" "none" "$(line_of "$out" unblocks)"
-check "local: no supervise offer yet" "not offered: /supervise does not run on a Local Markdown tracker yet" "$(sup "$out")"
+check "local: the queue names the ids" "api#02 web#01 api#01" "$(line_of "$out" queue)"
+check "local: the loop is offered" "/mp-ported-skills:supervise $lproj --loop --model claude-opus-5-5 --effort medium (you type it; user-invoked)" "$(sup "$out")"
 check "local: no unread line when all is read" "" "$(line_of "$out" unread)"
 check "local: no PR line" "" "$(line_of "$out" 'open PRs from this repo')"
 
@@ -1533,6 +1534,100 @@ else
     check "unreadable: tracker unreached" "Local Markdown, UNREACHED: .scratch/bad/issues/01-t.md could not be read" "$(line_of "$out" tracker)"
 fi
 chmod 644 "$lproj/.scratch/bad/issues/01-t.md"
+
+# --- the supervise: offer on Local Markdown (#235) ---------------------------
+# A queue of one refuses with the id; under an in-motion parent the queue is
+# its children in NN order, and no reorder is offered past a by-hand child.
+fresh
+ticket one 01 'Status: ready-for-agent'
+save
+out=$(lrun)
+check "local offer: a queue of one" "not offered: a queue of one (one#01); /supervise is worth running only for two or more tickets" "$(sup "$out")"
+fresh
+ticket mo 01 'Status: ready-for-human
+Labels: in-motion'
+ticket mo 02 'Status: ready-for-agent
+Part of: 01-t'
+ticket mo 03 'Status: ready-for-agent
+Part of: 01-t'
+ticket mo 04 'Status: ready-for-human
+Part of: 01-t'
+ticket mo 05 'Status: ready-for-agent
+Part of: 01-t'
+save
+out=$(lrun)
+check "local offer: a parent's children in NN order" "mo#02 mo#03 mo#05" "$(line_of "$out" queue)"
+check "local offer: a parent's queue is offered" "/mp-ported-skills:supervise $lproj --loop --model claude-opus-5-5 --effort medium (you type it; user-invoked)" "$(sup "$out")"
+check "local offer: no reorder line" "" "$(line_of "$out" reorder)"
+ticket mo 02 'Status: ready-for-human
+Part of: 01-t'
+ticket mo 03 'Status: ready-for-human
+Part of: 01-t'
+ticket mo 05 'Status: ready-for-agent
+Part of: 01-t
+Blocked by: 04'
+save
+out=$(lrun)
+check "local offer: a by-hand child, no reorder past it" "" "$(line_of "$out" reorder)"
+check "local offer: a by-hand child, nothing offered" "" "$(sup "$out")"
+
+# Unpushed commits a supervised run accounts for continue it: the record is
+# the ticket file's comment, and the commits finish.sh and the supervisor
+# made to .scratch/ after the run's are allowed.
+fresh
+ticket cr 01 'Status: ready-for-agent'
+ticket cr 02 'Status: ready-for-agent'
+save
+git init -q --bare "$work/lorigin.git"
+lg remote add origin "$work/lorigin.git"
+lg push -q -u origin main 2>/dev/null
+cstart=$(lg rev-parse HEAD)
+cshort=$(lg rev-parse --short HEAD)
+printf 'a\n' >"$lproj/a"; lg add a; lg commit -qm 'Work one'
+printf 'b\n' >"$lproj/b"; lg add b; lg commit -qm 'Work two'
+crec() { # <title> <outcome>: the run record finish.sh appends and commits
+    printf '\n## Comments\n\n**2026-11-28.** **%s.**\n\n- worker: w1\n- outcome: %s\n' "$1" "$2" >>"$lproj/.scratch/cr/issues/01-t.md"
+    lg commit -qam "Record a run of cr#01"
+}
+crec 'Supervised run of cr#01' "2 commits after $cshort, ticket cr#01 open"
+out=$(lrun)
+check "local continue: the run is continued" "cr#01 from $cstart" "$(line_of "$out" continue)"
+check "local continue: the loop is offered" "/mp-ported-skills:supervise $lproj --loop --model claude-opus-5-5 --effort medium (you type it; user-invoked)" "$(sup "$out")"
+check "local continue: step.sh reads it" "continue cr#01 from $cstart" \
+    "$(printf '%s\n' "$out" >"$work/lstate.txt"; sh "$root/plugins/mp-ported-skills/skills/supervise/scripts/step.sh" --from "$work/lstate.txt" </dev/null)"
+# A supervisor's later post on another ticket file is .scratch/ only too.
+printf '\n## Comments\n\n**2026-11-28.** A summary.\n' >>"$lproj/.scratch/cr/issues/02-t.md"
+lg commit -qam 'Post a loop summary'
+out=$(lrun)
+check "local continue: a later .scratch/ commit is allowed" "cr#01 from $cstart" "$(line_of "$out" continue)"
+# A commit outside .scratch/ after the record is no part of the run.
+printf 'c\n' >"$lproj/c"; lg add c; lg commit -qm 'Hand work'
+out=$(lrun)
+check "local continue: a later code commit is not the run's" "" "$(line_of "$out" continue)"
+check "local continue: it is offered as a push" "cr#01 after 5 unpushed commits; /supervise asks to push them with git push origin main before its first launch" "$(line_of "$out" push)"
+lg reset -q --hard HEAD~1
+# A hand run's record, or one naming another ticket, continues nothing.
+lg reset -q --hard HEAD~2
+crec 'Hand run of cr#01' "2 commits after $cshort, ticket cr#01 open"
+out=$(lrun)
+check "local continue: a hand run's record continues nothing" "" "$(line_of "$out" continue)"
+lg reset -q --hard HEAD~1
+crec 'Supervised run of cr#011' "2 commits after $cshort, ticket cr#011 open"
+out=$(lrun)
+check "local continue: another ticket's record continues nothing" "" "$(line_of "$out" continue)"
+lg reset -q --hard HEAD~1
+# The worker's own last commit may change only .scratch/ as well.
+printf 'note\n' >>"$lproj/.scratch/cr/issues/02-t.md"; lg commit -qam 'Note on cr#02'
+crec 'Supervised run of cr#01' "3 commits after $cshort, ticket cr#01 open"
+out=$(lrun)
+check "local continue: the run's last commit in .scratch/" "cr#01 from $cstart" "$(line_of "$out" continue)"
+# A record that undercounts the run's code commits continues nothing.
+lg reset -q --hard HEAD~1
+crec 'Supervised run of cr#01' "1 commits after $cshort, ticket cr#01 open"
+out=$(lrun)
+check "local continue: an undercount continues nothing" "" "$(line_of "$out" continue)"
+lg reset -q --hard "$cstart"
+lg remote remove origin
 
 check "local: gh is never called" "" "$(command cat "$work/gh99.log")"
 
