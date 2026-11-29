@@ -8,7 +8,7 @@ So on that backend `issue-close`, `issue-comment`, `issue-create`, `label` and `
 
 Each caller handles the new status apart from a grant:
 
-- `before-clear.sh` prints the line, exit 0, attended or not, so `capturing` asks nothing about the job and treats it as neither granted nor refused.
+- `before-clear.sh` prints the line, exit 0, attended or not, so `capturing` asks nothing about the job and treats it as neither granted nor refused. An `issue-close` there still waits while the Project's Distribution repo holds commits its upstream lacks, as a GitHub close does (ADR 0005): a note on stderr names the hold, the capture writes no `Closed:` line and lists the close with the push, and `close.sh --pushed` writes the line after the push lands (#235).
 - `launch.sh` leaves the action out of the worker's grant list and adds a line saying tracker writes on this backend are commits it makes without asking.
 - `answer.sh` reports a worker waiting on such an action as not routine, naming it as not shared on this tracker.
 - `close.sh` makes the close on a Local Markdown Project an edit of the ticket file and a commit of that file alone (#235), with no `gh` call and no grant asked for. When origin's doc names Local Markdown and the working tree's names another tracker, it refuses every outcome with one `fail tracker` line, before any `gh` call.
@@ -27,5 +27,5 @@ The `deny-shared-actions.sh` hook, the classifier and the worker `gh` wrapper ar
 ## Consequences
 
 - `tests/grant.test.sh` covers each tracker action on a `local` fixture (exit 3 and the line), `push` still citing its grant, the other actions as on GitHub, a Local Markdown doc only in the working tree or an unpushed commit (ignored while `origin` exists), and a repo with no `origin`.
-- `tests/before-clear.test.sh` covers the line attended and unattended, and `push` both granted and not.
+- `tests/before-clear.test.sh` covers the line attended and unattended, and `push` both granted and not, and the held close's note.
 - `tests/supervise.test.sh`, `tests/supervise-answer.test.sh` and `tests/supervise-close.test.sh` cover `launch.sh`'s grants text, `actions.sh`'s note, `answer.sh`'s not-routine reason and `close.sh`'s refusal. `tests/deny-shared-actions.test.sh` pins the hook refusing granted `gh` tracker writes on a `local` fixture.
