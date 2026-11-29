@@ -706,10 +706,14 @@ actions="$actions$commands"
 if [ "$(ticket_backend_of "$DIR")" = local ]; then
     supervisor_shas=""
     [ -z "$posted" ] || [ ! -f "$posted" ] ||
-        supervisor_shas=$(awk '{ n = split($4, p, "@"); if (n > 1) print p[n] }' "$posted")
-    if writes=$(git -C "$DIR" log --reverse --format='%h' "$START..HEAD" -- .scratch 2>/dev/null); then
-        for c in $writes; do
-            ! printf '%s\n' "$supervisor_shas" | grep -qx "$c" || continue
+        supervisor_shas=$(awk '{ n = split($4, p, "@"); if (n > 1) print p[n] }' "$posted" |
+            while IFS= read -r s; do git -C "$DIR" rev-parse -q --verify "$s^{commit}" 2>/dev/null; done)
+    # Full shas compared, short ones printed: a short sha recorded earlier
+    # can be shorter than %h prints once the repo has grown.
+    if writes=$(git -C "$DIR" log --reverse --format='%H' "$START..HEAD" -- .scratch 2>/dev/null); then
+        for full in $writes; do
+            ! printf '%s\n' "$supervisor_shas" | grep -qx "$full" || continue
+            c=$(git -C "$DIR" rev-parse --short "$full")
             paths=$(git -C "$DIR" show --format= --name-only "$c" -- .scratch | paste -sd, - | sed 's/,/, /g')
             add "tracker-write $c committed: $paths -- $(git -C "$DIR" log -1 --format=%s "$c")"
         done
