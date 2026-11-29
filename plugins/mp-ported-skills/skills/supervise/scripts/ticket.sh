@@ -25,10 +25,10 @@ ticket_kind() {
         (*[!0-9]*) ;;
         (*) echo github; return 0 ;;
     esac
-    tk_slug=${1%%#*} tk_nn=${1#*#}
-    [ "$tk_slug" != "$1" ] || return 1
-    case $tk_nn in ('' | *[!0-9]*) return 1 ;; esac
-    case $tk_slug in
+    ticket_kind_slug=${1%%#*} ticket_kind_nn=${1#*#}
+    [ "$ticket_kind_slug" != "$1" ] || return 1
+    case $ticket_kind_nn in ('' | *[!0-9]*) return 1 ;; esac
+    case $ticket_kind_slug in
         ('' | [!A-Za-z0-9]* | *[!A-Za-z0-9._-]*) return 1 ;;
     esac
     echo local
@@ -50,19 +50,19 @@ ticket_key() { printf '%s\n' "$1" | tr '#' '-'; }
 # ticket_backend_of <dir>: the backend DIR's repo names in its working
 # tree's docs/agents/issue-tracker.md, as resuming's state.sh reads it.
 ticket_backend_of() {
-    tb_top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || { echo none; return 0; }
-    tracker_backend "$tb_top/docs/agents/issue-tracker.md"
+    ticket_backend_top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || { echo none; return 0; }
+    tracker_backend "$ticket_backend_top/docs/agents/issue-tracker.md"
 }
 
 # ticket_check <backend> <id>: succeeds when the id is the backend's form.
 # Prints the reason when it is not, for the caller's error: `other` and
 # `none` take no ticket at all.
 ticket_check() {
-    tc_kind=$(ticket_kind "$2") || tc_kind=bad
+    ticket_check_kind=$(ticket_kind "$2") || ticket_check_kind=bad
     case $1 in
-        (github) [ "$tc_kind" = github ] && return 0
+        (github) [ "$ticket_check_kind" = github ] && return 0
             echo "an issue number, not '$2'" ;;
-        (local) [ "$tc_kind" = local ] && return 0
+        (local) [ "$ticket_check_kind" = local ] && return 0
             echo "a Local Markdown id, <feature-slug>#<NN>, not '$2'" ;;
         (none) echo "a tracker: docs/agents/issue-tracker.md is missing" ;;
         (*) echo "a GitHub or Local Markdown tracker: docs/agents/issue-tracker.md names another backend ($1)" ;;
@@ -74,16 +74,16 @@ ticket_check() {
 # file .scratch/<slug>/issues/<NN>-*.md. Fails, printing why, when there is
 # none or more than one.
 ticket_file() {
-    tf_slug=${2%%#*} tf_nn=${2#*#}
-    tf_n=0 tf_path=""
-    for tf_f in "$1/.scratch/$tf_slug/issues/$tf_nn"-*.md; do
-        [ -f "$tf_f" ] || continue
-        tf_n=$((tf_n + 1)) tf_path=${tf_f#"$1"/}
+    ticket_file_slug=${2%%#*} ticket_file_nn=${2#*#}
+    ticket_file_n=0 ticket_file_path=""
+    for ticket_file_f in "$1/.scratch/$ticket_file_slug/issues/$ticket_file_nn"-*.md; do
+        [ -f "$ticket_file_f" ] || continue
+        ticket_file_n=$((ticket_file_n + 1)) ticket_file_path=${ticket_file_f#"$1"/}
     done
-    case $tf_n in
-        (1) printf '%s\n' "$tf_path" ;;
-        (0) echo "no ticket file .scratch/$tf_slug/issues/$tf_nn-*.md"; return 1 ;;
-        (*) echo "$tf_n ticket files match .scratch/$tf_slug/issues/$tf_nn-*.md"; return 1 ;;
+    case $ticket_file_n in
+        (1) printf '%s\n' "$ticket_file_path" ;;
+        (0) echo "no ticket file .scratch/$ticket_file_slug/issues/$ticket_file_nn-*.md"; return 1 ;;
+        (*) echo "$ticket_file_n ticket files match .scratch/$ticket_file_slug/issues/$ticket_file_nn-*.md"; return 1 ;;
     esac
 }
 
@@ -112,7 +112,7 @@ ticket_header() {
 # ticket_set_header <file> <key> [value]: sets the header line to value,
 # after the last header line when it has none, or removes it with no value.
 ticket_set_header() {
-    tsh_tmp=$(mktemp) || return 1
+    ticket_set_tmp=$(mktemp) || return 1
     awk -v key="$2" -v val="${3-}" -v set="$#" '
         function put() { if (set == 3 && !done) print key ": " val; done = 1 }
         ph == "" { print; if ($0 ~ /^# /) ph = "pre"; next }
@@ -124,11 +124,11 @@ ticket_set_header() {
         }
         ph == "pre" && /^[[:space:]]*$/ { print; next }
         { if (ph == "head" || ph == "pre") put(); ph = "rest"; print }
-        END { if (ph != "rest") put() }' "$1" >"$tsh_tmp" &&
-        cat "$tsh_tmp" >"$1"
-    tsh_rc=$?
-    rm -f "$tsh_tmp"
-    return $tsh_rc
+        END { if (ph != "rest") put() }' "$1" >"$ticket_set_tmp" &&
+        cat "$ticket_set_tmp" >"$1"
+    ticket_set_rc=$?
+    rm -f "$ticket_set_tmp"
+    return $ticket_set_rc
 }
 
 # ticket_comments <file>: each comment block under `## Comments`, the text
