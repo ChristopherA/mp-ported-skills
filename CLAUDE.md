@@ -36,6 +36,8 @@ Do not edit a test file while a run of it is still going, such as a run in the b
 
 Run the full suite before `/code-review` starts its reviewers or after they report, never while they run. A reviewer may check that a test fails on the old code by putting the base's script back in the working tree, as the Tests rule below asks, and a suite running then tests that old script: in #163, the standards reviewer swapped `state.sh` back and restored it partway through a background suite run, which had to be stopped and run again. A brief that says "do not edit files" did not stop it.
 
+Run the plain suite and the worker-style suite one after the other, never side by side. Under the load of both, `tests/live-worker-cleanup.test.sh`'s INT checks read exit 1 and `past the signal`, then passed when run alone (#235). A failure seen only in a parallel run is not evidence about the change.
+
 After any edit to a skill's text (`SKILL.md` or a file beside it), run the whole suite again, not only the tests the change touched. Several test files check a skill's wording phrase by phrase, and they are not the ones named after the script you changed: in #158, a review fix to `loop.md` broke `tests/supervise-relabel-route.test.sh` after the full suite had passed, the touched tests passed again, and the failure was pushed.
 
 A session that continues a ticket from an earlier worker's red test commit checks each failing expectation against the brief before making it green; a failing check is not yet a spec. In #129, one red check expected a queue the brief's own rule could not produce, and only the build showed it; the fixture was rewritten to test what its name said.
