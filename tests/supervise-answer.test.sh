@@ -98,7 +98,7 @@ run() { # [args...] -- answer.sh for worker 9121ff49 on ticket 90 in $repo
         PATH="$work/bin:$PATH"
         FAKE_AGENTS=${agents_file-$agents/done.json}
         export FAKE_AGENTS
-        sh "$script" --id 9121ff49 --dir "$repo" --ticket 90 --state "${state:-blocked question}" "$@" \
+        sh "$script" --id 9121ff49 --dir "$repo" --ticket "${ticket:-90}" --state "${state:-blocked question}" "$@" \
             >"$work/out" 2>"$work/err" </dev/null
         echo $? >"$work/rc"
     )
@@ -394,6 +394,29 @@ last_says 'Waiting on: git push origin main'
 run_as 'blocked input needed'
 check "local: a granted push still answers" "0 rule grant push: to main, after the worker's own tests pass" \
     "$(rc) $(sed -n 2p "$work/out")"
+
+# A Local Markdown id (#235): confirmed as the launched ticket, compared
+# whole, so another folder's ticket or another number is not routine.
+last_says 'Proceed with api#02?'
+(ticket='api#02'; run)
+check "local id: the answer" "question Proceed with api#02?
+rule ticket
+$(answer_for 'Proceed with api#02?' "Yes, proceed with api#02 as the ticket and its latest Agent Brief describe. This is /supervise's routine answer: it confirms the launched ticket and approves nothing beyond it, so if your plan departs from the ticket, stop and say so.")" "$(out)"
+last_says 'Proceed with api#03?'
+(ticket='api#02'; run)
+not_routine "local id: another number" "it names a ticket other than api#02"
+last_says 'Proceed with web#02?'
+(ticket='api#02'; run)
+not_routine "local id: another folder" "it names a ticket other than api#02"
+last_says 'Proceed with #02?'
+(ticket='api#02'; run)
+not_routine "local id: a bare number" "it names a ticket other than api#02"
+last_says 'Proceed with xapi#02?'
+(ticket='api#02'; run)
+not_routine "local id: a longer slug" "it names a ticket other than api#02"
+last_says 'Proceed with api#90?'
+run
+not_routine "github: a slugged id is another ticket" "it names a ticket other than #90"
 
 # --- errors ----------------------------------------------------------------
 last_says 'Proceed with #90?'
