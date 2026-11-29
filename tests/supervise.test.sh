@@ -2874,6 +2874,23 @@ distribution $dist" "$(command cat "$dproj_marker")"
 check "launch dist: the repo's marker names the Project" "c2a368ee
 project $dproj" "$(command cat "$dist_marker")"
 clear_markers
+# On a Local Markdown tracker (#235) the close is the ticket file's Closed:
+# line, which /supervise writes after the push: the worker names it in the
+# same form, and is told not to write it itself.
+dbefore=$(git -C "$dproj" rev-parse HEAD)
+printf '# Issue tracker: Local Markdown\n' >"$dproj/docs/agents/issue-tracker.md"
+mkdir -p "$dproj/.scratch/api/issues"
+printf '# A thing\n\nStatus: ready-for-agent\n' >"$dproj/.scratch/api/issues/02-thing.md"
+dgit "$dproj" add docs .scratch
+dgit "$dproj" commit -m "A Local Markdown tracker"
+dgit "$dproj" push origin main
+out=$(launch_dir "$dproj" --ticket 'api#02' 2>&1); rc=$?
+check "launch dist local: exit 0" "0 c2a368ee" "$rc $out"
+check "launch dist local: the worker names the close with the push, and writes no Closed: line" "Closing the ticket waits for the Distribution push (#186): while the Distribution repo holds commits its upstream lacks, do not add the Closed: line to .scratch/api/issues/02-thing.md. Name the close with the push only when the ticket's work is done, as \`Waiting on: git -C $dist push origin main; gh issue close api#02\`, a line /supervise reads and runs no gh for; when work is left on the ticket, name the push alone, as \`Waiting on: git -C $dist push origin main\` (#217). /supervise writes the Closed: line after the push lands." \
+    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | grep '^Closing the ticket')"
+clear_markers
+dgit "$dproj" reset --hard "$dbefore"
+dgit "$dproj" push -f origin main
 # A distribution-push grant is listed, and the grants text says which push
 # is which.
 printf '## Grants\n\n- push\n- distribution-push: the code\n' >"$dproj/docs/agents/supervision.md"
