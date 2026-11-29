@@ -209,6 +209,30 @@ out=$(bc 0 push "$lrepo" 2>&1); rc=$?
 check "local, push granted: cites the grant" "0 granted: push: after tests" "$rc $out"
 out=$(bc 0 issue-close "$lrepo" 2>&1); rc=$?
 check "local, issue-close granted: still not shared" "0 $local_line" "$rc $out"
+# The Closed: line waits for a Distribution push, as a GitHub close does
+# (#235): the same line on stdout, and a note naming the hold.
+ldist="$work/ldist"
+git init -q --bare "$work/ldist.git"
+git init -q -b main "$ldist"
+repo_git "$ldist" commit -q --allow-empty -m start
+repo_git "$ldist" remote add origin "$work/ldist.git"
+repo_git "$ldist" push -q -u origin main 2>/dev/null
+git -C "$ldist" remote set-head origin main
+commit_file "$lrepo" docs/agents/distribution-repo.md '../ldist
+' "name the Distribution repo"
+push_main "$lrepo"
+out=$(bc 0 issue-close "$lrepo" 2>&1); rc=$?
+check "local, issue-close, Distribution repo pushed: no note" "0 $local_line" "$rc $out"
+repo_git "$ldist" commit -q --allow-empty -m code
+out=$(bc 0 issue-close "$lrepo" 2>&1); rc=$?
+check "local, issue-close, Distribution repo ahead: a note that the close waits" "0 note: the close waits: Distribution repo $ldist holds 1 commit its upstream lacks; do not add the Closed: line, list the close with the push
+$local_line" "$rc $out"
+check "local, issue-close held: stdout is the local line alone" "$local_line" "$(bc 0 issue-close "$lrepo" 2>/dev/null)"
+out=$(bc 1 issue-close "$lrepo" 2>&1); rc=$?
+check "local, attended issue-close held: the note too" "0 note: the close waits: Distribution repo $ldist holds 1 commit its upstream lacks; do not add the Closed: line, list the close with the push
+$local_line" "$rc $out"
+out=$(bc 0 issue-comment "$lrepo" 2>&1); rc=$?
+check "local, issue-comment with the Distribution repo ahead: no note" "0 $local_line" "$rc $out"
 
 # Usage errors.
 sh "$script" --action push --dir "$repo" --dir </dev/null >/dev/null 2>&1

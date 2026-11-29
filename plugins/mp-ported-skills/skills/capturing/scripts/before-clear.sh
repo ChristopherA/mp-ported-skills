@@ -45,7 +45,10 @@
 #                       (#234): the job is an edit to a ticket file,
 #                       committed with the capture's other work, so there is
 #                       nothing to ask or grant; push and distribution-push
-#                       answer as on GitHub
+#                       answer as on GitHub. An issue-close there waits while
+#                       the Distribution repo holds commits its upstream
+#                       lacks (#186, #235): a note on stderr names the hold,
+#                       and the Closed: line is left for /supervise
 #
 # Exits 0 for all four. Exits 1 on a usage error, or when grant.sh itself
 # fails (its stderr starts with Error, distinct from the "note: ... ignored"
@@ -102,6 +105,15 @@ rc=$?
 if [ "$rc" = 3 ]; then
     command cat "$errs" >&2
     command rm -f "$errs"
+    # The close on Local Markdown is the ticket file's Closed: line, which
+    # waits for the Distribution push as a GitHub close does (#235).
+    if [ "$ACTION" = issue-close ]; then
+        . "$SCRIPT_DIR/../../../scripts/shared-action-classify.sh"
+        classify_distribution_sh="$SCRIPT_DIR/../../supervise/scripts/distribution.sh"
+        classify_close_held "$DIR"
+        [ -z "$classify_held" ] ||
+            printf 'note: the close waits: %s; do not add the Closed: line, list the close with the push\n' "$classify_held" >&2
+    fi
     printf '%s\n' "$cited"
     exit 0
 fi
