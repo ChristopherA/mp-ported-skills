@@ -168,6 +168,10 @@ A script that starts parsing a line another script writes, as `run-start.sh` rea
 
 When copies of a rule merge into one helper, compare what each caller applies it to as well as the rule itself. A copy can match the rule exactly and still check less: `state.sh`'s `supervise:` offer checked for live sessions only in the Project folder, while `launch.sh` also checked the Distribution repo, so the offer could name a launch `launch.sh` refused (#115's review).
 
+On a Local Markdown tracker, a number on a `Part of:` or `Blocked by:` line finds its file with `ticket_number_file` in `ticket.sh`, which matches by value as `resuming`'s `state.sh` does, so `2`, `02` and `02-two` all name `02-two.md`. `ticket_file` takes an id's `NN` exactly as the file names it, and found no file for a `Blocked by: 2` in #236's review.
+
+A script that makes a commit for the session, as `capturing`'s `local-tracker.sh commit` does, is one `arrivals.sh` must know as the session's own: Claude Code records a commit row only from the `[<branch> <sha>]` line `git commit` prints, so a quiet commit inside a script has none, and arrivals' fallback reads only commands it matches. Add the script's command to that match and test it, or a later capture in the same session lists the commit as another session's (#236's review).
+
 ## jq in scripts
 
 Build a JSON value from a shell string with `jq -n --arg`, as `fixed_nums` in `resuming`'s `state.sh` does. `jq -R` on empty stdin prints nothing, so a later `--argjson` of that value fails, and a script that goes on after the failure reports empty results as if they were real.
