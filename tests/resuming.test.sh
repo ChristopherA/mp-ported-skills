@@ -1642,10 +1642,12 @@ ticket api 01 'Status: ready-for-agent'
 save 'GitLab tracker'
 out=$(lrun)
 check "other tracker: read it by hand" "not GitHub; read it per docs/agents/issue-tracker.md" "$(line_of "$out" tracker)"
-check "other tracker: no ticket read from .scratch/" "" "$(printf '%s\n' "$out" | grep 'api#01')"
-check "other tracker: the step says the tracker was not read" "next: undecided: git shows nothing in flight; the tracker was not read" "$(printf '%s\n' "$out" | grep '^next: ')"
-check "other tracker: no supervise offer" "" "$(printf '%s\n' "$out" | grep '^supervise: /')"
+check "other tracker: no ticket read from .scratch/" "" "$(printf '%s\n' "$out" | grep -e 'api#01' -e '\.scratch/api' -e ' t1$' -e ' t1 ')"
+check "other tracker: the step says the tracker was not read" "undecided: git shows nothing in flight; the tracker was not read" "$(next "$out")"
+check "other tracker: no supervise offer" "" "$(sup "$out" | grep '^/')"
 check "other tracker: gh is never called" "" "$(command cat "$work/gh99.log")"
+printf '# Issue tracker: Local Markdown\n' >"$lproj/docs/agents/issue-tracker.md"
+save 'Local Markdown again'
 
 # --- label strings from triage-labels.md ------------------------------------
 sed 's/^\(| `ready-for-agent` *| \)`ready-for-agent`/\1`AFK`/' "$root/docs/agents/triage-labels.md" >"$proj/docs/agents/triage-labels.md"

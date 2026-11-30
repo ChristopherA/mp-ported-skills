@@ -680,7 +680,9 @@ printf '# Issue tracker: Local Markdown\n' >"$granted/docs/agents/issue-tracker.
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t add docs/agents/issue-tracker.md
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -m "a local tracker"
 seed_push "$granted"
-for c in 'gh issue comment 3 -b x' 'gh issue close 3' 'gh issue create --title t' 'gh issue edit 3 --add-label x' 'gh issue edit 3 --parent 40'; do
+for c in 'gh issue comment 3 -b x' 'gh issue close 3' 'gh issue create --title t' 'gh issue edit 3 --add-label x' 'gh issue edit 3 --parent 40' \
+    "gh api --method POST 'repos/{owner}/{repo}/issues/40/sub_issues' -F sub_issue_id=9" \
+    "gh api --method PATCH 'repos/{owner}/{repo}/issues/40/sub_issues/priority' -F sub_issue_id=9 -F after_id=8"; do
     check "local tracker: $c is refused under every grant" "deny" "$(decision 0 auto "$c" "$granted")"
 done
 check "local tracker: a pr create still goes through under its grant" "" \
