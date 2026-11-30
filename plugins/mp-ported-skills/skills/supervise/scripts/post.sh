@@ -39,8 +39,8 @@
 # writes .scratch/<feature-slug>/issues/<NN>-<slug>.md at the next free NN,
 # with `Status: needs-triage` and a `Labels:` line from --label. The first
 # line reads `post <action>: <file>`, the comment adds a `body` check that it
-# holds no `#`-heading (one would end the `## Comments` section) and a `file`
-# check that the ticket file holds no uncommitted changes, and the result
+# holds no `#`-heading, a run of `#` then a space or the line end (one
+# would end the `## Comments` section), and a `file` check that the ticket file holds no uncommitted changes, and the result
 # reads `posted <action> <file> at <sha>`, recorded as `<file>@<sha>`.
 #
 # A post is refused in a background session (CLAUDE_CODE_SESSION_ATTENDED=0),
