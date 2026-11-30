@@ -69,7 +69,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$here/../../supervise/scripts/ticket.sh"
 if [ "$(ticket_backend_of .)" = local ]; then
     why=$(ticket_check local "$N") || fail "this tracker needs $why"
-    top=$(git rev-parse --show-toplevel)
+    top=$(git rev-parse --show-toplevel) || fail "not a git checkout: $DIR"
     path=$(ticket_file "$top" "$N") || fail "$path"
     status=$(ticket_header "$top/$path" Status)
     if [ "$status" = ready-for-human ]; then
@@ -77,8 +77,8 @@ if [ "$(ticket_backend_of .)" = local ]; then
     else
         echo "relabel: Status: ${status:-none} -> ready-for-human in $path"
     fi
-    parent=$(ticket_header "$top/$path" 'Part of' | sed -n 's/^[[:space:]]*\([0-9][0-9]*\).*/\1/p')
-    if [ -n "$parent" ] && ppath=$(ticket_file "$top" "${N%%#*}#$parent"); then
+    parent=$(ticket_header "$top/$path" 'Part of')
+    if [ -n "$parent" ] && ppath=$(ticket_number_file "$top" "${N%%#*}" "$parent"); then
         pnn=${ppath##*/}; echo "parent: ${N%%#*}#${pnn%%-*}"
     else
         echo "parent: none"

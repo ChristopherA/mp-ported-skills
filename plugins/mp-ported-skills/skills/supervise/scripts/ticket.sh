@@ -87,6 +87,30 @@ ticket_file() {
     esac
 }
 
+# ticket_number_file <top> <slug> <number>: the file of the ticket a
+# `Part of:` or `Blocked by:` number names in the folder, relative to top.
+# The number is read from its leading digits (`3`, `03` or `03-three`), and
+# matched by value, leading zeros dropped, as resuming's state.sh resolves
+# it. Fails, printing why, on no number, no file or more than one.
+ticket_number_file() {
+    ticket_num_n=$(printf '%s' "$3" | sed -n 's/^[[:space:]]*\([0-9][0-9]*\).*/\1/p' | sed 's/^0*//')
+    [ -n "$(printf '%s' "$3" | sed -n '/^[[:space:]]*[0-9]/p')" ] || { echo "not a ticket number: $3"; return 1; }
+    ticket_num_n=${ticket_num_n:-0} ticket_num_count=0 ticket_num_path=""
+    for ticket_num_f in "$1/.scratch/$2/issues/"[0-9]*-*.md; do
+        [ -f "$ticket_num_f" ] || continue
+        ticket_num_k=${ticket_num_f##*/}; ticket_num_k=${ticket_num_k%%-*}
+        case $ticket_num_k in (*[!0-9]*) continue ;; esac
+        ticket_num_k=$(printf '%s\n' "$ticket_num_k" | sed 's/^0*//')
+        [ "${ticket_num_k:-0}" = "$ticket_num_n" ] || continue
+        ticket_num_count=$((ticket_num_count + 1)) ticket_num_path=${ticket_num_f#"$1"/}
+    done
+    case $ticket_num_count in
+        (1) printf '%s\n' "$ticket_num_path" ;;
+        (0) echo "no ticket $2#$ticket_num_n in .scratch/$2/issues/"; return 1 ;;
+        (*) echo "$ticket_num_count ticket files in .scratch/$2/issues/ are number $ticket_num_n"; return 1 ;;
+    esac
+}
+
 # ticket_title <file>: the text of its first `# ` line.
 ticket_title() { sed -n '/^# /{s/^# *//;s/[[:space:]]*$//;p;q;}' "$1"; }
 

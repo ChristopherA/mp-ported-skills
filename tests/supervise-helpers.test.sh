@@ -546,5 +546,21 @@ for f in push.sh actions.sh record.sh post.sh close.sh watch.sh; do
     check "records: $f sources records.sh" 0 "$rc"
 done
 
+# --- ticket.sh: a new ticket's path and a number's file (#236) ---------------
+tk="$work/ticket-top"
+mkdir -p "$tk/.scratch/api/issues"
+: >"$tk/.scratch/api/issues/02-two.md"; : >"$tk/.scratch/api/issues/10-ten.md"
+tk_run() { (. "$scripts/tracker.sh"; . "$scripts/ticket.sh"; "$@") 2>&1; }
+check "ticket_new_path: the next free NN, slug from the title" ".scratch/api/issues/11-fix-the-thing.md" \
+    "$(tk_run ticket_new_path "$tk" api 'Fix the  Thing!')"
+check "ticket_number_file: a number matches by value" ".scratch/api/issues/02-two.md" "$(tk_run ticket_number_file "$tk" api 2)"
+check "ticket_number_file: a Part of: value reads its leading digits" ".scratch/api/issues/10-ten.md" \
+    "$(tk_run ticket_number_file "$tk" api 010-ten)"
+check "ticket_number_file: no file" "no ticket api#3 in .scratch/api/issues/" "$(tk_run ticket_number_file "$tk" api 03)"
+check "ticket_number_file: no number" "not a ticket number: none" "$(tk_run ticket_number_file "$tk" api none)"
+: >"$tk/.scratch/api/issues/002-dup.md"
+check "ticket_number_file: two files, one number" "2 ticket files in .scratch/api/issues/ are number 2" \
+    "$(tk_run ticket_number_file "$tk" api 2)"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

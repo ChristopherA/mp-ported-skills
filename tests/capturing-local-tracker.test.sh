@@ -111,6 +111,12 @@ check "commit: prints its sha and files" \
 check "commit: two commits in all, base and capture" 2 "$(g rev-list --count HEAD)"
 check "commit: signed off" yes "$(g log -1 --format=%B | grep -q '^Signed-off-by: ' && echo yes || echo no)"
 check "commit: tree clean" "" "$(g status --porcelain)"
+# Neither finding is listed as ungranted: unattended, before-clear.sh
+# answers each with the Local Markdown line, not a grant read.
+for a in issue-comment issue-create; do
+    out=$(export CLAUDE_CODE_SESSION_ATTENDED=0; cd "$repo" && sh "$scripts/before-clear.sh" --action "$a" </dev/null 2>&1)
+    check "two findings: $a is no shared action here" "local: not a shared action on this tracker" "$out"
+done
 check "two findings: no gh call" "" "$(gh_log)"
 
 # --- create: status, placement and checks -----------------------------------
@@ -143,9 +149,9 @@ out=$(run create --folder api --title X --status ready-for-agent --before 02 --b
 check "create before a ticket with no Blocked by: line adds one" "04" "$(header .scratch/api/issues/02-two.md 'Blocked by')"
 out=$(run create --folder api --title Y --status ready-for-agent --part-of 09 --body-file "$work/n.md"); rc=$?
 check "create: a parent that is no ticket is refused" 1 "$rc"
-check "create: names the missing parent" "Error: --part-of: no ticket file .scratch/api/issues/09-*.md" "$out"
+check "create: names the missing parent" "Error: --part-of: no ticket api#9 in .scratch/api/issues/" "$out"
 out=$(run create --folder api --title Y --status ready-for-agent --blocked-by '02, 08' --body-file "$work/n.md"); rc=$?
-check "create: a blocker that is no ticket is refused" "1 Error: --blocked-by: no ticket file .scratch/api/issues/08-*.md" "$rc $out"
+check "create: a blocker that is no ticket is refused" "1 Error: --blocked-by: no ticket api#8 in .scratch/api/issues/" "$rc $out"
 out=$(run create --folder nope --title Y --status ready-for-agent --body-file "$work/n.md"); rc=$?
 check "create: a folder that is not there is refused" "1 Error: no folder .scratch/nope/issues" "$rc $out"
 out=$(run create --folder api --title Y --status in-motion --body-file "$work/n.md"); rc=$?
@@ -208,6 +214,21 @@ check "commit: a file outside the tracker is refused" "1 Error: src/a is not a t
 out=$(run commit --message m .scratch/api/issues/02-two.md); rc=$?
 check "commit: a ticket file with no change is refused" "1 Error: .scratch/api/issues/02-two.md has no change to commit" "$rc $out"
 check "commit checks: no commit made" 1 "$(g rev-list --count HEAD)"
+mkdir -p "$repo/.scratch/a/b/issues"; echo x >"$repo/.scratch/a/b/issues/x.md"
+out=$(run commit --message m .scratch/a/b/issues/x.md); rc=$?
+check "commit: a file in a deeper issues folder is refused" "1 Error: .scratch/a/b/issues/x.md is not a ticket file under .scratch/<feature-slug>/issues/" "$rc $out"
+
+# --- options go with their command ------------------------------------------
+fixture
+out=$(run close 'api#02' --reason r --body-file "$work/c.md"); rc=$?
+check "an option another command reads is refused" "1 Error: --body-file goes with create, comment, not close" "$rc $out"
+check "a refused option writes nothing" "" "$(g status --porcelain)"
+out=$(run in-motion 'web#02'); rc=$?
+check "in-motion: a closed ticket is refused" "1 Error: web#02 is closed, so it cannot be the work in flight" "$rc $out"
+out=$(run create --folder api --title Z --status ready-for-agent --blocked-by '2,3' --body-file "$work/c.md")
+check "create: blockers written as their files name them" "02, 03" "$(header .scratch/api/issues/04-z.md 'Blocked by')"
+out=$(run create --folder api --title G --status ready-for-agent --blocked-by '*' --body-file "$work/c.md"); rc=$?
+check "create: a blocker is not globbed" "1 Error: --blocked-by: not a ticket number: *" "$rc $out"
 
 # --- not Local Markdown -----------------------------------------------------
 fixture

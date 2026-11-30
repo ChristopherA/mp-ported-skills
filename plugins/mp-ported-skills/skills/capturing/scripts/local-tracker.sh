@@ -83,20 +83,26 @@ FOLDER= TITLE= STATUS= LABELS= PARTOF= BLOCKED= BLOCKED_SET= BEFORE= BODY= REASO
 ADDS= REMOVES=
 nl='
 '
+# for_cmd <option> <command>...: refuses an option the command does not read.
+for_cmd() {
+    fc_opt=$1; shift
+    case " $* " in (*" $CMD "*) return 0 ;; esac
+    fail "$fc_opt goes with $(printf '%s' "$*" | sed 's/ /, /g'), not $CMD"
+}
 while [ $# -gt 0 ]; do
     case "$1" in
-        (--folder)     need_value "$@"; FOLDER=$2; shift 2 ;;
-        (--title)      need_value "$@"; TITLE=$2; shift 2 ;;
-        (--status)     need_value "$@"; STATUS=$2; shift 2 ;;
-        (--label)      need_value "$@"; LABELS="$LABELS$2$nl"; shift 2 ;;
-        (--part-of)    need_value "$@"; PARTOF=$2; shift 2 ;;
-        (--blocked-by) need_value "$@"; BLOCKED=$2; BLOCKED_SET=1; shift 2 ;;
-        (--before)     need_value "$@"; BEFORE=$2; shift 2 ;;
-        (--body-file)  need_value "$@"; BODY=$2; shift 2 ;;
-        (--add)        need_value "$@"; ADDS="$ADDS$2$nl"; shift 2 ;;
-        (--remove)     need_value "$@"; REMOVES="$REMOVES$2$nl"; shift 2 ;;
-        (--reason)     need_value "$@"; REASON=$2; shift 2 ;;
-        (--message)    need_value "$@"; MESSAGE=$2; shift 2 ;;
+        (--folder)     for_cmd "$1" create; need_value "$@"; FOLDER=$2; shift 2 ;;
+        (--title)      for_cmd "$1" create; need_value "$@"; TITLE=$2; shift 2 ;;
+        (--status)     for_cmd "$1" create; need_value "$@"; STATUS=$2; shift 2 ;;
+        (--label)      for_cmd "$1" create; need_value "$@"; LABELS="$LABELS$2$nl"; shift 2 ;;
+        (--part-of)    for_cmd "$1" create; need_value "$@"; PARTOF=$2; shift 2 ;;
+        (--blocked-by) for_cmd "$1" create; need_value "$@"; BLOCKED=$2; BLOCKED_SET=1; shift 2 ;;
+        (--before)     for_cmd "$1" create; need_value "$@"; BEFORE=$2; shift 2 ;;
+        (--body-file)  for_cmd "$1" create comment; need_value "$@"; BODY=$2; shift 2 ;;
+        (--add)        for_cmd "$1" label; need_value "$@"; ADDS="$ADDS$2$nl"; shift 2 ;;
+        (--remove)     for_cmd "$1" label; need_value "$@"; REMOVES="$REMOVES$2$nl"; shift 2 ;;
+        (--reason)     for_cmd "$1" close; need_value "$@"; REASON=$2; shift 2 ;;
+        (--message)    for_cmd "$1" commit; need_value "$@"; MESSAGE=$2; shift 2 ;;
         (-*) fail "unknown option for $CMD: $1" ;;
         (*) [ "$CMD" = commit ] || fail "unexpected argument: $1"; break ;;
     esac
@@ -110,13 +116,13 @@ labels_of() {
 }
 # has_label <file> <label>
 has_label() { labels_of "$1" | grep -qxF -- "$2"; }
+# join_labels: the labels on stdin, one a line, as a Labels: value, each
+# once, in order, comma-separated.
+join_labels() { grep . | awk '!seen[$0]++' | paste -sd, - | sed 's/,/, /g'; }
 # set_labels <file> <adds> <removes>: rewrites the Labels: line, adds last,
 # and prints the new list, `none` when empty.
 set_labels() {
-    sl_new=$(
-        { labels_of "$1" | grep -vxF -e "$3" -e "$2"; printf '%s' "$2"; } |
-            grep . | awk '!seen[$0]++' | paste -sd, - | sed 's/,/, /g'
-    )
+    sl_new=$({ labels_of "$1" | grep -vxF -e "$3" -e "$2"; printf '%s' "$2"; } | join_labels)
     if [ -n "$sl_new" ]; then ticket_set_header "$1" Labels "$sl_new"; else ticket_set_header "$1" Labels; fi ||
         fail "could not write $1"
     printf '%s\n' "${sl_new:-none}"
@@ -134,11 +140,9 @@ id_of() {
     printf '%s#%s\n' "$io_slug" "$io_nn"
 }
 # folder_ticket <slug> <NN or NN-slug> <what>: the file of ticket NN in the
-# folder, relative to top; fails naming <what>.
+# folder, relative to top, NN matched by value; fails naming <what>.
 folder_ticket() {
-    ft_nn=$(printf '%s' "$2" | sed -n 's/^[[:space:]]*\([0-9][0-9]*\).*/\1/p')
-    [ -n "$ft_nn" ] || fail "$3: not a ticket number: $2"
-    ft_path=$(ticket_file "$top" "$1#$ft_nn") || fail "$3: $ft_path"
+    ft_path=$(ticket_number_file "$top" "$1" "$2") || fail "$3: $ft_path"
     printf '%s\n' "$ft_path"
 }
 # body_check <file>: refuses a missing or blank body.
@@ -171,9 +175,14 @@ case $CMD in
     if [ -n "$BLOCKED_SET" ]; then
         case $BLOCKED in
             (none | '') blocked=none ;;
-            (*) for b in $(printf '%s' "$BLOCKED" | tr ',' ' '); do
-                    folder_ticket "$FOLDER" "$b" --blocked-by >/dev/null || exit 1
-                    blocked="${blocked:+$blocked, }$b"
+            (*) # Split with globbing off; ticket_file's glob needs it back on.
+                set -f
+                set -- $(printf '%s' "$BLOCKED" | tr ',' ' ')
+                set +f
+                for b in "$@"; do
+                    bpath=$(folder_ticket "$FOLDER" "$b" --blocked-by) || exit 1
+                    bnn=${bpath##*/}; bnn=${bnn%%-*}
+                    blocked="${blocked:+$blocked, }$bnn"
                 done ;;
         esac
     fi
@@ -181,7 +190,7 @@ case $CMD in
     [ -z "$BEFORE" ] || { before=$(folder_ticket "$FOLDER" "$BEFORE" --before) || exit 1; }
     new=$(ticket_new_path "$top" "$FOLDER" "$TITLE")
     nn=${new##*/}; nn=${nn%%-*}
-    labels=$(printf '%s' "$LABELS" | grep . | awk '!seen[$0]++' | paste -sd, - | sed 's/,/, /g')
+    labels=$(printf '%s' "$LABELS" | join_labels)
     {
         printf '# %s\n\nStatus: %s\n' "$TITLE" "$STATUS"
         [ -z "$labels" ] || printf 'Labels: %s\n' "$labels"
@@ -218,6 +227,7 @@ case $CMD in
     now=$(set_labels "$top/$path" "$ADDS" "$REMOVES") || exit 1
     echo "changed: $path (Labels: $now)" ;;
 (in-motion)
+    is_open "$top/$path" || fail "$ID is closed, so it cannot be the work in flight"
     parent=$(ticket_header "$top/$path" 'Part of')
     if [ -n "$parent" ]; then
         slug=${ID%%#*}
@@ -250,8 +260,10 @@ case $CMD in
     [ -n "$MESSAGE" ] || fail "commit needs --message"
     [ $# -gt 0 ] || fail "commit needs the ticket files to commit"
     for p in "$@"; do
+        rest=${p#.scratch/}; pslug=${rest%%/*}
         case $p in
-            (.scratch/*/issues/*.md) case ${p#.scratch/*/issues/} in (*/*) fail "$p is not a ticket file under .scratch/<feature-slug>/issues/" ;; esac ;;
+            (.scratch/*/issues/*.md) [ "$rest" = "$pslug/issues/${rest##*/}" ] ||
+                fail "$p is not a ticket file under .scratch/<feature-slug>/issues/" ;;
             (*) fail "$p is not a ticket file under .scratch/<feature-slug>/issues/" ;;
         esac
         [ -n "$(git -C "$top" status --porcelain -- "$p" 2>/dev/null)" ] || fail "$p has no change to commit"
