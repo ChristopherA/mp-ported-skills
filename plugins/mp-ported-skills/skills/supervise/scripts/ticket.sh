@@ -158,6 +158,30 @@ ticket_comment_block() {
     { printf '**%s.** ' "$1"; cat "$2"; } >"$3"
 }
 
+# ticket_heading_line <body file>: the number of the body's first line that
+# is a #-heading, a run of `#` then a space or the line end, which would end
+# the `## Comments` section; prints nothing when it has none. A line such as
+# `#12 landed` is no heading.
+ticket_heading_line() {
+    grep -nE '^#+([[:space:]]|$)' "$1" | head -n 1 | cut -d: -f1
+}
+
+# ticket_new_path <top> <slug> <title>: the path, relative to top, of a new
+# ticket file .scratch/<slug>/issues/<NN>-<title slug>.md at the folder's
+# next free NN, two digits at least, numbers restarting at 01 per folder.
+ticket_new_path() {
+    ticket_new_last=0
+    for ticket_new_f in "$1/.scratch/$2/issues/"[0-9]*-*.md; do
+        [ -f "$ticket_new_f" ] || continue
+        ticket_new_n=${ticket_new_f##*/}; ticket_new_n=${ticket_new_n%%-*}
+        case $ticket_new_n in (*[!0-9]*) continue ;; esac
+        ticket_new_n=$(printf '%s\n' "$ticket_new_n" | sed 's/^0*//'); ticket_new_n=${ticket_new_n:-0}
+        [ "$ticket_new_n" -le "$ticket_new_last" ] || ticket_new_last=$ticket_new_n
+    done
+    ticket_new_slug=$(printf '%s' "$3" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9][^a-z0-9]*/-/g; s/^-//; s/-$//' | cut -c 1-50 | sed 's/-$//')
+    printf '.scratch/%s/issues/%02d-%s.md\n' "$2" $((ticket_new_last + 1)) "${ticket_new_slug:-ticket}"
+}
+
 # ticket_commit <top> <path> <message>: commits that one path in top, staged
 # first so a new file is taken. The commit signs as the repo's config says
 # (commit.gpgsign), with a Signed-off-by line. Prints the commit's short sha.

@@ -180,19 +180,8 @@ quote() {
 shown="gh"
 for w in "$@"; do shown="$shown $(quote "$w")"; done
 if [ "$backend" = local ] && [ "$CREATE" = 1 ]; then
-    # The next free NN in the folder, two digits at least, and a slug from
-    # the title.
-    last=0
-    for f in "$top/.scratch/$FOLDER/issues/"[0-9]*-*.md; do
-        [ -f "$f" ] || continue
-        n=${f##*/}; n=${n%%-*}
-        case $n in (*[!0-9]*) continue ;; esac
-        n=$(printf '%s\n' "$n" | sed 's/^0*//'); n=${n:-0}
-        [ "$n" -le "$last" ] || last=$n
-    done
-    nn=$(printf '%02d' $((last + 1)))
-    slug=$(printf '%s' "$TITLE" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9][^a-z0-9]*/-/g; s/^-//; s/-$//' | cut -c 1-50 | sed 's/-$//')
-    ticket_path=".scratch/$FOLDER/issues/$nn-${slug:-ticket}.md"
+    ticket_path=$(ticket_new_path "$top" "$FOLDER" "$TITLE")
+    nn=${ticket_path##*/}; nn=${nn%%-*}
     shown=$ticket_path
 elif [ "$backend" = local ]; then
     shown=$ticket_path
@@ -222,7 +211,7 @@ else
     ok "body: $lines lines"
 fi
 if [ "$backend" = local ] && [ "$CREATE" = 0 ]; then
-    heading=$(grep -nE '^#+([[:space:]]|$)' "$BODY" | head -n 1 | cut -d: -f1)
+    heading=$(ticket_heading_line "$BODY")
     if [ -n "$heading" ]; then
         bad "body: line $heading is a #-heading, which would end the ticket file's ## Comments section"
     fi
