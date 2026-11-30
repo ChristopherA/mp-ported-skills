@@ -14,6 +14,7 @@
 #
 # Usage:
 #   live-check.sh [--apply] [--dir DIR] N
+#   live-check.sh [--apply] [--dir DIR] <feature-slug>#<NN>   (Local Markdown)
 #
 # Without --apply it reads and prints what it would do, and writes nothing:
 #   relabel: <gh issue edit command>   or  relabel: none, #N is already <human>
@@ -27,6 +28,11 @@
 # resuming's state.sh. The parent's sub-issues are read over every page:
 # the first page can hold only closed children. The ids in the reorder are
 # database ids, not # numbers.
+#
+# On a Local Markdown tracker (#236) it takes the ticket's id, and the
+# relabel is its file's Status: line, rewritten to ready-for-human with no
+# gh call and no commit; `parent:` names the Part of: ticket and `reorder:`
+# is always none, since the tracker keeps no sub-issue order.
 #
 # Exits 0 on success. Exits 1 on a usage error, a read that fails (nothing
 # is written then), or a write that fails (the error names what had already
@@ -43,7 +49,7 @@ while [ $# -gt 0 ]; do
         --apply) APPLY=1; shift ;;
         --dir) [ $# -ge 2 ] || fail "--dir needs a value"; DIR=$2; shift 2 ;;
         --help)
-            printf 'Usage: live-check.sh [--apply] [--dir DIR] N\n'
+            printf 'Usage: live-check.sh [--apply] [--dir DIR] N|<feature-slug>#<NN>\n'
             printf 'Relabels #N ready-for-human and moves it after its parent'"'"'s last open ready-for-agent child.\n'
             exit 0 ;;
         -*) fail "unknown option: $1" ;;
@@ -51,8 +57,43 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$N" ] || fail "a ticket number is required"
-case $N in *[!0-9]*) fail "not a ticket number: $N" ;; esac
 cd "$DIR" 2>/dev/null || fail "not a directory: $DIR"
+
+# On a Local Markdown tracker (#236) the ticket is `<feature-slug>#<NN>`, and
+# the relabel rewrites its file's Status: line, which holds the role, and
+# nothing else. There is no sub-issue order to move: resuming's next-child
+# rule and /supervise pass over a ready-for-human child (#233). No gh call;
+# the capture commits the edit with its other tracker edits.
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$here/../../supervise/scripts/tracker.sh"
+. "$here/../../supervise/scripts/ticket.sh"
+if [ "$(ticket_backend_of .)" = local ]; then
+    why=$(ticket_check local "$N") || fail "this tracker needs $why"
+    top=$(git rev-parse --show-toplevel)
+    path=$(ticket_file "$top" "$N") || fail "$path"
+    status=$(ticket_header "$top/$path" Status)
+    if [ "$status" = ready-for-human ]; then
+        echo "relabel: none, $N is already ready-for-human"
+    else
+        echo "relabel: Status: ${status:-none} -> ready-for-human in $path"
+    fi
+    parent=$(ticket_header "$top/$path" 'Part of' | sed -n 's/^[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+    if [ -n "$parent" ] && ppath=$(ticket_file "$top" "${N%%#*}#$parent"); then
+        pnn=${ppath##*/}; echo "parent: ${N%%#*}#${pnn%%-*}"
+    else
+        echo "parent: none"
+    fi
+    echo "reorder: none, a Local Markdown tracker keeps no sub-issue order; resuming and /supervise pass over a ready-for-human child"
+    [ "$APPLY" = 1 ] || exit 0
+    if [ "$status" = ready-for-human ]; then
+        echo "applied: nothing"
+    else
+        ticket_set_header "$top/$path" Status ready-for-human || fail "the relabel of $path failed"
+        echo "applied: relabel"
+    fi
+    exit 0
+fi
+case $N in *[!0-9]*) fail "not a ticket number: $N" ;; esac
 
 # Label string for a triage role, as state.sh reads it.
 label_for() {

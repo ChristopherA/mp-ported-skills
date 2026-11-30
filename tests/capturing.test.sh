@@ -134,5 +134,24 @@ check "the supervisor routes the wait" yes \
     "$(contains "$supervise" "**\`blocked input needed\`** on \`live-check.sh --apply N\`")"
 check "the supervisor calls live-check.sh from its own plugin" yes "$(contains "$supervise" "$sup_call")"
 
+# On a Local Markdown tracker the capture's tracker writes are file edits
+# through local-tracker.sh, committed together (#236).
+lt="$skills/capturing/scripts/local-tracker.sh"
+check "local-tracker.sh is there" yes "$([ -f "$lt" ] && echo yes || echo no)"
+check "capturing calls local-tracker.sh" yes \
+    "$(contains "$capturing" 'sh "${CLAUDE_SKILL_DIR}/scripts/local-tracker.sh" <create|comment|label|in-motion|close|commit> ... </dev/null')"
+check "a placement before #X is a Blocked by: line on X" yes \
+    "$(contains "$capturing" "\"before #X\" becomes \`--before X\` on \`local-tracker.sh create\`, a \`Blocked by:\` line on X")"
+check "local writes are made and listed as waiting on no one" yes \
+    "$(contains "$capturing" "make the write and go on, and list none of them as granted, ungranted or waiting on anyone")"
+check "the tracker edits go in one commit" yes \
+    "$(contains "$capturing" "commit every ticket file this capture changed (new files, comments, header edits, \`live-check.sh --apply\`'s edit) in one commit scoped to them")"
+check "the report names every changed ticket file" yes \
+    "$(contains "$capturing" "every ticket file the capture changed, from \`local-tracker.sh\`'s and \`live-check.sh\`'s lines")"
+check "the next step names a Local Markdown ticket by its id" yes \
+    "$(contains "$capturing" "name each ticket by its \`<feature-slug>#<NN>\` id")"
+check "the held close is kept" yes \
+    "$(contains "$capturing" "so do not add the line; without the note, write it with \`local-tracker.sh close\`")"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]
