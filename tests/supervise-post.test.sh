@@ -293,12 +293,22 @@ before=$(git -C "$lm" rev-parse HEAD)
 out=$(lmpost --comment 'api#02' --body-file "$work/hbody.md" --no-sweep); rc=$?
 check "local heading: refused" "2 fail body: line 3 is a #-heading, which would end the ticket file's ## Comments section" \
     "$rc $(printf '%s\n' "$out" | grep '^fail')"
+printf 'A finding.\n\n####\n' >"$work/hbody.md"
+out=$(lmpost --comment 'api#02' --body-file "$work/hbody.md" --no-sweep); rc=$?
+check "local bare heading: refused" "2 fail body: line 3 is a #-heading, which would end the ticket file's ## Comments section" \
+    "$rc $(printf '%s\n' "$out" | grep '^fail')"
 echo edit >>"$lm/$tf"
 out=$(lmpost --comment 'api#02' --body-file "$body" --no-sweep); rc=$?
 check "local dirty: refused" "2 fail file: $tf has changes not committed; commit or drop them first" \
     "$rc $(printf '%s\n' "$out" | grep '^fail')"
 git -C "$lm" checkout -q -- "$tf"
 check "local refusals: nothing committed" "$before" "$(git -C "$lm" rev-parse HEAD)"
+
+# A line that starts with an issue number is not a heading.
+printf 'A finding.\n\n#12 landed first.\n' >"$work/nbody.md"
+out=$(lmpost --comment 'api#02' --body-file "$work/nbody.md" --no-sweep); rc=$?
+check "local #12 line: posted" "0" "$rc"
+check "local #12 line: in the file" "#12 landed first." "$(tail -n 1 "$lm/$tf")"
 
 # A new ticket at the next free NN, Status needs-triage, and its labels.
 out=$(lmpost --create --folder api --title 'Count the posts: twice!' --label needs-triage --label bug --label docs --body-file "$body" --sweep "$sweep"); rc=$?

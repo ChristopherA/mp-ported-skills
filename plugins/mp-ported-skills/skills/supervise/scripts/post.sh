@@ -222,7 +222,7 @@ else
     ok "body: $lines lines"
 fi
 if [ "$backend" = local ] && [ "$CREATE" = 0 ]; then
-    heading=$(grep -n '^#' "$BODY" | head -n 1 | cut -d: -f1)
+    heading=$(grep -nE '^#+([[:space:]]|$)' "$BODY" | head -n 1 | cut -d: -f1)
     if [ -n "$heading" ]; then
         bad "body: line $heading is a #-heading, which would end the ticket file's ## Comments section"
     fi
