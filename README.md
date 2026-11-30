@@ -15,11 +15,32 @@ The full HTTPS URL clones with no SSH step. The short `ChristopherA/mp-ported-sk
 
 Install `mattpocock-skills` as well: these skills hand work to his where one already does the job.
 
-### Issue tracker: GitHub Issues only
+### Issue tracker: GitHub Issues or Local Markdown
 
-When you run `/setup-matt-pocock-skills` in a repo, choose **GitHub** as the issue tracker. These skills read and write tickets with the `gh` CLI: labels, comments, sub-issues and their order, and blocked-by links. With the GitLab or local-markdown tracker that `mattpocock-skills` also offers, `resuming`, `capturing` and `supervise` may not work.
+`/setup-matt-pocock-skills` offers three issue trackers. `resuming`, `capturing` and `supervise` work fully on **GitHub** and on **Local Markdown**, with the gaps listed below; on **GitLab** or any other tracker they fall back to weighing by hand. Choose GitHub when you want everything, and Local Markdown for a repo with no GitHub Issues.
 
-Other trackers are not a priority. Once the skills are stable on GitHub Issues, the plan is to support the in-repo local-markdown tracker that `mattpocock-skills` offers as well.
+The backend is read from the first line of the repo's `docs/agents/issue-tracker.md`, the title `/setup-matt-pocock-skills` writes: `# Issue tracker: GitHub`, `# Issue tracker: Local Markdown`, or any other `# Issue tracker:` title. Only the title counts, so a Local Markdown doc that mentions GitHub in its text is still Local Markdown. A doc with no such title, from before the title existed, reads as GitHub when GitHub is named in its first five lines.
+
+**GitHub.** Every tracker read and write is a `gh` call against the repo `origin` names. `resuming` reads open issues and pull requests, labels, comments, sub-issues and their order, blocked-by links (a `Blocked by:` line in the body too, in this repo or another), who replied to a `needs-info` ticket, and whether an issue was reopened after a commit closed it. `capturing` files tickets, comments, relabels (the `in-motion` move, a live check), links a new ticket under its parent and places it in the sub-issue order, and closes tickets. `supervise` launches the next `ready-for-agent` ticket, posts its run record as a comment, and posts or closes on the maintainer's approval. Every one of those writes is visible the moment it runs, so in a background worker each is a shared action that a standing grant in `docs/agents/supervision.md` must cover.
+
+**Local Markdown.** Tickets are files at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, with `Status:`, `Labels:`, `Part of:`, `Blocked by:` and `Closed:` lines and dated comments under `## Comments`. A ticket's id is `<feature-slug>#<NN>`. No `gh` process is started.
+
+- `resuming` reads every ticket file and weighs the same cases as on GitHub: ready and by-hand tickets ranked by priority line, then folder, then `NN`; blockers from `Blocked by:` numbers in the same folder; a parent's children in `NN` order; parked tickets and park comments; `/wayfinder`'s `claimed` and `resolved` statuses; an open ticket a `Closes <feature-slug>#<NN>` commit names. It names any `Status:` it does not know, and any blocker with no file, on an `unread:` line. Its `supervise:`, `queue:` and `continue:` lines name `<feature-slug>#<NN>` ids.
+- `capturing` files a new ticket (placed "before X" as a `Blocked by:` line on X), comments, relabels, makes the `in-motion` move, sets a live check's `Status: ready-for-human`, parks a ticket and closes one (the `Closed:` line), each as an edit to the ticket files, committed together in one commit.
+- `supervise` launches a worker for the first `ready-for-agent` ticket, named from the file's title, and after the worker stops appends the run record under the ticket's `## Comments` in a commit of that file alone. Posting on approval, a loop's summary on the parent, and settling a ticket after a Distribution repo push are file edits and commits in the same way.
+
+What Local Markdown cannot do, since the files do not record it:
+
+- **`needs-info` replies.** Comments carry no author, so `resuming` cannot tell a reply from the reporter; a `note:` line says the read was skipped.
+- **Reopen after close.** There is no event log. A ticket is closed while its `Closed:` line is there; removing the line reopens it, and only `git log -p` shows when.
+- **Sub-issue order.** A parent's order is its children's `NN` numbers, and nothing renumbers them: `resuming` prints no `reorder:` line, a parked worker moves nothing, and a live check only rewrites `Status:`; in its place, `resuming`'s next child passes over a `ready-for-human` child when a `ready-for-agent` one free to start follows it.
+- **Assignees.** No line holds one.
+- **Cross-repo blockers.** `Blocked by:` names tickets in the same folder only; a blocker in another repo is prose.
+- **Pull requests and `/wayfinder` maps.** There is no PR surface, and a map is not read.
+
+On Local Markdown the shared-action boundary is `git push` (docs/adr/0008). A comment, a new ticket, a label, a parent link or a close is a commit nobody sees until the push, so a worker makes them without a grant, and only the `push` and `distribution-push` grants still gate anything. A `gh issue` or `gh api` tracker write in a worker there is refused under every grant, since GitHub is not that Project's tracker. A close still waits while the Project's Distribution repo holds commits its upstream lacks.
+
+**GitLab and other trackers.** `resuming` prints `tracker: not GitHub; read it per docs/agents/issue-tracker.md`, reads no ticket, says no step is known from the tracker, and leaves the cases to be weighed by hand. `capturing` names no next ticket from the tracker, and its tracker writes are `gh` commands, so make them by hand per the doc. `supervise` refuses to launch, naming the tracker.
 
 ## Skills
 
