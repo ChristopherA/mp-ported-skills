@@ -13,8 +13,9 @@
 # moved them). Claude Code writes that row from the `[<branch> <sha>]` line
 # git commit prints, so a commit made with -q has none. Such a commit is the
 # session's too when its subject is in a Bash command of the session's that
-# runs `git commit`, or is the first line of a file it wrote (a message for
-# `git commit -F`); text elsewhere does not count, so another session's
+# runs `git commit` or capturing's `local-tracker.sh commit` (#236), or is
+# the first line of a file it wrote (a message for `git commit -F`); text
+# elsewhere does not count, so another session's
 # subject the session only quoted is still listed. Quotes and backslashes
 # are left out of both sides, so a subject quoted the shell's way matches.
 # A commit on the current branch with a committer date at or after the
@@ -102,7 +103,7 @@ done >"$tmp/shas" || fail "a transcript of session $SESSION could not be read"
 transcripts | while IFS= read -r f; do
     jq -R -r 'fromjson? | objects | select(.type == "assistant") | .message.content[]? | objects
               | select(.type == "tool_use") | .input | objects
-              | ((.command | strings | select(test("git( -[A-Za-z] [^ ]+)* commit")) | "C " + .),
+              | ((.command | strings | select(gsub("[\"'"'"']"; "") | test("git( -[A-Za-z] [^ ]+)* commit|local-tracker[.]sh( --dir [^ ]+)? commit")) | "C " + .),
                  (.content | strings | "F " + split("\n")[0]))
               | gsub("[\"'"'"'\\\\]"; "") | gsub("\n"; " ")' "$f" || exit 1
 done >"$tmp/written" || fail "a transcript of session $SESSION could not be read"

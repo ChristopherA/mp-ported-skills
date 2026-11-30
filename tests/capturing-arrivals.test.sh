@@ -117,6 +117,21 @@ check "arrivals: a subject quoted elsewhere is still an arrival; a bad line is s
     "arrival $other another session's commit" "$(run --dir "$repo" --session "$sid")"
 committed 2026-09-29T06:15:01.000Z "$sub" >"$dir/$sid/subagents/agent-a1.jsonl"
 
+# A capture on a Local Markdown tracker commits its ticket edits through
+# local-tracker.sh, whose commit is quiet (#236): its subject in that
+# command marks it as the session's own, as in a git commit command.
+tracker=$(commit_at "$repo" 2026-09-29T06:40:00Z "Capture the tracker edits")
+{
+    row 2026-09-29T06:00:00.000Z
+    committed 2026-09-29T06:10:01.000Z "$own"
+    ran 2026-09-29T06:24:59.000Z Bash "$(jq -cn --arg c "git commit -q -m 'Say what the session'\"'\"'s quiet commit does'" '{command: $c}')"
+    ran 2026-09-29T06:25:59.000Z Write '{"file_path":"/tmp/m.txt","content":"A message written to a file\n\nIts body."}'
+    ran 2026-09-29T06:39:59.000Z Bash '{"command":"sh \"/p/capturing/scripts/local-tracker.sh\" commit --message '"'"'Capture the tracker edits'"'"' .scratch/api/issues/02-two.md </dev/null"}'
+} >"$dir/$sid.jsonl"
+check "arrivals: a local-tracker.sh commit is the session's own" \
+    "arrival $other another session's commit" "$(run --dir "$repo" --session "$sid")"
+check "arrivals: the tracker commit was made" yes "$([ -n "$tracker" ] && echo yes || echo no)"
+
 # A session that began after the last commit: no commit to read at all.
 row 2026-09-29T07:00:00.000Z >"$dir/$sid.jsonl"
 check "arrivals: none when no commit is that new" "arrivals: none" "$(run --dir "$repo" --session "$sid")"
