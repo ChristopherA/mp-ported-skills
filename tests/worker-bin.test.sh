@@ -107,8 +107,8 @@ before=$(git -C plain.git rev-parse main)
 
 out=$(worker 0 plain 'sh push.sh')
 check "a script that pushes is refused" "exit=1" "$(last "$out")"
-check "the refusal names the grant file and the supervisor" "1" \
-    "$(printf '%s\n' "$out" | grep -c "cannot run 'git push' on its own (#66).*docs/agents/supervision.md.*supervisor")"
+check "the refusal says workers commit only" "1" \
+    "$(printf '%s\n' "$out" | grep -c "cannot run 'git push' (#278).*commits only.*supervise")"
 check "the remote did not move" "$before" "$(git -C plain.git rev-parse main)"
 check "a push through a variable is refused" "exit=1" "$(last "$(worker 0 plain 'g=git; $g push -q origin main')")"
 # find exits 0 whatever -exec's command returns, so look for the refusal.
@@ -190,229 +190,68 @@ check "gh issue -R=o/r comment is refused" "exit=1" "$(last "$(worker 0 plain 's
 check "gh issue -R o/r view goes to the real gh" "real gh: issue -R o/r view 3" \
     "$(worker 0 plain 'gh issue -R o/r view 3' | head -n 1)"
 
-# A standing grant on the committed default branch lets the matching
-# action through; gh api stays refused alongside it (#58).
+# Workers commit only (#278, docs/adr/0009): in a Project whose
+# supervision.md, committed and pushed, grants every action, a worker's
+# push, close, comment, new issue, link, label and PR are each refused from
+# a script, and none reaches the real program.
 repo granted
 mkdir -p granted/docs/agents
-printf '## Grants\n\n- push\n- issue-close\n- issue-comment\n- issue-create\n- pr-create\n- sub-issue\n- label\n' >granted/docs/agents/supervision.md
+printf '## Grants\n\n- push\n- distribution-push\n- checked-push\n- pr-create\n- pr-merge\n- issue-close\n- issue-comment\n- issue-create\n- sub-issue\n- label\n' >granted/docs/agents/supervision.md
 git -C granted add docs/agents/supervision.md
 git -C granted -c commit.gpgsign=false commit -q -m grants
 git -C granted push -q origin main 2>/dev/null
 git -C granted -c commit.gpgsign=false commit -q --allow-empty -m work
 printf 'git push -q origin main\n' >granted/push.sh
+before=$(git -C granted.git rev-parse main)
+out=$(worker 0 granted 'sh push.sh')
+check "every grant: a push from a script is refused" "exit=1" "$(last "$out")"
+check "every grant: the refusal says workers commit only" "1" \
+    "$(printf '%s\n' "$out" | grep -c "cannot run 'git push' (#278), from a script or otherwise: a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009)")"
+check "every grant: the remote did not move" "$before" "$(git -C granted.git rev-parse main)"
+for form in 'issue close 4' 'issue comment 104 --body-file c.md' 'issue create --title x --body y' \
+    'api --method POST repos/o/r/issues/40/sub_issues -F sub_issue_id=9' \
+    'api -X PATCH repos/o/r/issues/40/sub_issues/priority -F sub_issue_id=9 -F after_id=8' \
+    'issue edit 23 --parent 40' 'issue edit 118 --add-label in-motion' 'pr create --fill' 'pr merge 5'; do
+    out=$(worker 0 granted "sh -c 'gh $form'")
+    check "every grant: gh $form from a script is refused" "exit=1 0" \
+        "$(last "$out") $(printf '%s\n' "$out" | grep -c 'real gh')"
+done
+# #258's form: a push after a cd into another repo, its branch from a
+# substitution; the wrapper reads the real arguments wherever the cd went.
+out=$(worker 0 plain 'sh -c "cd ../granted && git push -q origin \$(git rev-parse --abbrev-ref HEAD)"')
+check "every grant: #258's push after a cd is refused" "exit=1" "$(last "$out")"
+check "every grant: #258's push moved nothing" "$before" "$(git -C granted.git rev-parse main)"
 
-check "a granted push from a script goes through" "exit=0" "$(last "$(worker 0 granted 'sh push.sh')")"
-check "the remote moved" "$(git -C granted rev-parse main)" "$(git -C granted.git rev-parse main)"
-check "a granted issue close reaches the real gh" "real gh: issue close 4" \
-    "$(worker 0 granted 'gh issue close 4' | head -n 1)"
-# gh pr new is gh's alias for gh pr create, so the pr-create grant covers it.
-check "a granted gh pr new from a script reaches the real gh" "real gh: pr new --fill" \
-    "$(worker 0 granted 'sh -c "gh pr new --fill"' | head -n 1)"
-# The grant is read from the repo the push acts on, not the one the
-# command runs in.
-git -C plain -c commit.gpgsign=false commit -q --allow-empty -m elsewhere
-before=$(git -C plain.git rev-parse main)
-check "git -C into an ungranted repo is refused from a granted one" "exit=1" \
-    "$(last "$(worker 0 granted 'git -C ../plain push -q origin main')")"
-check "the ungranted remote did not move" "$before" "$(git -C plain.git rev-parse main)"
-git -C granted -c commit.gpgsign=false commit -q --allow-empty -m from-outside
-check "git -C into a granted repo goes through from an ungranted one" "exit=0" \
-    "$(last "$(worker 0 plain 'git -C ../granted push -q origin main')")"
-check "a granted issue comment from a script reaches the real gh" "real gh: issue comment 104 --body x" \
-    "$(worker 0 granted 'sh -c "gh issue comment 104 --body x"' | head -n 1)"
-check "a granted issue create reaches the real gh" "real gh: issue create --title x --body y" \
-    "$(worker 0 granted 'gh issue create --title x --body y' | head -n 1)"
-check "a granted issue comment through gh api reaches the real gh" "real gh: api repos/o/r/issues/104/comments -f body=x" \
-    "$(worker 0 granted 'gh api repos/o/r/issues/104/comments -f body=x' | head -n 1)"
-# The sub-issue grant links a child and reorders a parent's sub-issues
-# (#162), and covers no other gh api write to an issue.
-check "an ungranted sub-issue link is refused" "exit=1" \
-    "$(last "$(worker 0 plain 'sh -c "gh api --method POST repos/o/r/issues/40/sub_issues -F sub_issue_id=9"')")"
-check "a granted sub-issue link from a script reaches the real gh" "real gh: api --method POST repos/o/r/issues/40/sub_issues -F sub_issue_id=9" \
-    "$(worker 0 granted 'sh -c "gh api --method POST repos/o/r/issues/40/sub_issues -F sub_issue_id=9"' | head -n 1)"
-check "a granted sub-issue reorder reaches the real gh" "real gh: api -X PATCH repos/o/r/issues/40/sub_issues/priority -F sub_issue_id=9 -F after_id=8" \
-    "$(worker 0 granted 'gh api -X PATCH repos/o/r/issues/40/sub_issues/priority -F sub_issue_id=9 -F after_id=8' | head -n 1)"
-check "a sub-issue removal is refused under the grant" "exit=1" \
-    "$(last "$(worker 0 granted 'gh api -X DELETE repos/o/r/issues/40/sub_issue -F sub_issue_id=9')")"
-# The label grant (#184) covers a gh issue edit that only changes labels,
-# by the real argv, so a quoted separator in a label cannot hide a title.
-check "an ungranted label edit from a script is refused" "exit=1" \
-    "$(last "$(worker 0 plain 'sh -c "gh issue edit 5 --add-label in-motion"')")"
-check "a granted label edit from a script reaches the real gh" "real gh: issue edit 118 --remove-label ready-for-agent --add-label ready-for-human" \
-    "$(worker 0 granted 'sh -c "gh issue edit 118 --remove-label ready-for-agent --add-label ready-for-human"' | head -n 1)"
-check "a label edit with a title is refused under the grant" "exit=1" \
-    "$(last "$(worker 0 granted 'sh -c "gh issue edit 5 --add-label \"a;b\" --title t"')")"
-check "a gh issue edit of a title is refused" "exit=1" \
-    "$(last "$(worker 0 plain 'sh -c "gh issue edit 5 --title t"')")"
-check "a title edit is refused under every grant" "exit=1" \
-    "$(last "$(worker 0 granted 'sh -c "gh issue edit 5 --title t"')")"
-check "gh issue edit --help reaches the real gh" "real gh: issue edit --help" \
-    "$(worker 0 plain 'gh issue edit --help' | head -n 1)"
-# The sub-issue grant covers gh issue edit's link flags (#202), and no
-# unlink.
-check "an ungranted --parent link is refused" "exit=1" \
-    "$(last "$(worker 0 plain 'sh -c "gh issue edit 23 --parent 40"')")"
-check "a granted --parent link reaches the real gh" "real gh: issue edit 23 --parent 40" \
-    "$(worker 0 granted 'sh -c "gh issue edit 23 --parent 40"' | head -n 1)"
-check "an ungranted --add-sub-issue link is refused" "exit=1" \
-    "$(last "$(worker 0 plain 'gh issue edit 40 --add-sub-issue 23')")"
-check "a granted --add-sub-issue link reaches the real gh" "real gh: issue edit 40 --add-sub-issue 23" \
-    "$(worker 0 granted 'gh issue edit 40 --add-sub-issue 23' | head -n 1)"
-check "a --remove-parent is refused under the grant" "exit=1" \
-    "$(last "$(worker 0 granted 'gh issue edit 23 --remove-parent')")"
-check "a --remove-sub-issue is refused under the grant" "exit=1" \
-    "$(last "$(worker 0 granted 'gh issue edit 40 --remove-sub-issue 23')")"
-check "a link with a quoted semicolon and a title is refused under the grant" "exit=1" \
-    "$(last "$(worker 0 granted 'sh -c "gh issue edit 40 --add-sub-issue \"5;6\" --title t"')")"
-# Eight more gh issue writes get no grant (#218); help, and develop's
-# --list, are reads.
-for form in 'delete 23 --yes' 'transfer 23 o/r' 'reopen 23' 'reopen 23 -c x' 'pin 23' 'unpin 23' 'lock 23' 'unlock 23' 'develop 23'; do
-    out=$(worker 0 granted "sh -c 'gh issue $form'")
-    check "gh issue $form is refused under the grants" "exit=1" "$(last "$out")"
-    check "gh issue $form never reaches the real gh" "0" "$(printf '%s\n' "$out" | grep -c 'real gh')"
-    sub=${form%% *}
-    check "gh issue $sub --help reaches the real gh" "real gh: issue $sub --help" \
-        "$(worker 0 plain "gh issue $sub --help" | head -n 1)"
-done
-check "gh issue develop 23 --list reaches the real gh" "real gh: issue develop 23 --list" \
-    "$(worker 0 plain 'gh issue develop 23 --list' | head -n 1)"
-# A create with --parent needs issue-create and sub-issue together; one
-# with --blocked-by or --blocking is never granted (#218).
-for g in issue-create sub-issue; do
-    repo "only-$g"
-    mkdir -p "only-$g/docs/agents"
-    printf '## Grants\n\n- %s\n' "$g" >"only-$g/docs/agents/supervision.md"
-    git -C "only-$g" add docs/agents/supervision.md
-    git -C "only-$g" -c commit.gpgsign=false commit -q -m grants
-    git -C "only-$g" push -q origin main 2>/dev/null
-    for form in '--title t --parent 40' '--title t --parent=40' '--title "a;b" --parent 40'; do
-        check "gh issue create $form is refused under $g alone" "exit=1" \
-            "$(last "$(worker 0 "only-$g" "gh issue create $form")")"
-    done
-    check "gh issue new --parent is refused under $g alone" "exit=1" \
-        "$(last "$(worker 0 "only-$g" 'gh issue new --title t --parent 40')")"
-done
-check "a plain create reaches the real gh under issue-create alone" "real gh: issue create --title t --label bug --milestone m" \
-    "$(worker 0 only-issue-create 'gh issue create --title t --label bug --milestone m' | head -n 1)"
-check "a create --parent reaches the real gh under both grants" "real gh: issue create --title a;b --parent 40" \
-    "$(worker 0 granted 'gh issue create --title "a;b" --parent 40' | head -n 1)"
-check "gh issue new --parent reaches the real gh under both grants" "real gh: issue new --title t --parent=40" \
-    "$(worker 0 granted 'gh issue new --title t --parent=40' | head -n 1)"
-for form in '--title t --blocked-by 5' '--title t --blocked-by=5' '--title t --blocking 5' '--title t --parent 40 --blocked-by 5'; do
-    check "gh issue create $form is refused under the grants" "exit=1" \
-        "$(last "$(worker 0 granted "gh issue create $form")")"
-done
-# The comment grant posts a new comment only (#113), and no grant covers
-# a GraphQL mutation.
-check "a granted repo's issue comment --edit-last is refused" "exit=1" \
-    "$(last "$(worker 0 granted 'gh issue comment 104 --edit-last --body x')")"
-check "a granted repo's issue comment --delete-last is refused" "exit=1" \
-    "$(last "$(worker 0 granted 'sh -c "gh issue comment 104 --delete-last --yes"')")"
-check "a granted repo's gh issue -R o/r comment reaches the real gh" "real gh: issue -R o/r comment 3 --body x" \
-    "$(worker 0 granted 'sh -c "gh issue -R o/r comment 3 --body x"' | head -n 1)"
-check "a granted repo's gh issue -R o/r comment --edit-last is refused" "exit=1" \
-    "$(last "$(worker 0 granted 'sh -c "gh issue -R o/r comment 3 --edit-last"')")"
-check "a granted repo's REST PATCH of an issue comment is refused" "exit=1" \
-    "$(last "$(worker 0 granted 'gh api -X PATCH repos/o/r/issues/comments/99 -f body=x')")"
-check "a granted repo's REST DELETE of an issue comment is refused" "exit=1" \
-    "$(last "$(worker 0 granted 'gh api -X DELETE repos/o/r/issues/comments/99')")"
-check "a granted repo's GraphQL addComment is refused" "exit=1" \
-    "$(last "$(worker 0 granted 'gh api graphql -f query="mutation { addComment(input: {subjectId: 1, body: 2}) { clientMutationId } }"')")"
-check "a granted repo's GraphQL createIssue is refused" "exit=1" \
-    "$(last "$(worker 0 granted 'gh api graphql -f query="mutation { createIssue(input: {repositoryId: 1, title: 2}) { issue { number } } }"')")"
-check "an ungranted action beside a grant is refused" "exit=1" \
-    "$(last "$(worker 0 granted 'gh pr merge 5')")"
-check "gh api is never granted" "exit=1" \
-    "$(last "$(worker 0 granted 'gh api -X PUT repos/o/r/pulls/5/merge')")"
-
-# A Project's Distribution repo (#141): a push there needs the Project's
-# distribution-push grant. push covers only the Project's own repo, and the
-# Distribution repo's own supervision.md grants nothing for it.
+# A Project's Distribution repo (#141): distribution-push granted, a push
+# there is refused too, and so is a close with that repo even with its
+# upstream (#186's hold is the loop-end review's now).
 repo proj
 mkdir -p proj/docs/agents
-printf '## Grants\n\n- push\n' >proj/docs/agents/supervision.md
+printf '## Grants\n\n- push\n- distribution-push\n- issue-close\n' >proj/docs/agents/supervision.md
 printf '../dist\n' >proj/docs/agents/distribution-repo.md
 git -C proj add docs
 git -C proj -c commit.gpgsign=false commit -q -m 'grants and dist'
 git -C proj push -q origin main 2>/dev/null
 repo dist
-mkdir -p dist/docs/agents
-printf '## Grants\n\n- push\n- distribution-push\n' >dist/docs/agents/supervision.md
-git -C dist add docs
-git -C dist -c commit.gpgsign=false commit -q -m 'its own grants'
-git -C dist push -q origin main 2>/dev/null
-dist_real=$(cd dist && pwd -P)
 printf 'c2a368ee\nproject %s\n' "$(cd proj && pwd -P)" >"$(git -C dist rev-parse --path-format=absolute --git-path mp-supervise-worker)"
 git -C dist -c commit.gpgsign=false commit -q --allow-empty -m code
 before=$(git -C dist.git rev-parse main)
-
-out=$(worker 0 proj 'git -C ../dist push -q origin main')
-check "push grant alone: a push in the Distribution repo is refused" "exit=1" "$(last "$out")"
-check "push grant alone: the refusal names the Distribution repo" "1" \
-    "$(printf '%s\n' "$out" | grep -c "cannot run 'git push in Distribution repo $dist_real' on its own")"
-check "push grant alone: refused from inside the Distribution repo too" "exit=1" \
-    "$(last "$(worker 0 dist 'git push -q origin main')")"
-check "push grant alone: refused from a script" "exit=1" \
-    "$(last "$(worker 0 proj 'sh -c "cd ../dist && git push -q origin main"')")"
-check "push grant alone: the Distribution repo's remote did not move" "$before" "$(git -C dist.git rev-parse main)"
-git -C proj -c commit.gpgsign=false commit -q --allow-empty -m capture
-check "push grant alone: the Project's own push goes through" "exit=0" \
-    "$(last "$(worker 0 proj 'git push -q origin main')")"
-check "push grant alone: the Project's remote moved" "$(git -C proj rev-parse main)" "$(git -C proj.git rev-parse main)"
-# The marker only says where to look: a Project named there whose origin
-# does not name the repo leaves it gated by its own grants, as before.
-printf 'c2a368ee\nproject %s\n' "$work/plain" >"$(git -C dist rev-parse --path-format=absolute --git-path mp-supervise-worker)"
-check "a marker naming another Project does not make the repo its Distribution repo" "exit=0" \
-    "$(last "$(worker 0 dist 'git push -q origin main')")"
-git -C dist.git update-ref refs/heads/main "$before"
-printf 'c2a368ee\nproject %s\n' "$(cd proj && pwd -P)" >"$(git -C dist rev-parse --path-format=absolute --git-path mp-supervise-worker)"
-
-printf '## Grants\n\n- distribution-push: the code, once tests pass\n' >proj/docs/agents/supervision.md
-git -C proj -c commit.gpgsign=false commit -q -am 'grant distribution-push only'
-git -C proj push -q origin main 2>/dev/null
-check "distribution-push grant: a push in the Distribution repo goes through" "exit=0" \
+check "every grant: a push in the Distribution repo is refused" "exit=1" \
     "$(last "$(worker 0 proj 'git -C ../dist push -q origin main')")"
-check "distribution-push grant: the Distribution repo's remote moved" "$(git -C dist rev-parse main)" "$(git -C dist.git rev-parse main)"
-git -C dist -c commit.gpgsign=false commit -q --allow-empty -m more-code
-check "distribution-push grant: from inside the Distribution repo too" "exit=0" \
+check "every grant: refused from inside the Distribution repo too" "exit=1" \
     "$(last "$(worker 0 dist 'git push -q origin main')")"
-git -C proj -c commit.gpgsign=false commit -q --allow-empty -m capture2
-check "distribution-push grant alone: the Project's own push is refused" "exit=1" \
-    "$(last "$(worker 0 proj 'git push -q origin main')")"
-# checked-push is read only by the supervisor's Push on approval (#188): a
-# worker's push under it alone, in either repo, is refused as with no grant.
-printf '## Grants\n\n- checked-push: code-only pushes\n' >proj/docs/agents/supervision.md
-git -C proj -c commit.gpgsign=false commit -q -am 'grant checked-push only'
-git -C proj push -q origin main 2>/dev/null
-git -C proj -c commit.gpgsign=false commit -q --allow-empty -m capture3
-git -C dist -c commit.gpgsign=false commit -q --allow-empty -m checked-code
-check "checked-push grant alone: the Project's own push is refused" "exit=1" \
-    "$(last "$(worker 0 proj 'git push -q origin main')")"
-check "checked-push grant alone: a push in the Distribution repo is refused" "exit=1" \
-    "$(last "$(worker 0 proj 'git -C ../dist push -q origin main')")"
-check "checked-push grant alone: refused from inside the Distribution repo too" "exit=1" \
-    "$(last "$(worker 0 dist 'git push -q origin main')")"
-check "checked-push grant alone: neither remote moved" "$(git -C proj rev-parse main~1) $(git -C dist rev-parse main~1)" \
-    "$(git -C proj.git rev-parse main) $(git -C dist.git rev-parse main)"
+check "every grant: the Distribution repo's remote did not move" "$before" "$(git -C dist.git rev-parse main)"
 git -C dist reset -q --hard main~1
-
-# The issue-close grant covers the ticket only after its work is pushed
-# (#186): a close waits while the Distribution repo is ahead of its upstream.
-printf '## Grants\n\n- issue-close\n' >proj/docs/agents/supervision.md
-git -C proj -c commit.gpgsign=false commit -q -am 'grant issue-close'
-git -C proj push -q origin main 2>/dev/null
 git -C dist branch -q -u origin/main main
-check "issue-close grant, Distribution repo pushed: the close reaches the real gh" "real gh: issue close 7" \
-    "$(worker 0 proj 'sh -c "gh issue close 7"' | head -n 1)"
-git -C dist -c commit.gpgsign=false commit -q --allow-empty -m unpushed
-out=$(worker 0 proj 'sh -c "gh issue close 7"')
-check "issue-close grant, Distribution repo ahead: the close is refused" "exit=1" "$(last "$out")"
-check "the held close never reached the real gh" "0" "$(printf '%s\n' "$out" | grep -c 'real gh')"
-check "the refusal names the unpushed commit" "1" \
-    "$(printf '%s\n' "$out" | grep -c "Distribution repo $dist_real holds 1 commit its upstream lacks")"
-git -C dist push -q origin main 2>/dev/null
-check "issue-close grant, after the push: the close goes through again" "real gh: issue close 7" \
-    "$(worker 0 proj 'gh issue close 7' | head -n 1)"
+check "every grant: a close with the Distribution repo pushed is refused" "exit=1" \
+    "$(last "$(worker 0 proj 'gh issue close 7')")"
+
+# The maintainer's own session: if the env file reached it, the wrappers
+# still let everything through, grant or not.
+check "attended, every grant: a push goes through" "exit=0" "$(last "$(worker 1 granted 'sh push.sh')")"
+check "attended, every grant: the remote moved" "$(git -C granted rev-parse main)" "$(git -C granted.git rev-parse main)"
+check "attended, every grant: gh issue close reaches the real gh" "real gh: issue close 4" \
+    "$(worker 1 granted 'gh issue close 4' | head -n 1)"
 
 # The maintainer's own session: if the env file reached it, the wrappers
 # still let everything through.

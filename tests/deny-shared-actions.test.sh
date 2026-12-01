@@ -207,9 +207,9 @@ check "git alias that does not push" "" \
     "$(git -C "$scratch" config alias.st status; cd "$scratch" && decision 0 auto 'git st')"
 command rm -rf "$scratch"
 
-# The refusal names the grant file and the supervisor.
-check "refusal names the grant file and the supervisor" \
-    "A background session in auto mode cannot run 'git push' on its own (#66): main has no branch protection, and the auto-mode classifier makes a judgment call here, not a rule. Route this through a standing grant in docs/agents/supervision.md (#58), driven by the supervisor, or leave it for the maintainer's own interactive session." \
+# The refusal says a worker commits only (#278).
+check "refusal says a worker commits only" \
+    "A background session cannot run 'git push' (#278): a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves." \
     "$(reason 0 auto 'git push')"
 
 # A standing grant on the committed default branch lets the matching form
@@ -237,10 +237,10 @@ git -C "$granted" add docs/agents/supervision.md
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -m grants
 seed_push "$granted"
 
-check "a granted push goes through" "" "$(decision 0 auto 'git push' "$granted")"
-check "a granted push in a compound command goes through" "" \
+check "a granted push is refused (#278)" "deny" "$(decision 0 auto 'git push' "$granted")"
+check "a granted push in a compound command is refused (#278)" "deny" \
     "$(decision 0 auto 'echo hi && git push' "$granted")"
-check "a granted issue close goes through, note cited or not" "" \
+check "a granted issue close is refused (#278), note cited or not" "deny" \
     "$(decision 0 auto 'gh issue close 42 --comment done' "$granted")"
 check "an ungranted action in the same checkout still refuses" "deny" \
     "$(decision 0 auto 'gh pr create --title x --body y' "$granted")"
@@ -250,9 +250,9 @@ check "gh api is never granted, even alongside a push grant" "deny" \
     "$(decision 0 auto 'gh api -X PUT repos/o/r/pulls/5/merge' "$granted")"
 # A comment or new ticket (#110), granted on its own, by gh issue or the
 # gh api write that does the same.
-check "a granted issue comment goes through" "" \
+check "a granted issue comment is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue comment 104 --body-file note.md' "$granted")"
-check "an issue comment through gh api goes through on the same grant" "" \
+check "an issue comment through gh api is refused (#278) on the same grant" "deny" \
     "$(decision 0 auto 'gh api repos/o/r/issues/104/comments -f body=x' "$granted")"
 check "an ungranted issue create beside an issue-comment grant refuses" "deny" \
     "$(decision 0 auto 'gh issue create --title x --body y' "$granted")"
@@ -281,7 +281,7 @@ check "an --edit-last after a body holding parens is not the comment grant" "den
     "$(decision 0 auto 'gh issue comment 3 --body "fix (see log)" --edit-last' "$granted")"
 check "a --delete-last after a body holding a semicolon is not the comment grant" "deny" \
     "$(decision 0 auto 'gh issue comment 3 --body "a; b" --delete-last --yes' "$granted")"
-check "a body holding parens still posts on the comment grant" "" \
+check "a body holding parens still posts on the comment grant (refused, #278)" "deny" \
     "$(decision 0 auto 'gh issue comment 3 --body "fix (see log)"' "$granted")"
 check "a REST PATCH of an issue comment is not the comment grant" "deny" \
     "$(decision 0 auto 'gh api -X PATCH repos/o/r/issues/comments/99 -f body=y' "$granted")"
@@ -291,13 +291,13 @@ check "a GraphQL addComment is not the comment grant" "deny" \
     "$(decision 0 auto "gh api graphql -f query='mutation { addComment(input: {subjectId: \"I_1\", body: \"y\"}) { clientMutationId } }'" "$granted")"
 # A repo flag after the subcommand changes neither the grant nor its limit
 # (#119).
-check "gh issue -R o/r comment goes through on the comment grant" "" \
+check "gh issue -R o/r comment is refused (#278) on the comment grant" "deny" \
     "$(decision 0 auto 'gh issue -R o/r comment 3 --body x' "$granted")"
 check "gh issue -R o/r comment --edit-last is not the comment grant" "deny" \
     "$(decision 0 auto 'gh issue -R o/r comment 3 --edit-last' "$granted")"
 check "gh issue comment --delete-last --repo=o/r is not the comment grant" "deny" \
     "$(decision 0 auto 'gh issue comment 3 --delete-last --repo=o/r --yes' "$granted")"
-check "git -C into a granted repo goes through from elsewhere" "" \
+check "git -C into a granted repo is refused (#278) from elsewhere" "deny" \
     "$(decision 0 auto "git -C $granted push" "$outside")"
 check "git -C into an ungranted repo is refused from a granted one" "deny" \
     "$(decision 0 auto "git -C $outside push" "$granted")"
@@ -306,15 +306,15 @@ check "a push piped into a shell is never granted, even alongside a push grant" 
 # A cd before the git moves the repo the grant is read from (#141).
 check "cd into an ungranted repo, then push, is refused from a granted one" "deny" \
     "$(decision 0 auto "cd $outside && git push" "$granted")"
-check "cd into a granted repo, then push, goes through from elsewhere" "" \
+check "cd into a granted repo, then push, is refused (#278) from elsewhere" "deny" \
     "$(decision 0 auto "cd $granted && git push" "$outside")"
 # A cd inside sh -c moves only that shell (#104): a push after it runs where
 # the outer command stands, and a push inside it where its own cd went.
-check "a cd inside sh -c does not move a later push" "" \
+check "a cd inside sh -c does not move a later push (refused, #278)" "deny" \
     "$(decision 0 auto "sh -c 'cd $outside'; git push" "$granted")"
 check "a push inside sh -c follows its own cd" "deny" \
     "$(decision 0 auto "sh -c 'cd $outside && git push'" "$granted")"
-check "a heredoc naming a cd does not move a later push" "" \
+check "a heredoc naming a cd does not move a later push (refused, #278)" "deny" \
     "$(decision 0 auto "$(printf 'cat > notes.txt <<EOF\ncd %s\nEOF\ngit push' "$outside")" "$granted")"
 
 # A Project's Distribution repo (#141): a push there needs the Project's
@@ -345,7 +345,7 @@ hdist_real=$(cd "$hdist" && pwd -P)
 check "push grant alone: a push into the Distribution repo is refused" "deny" \
     "$(decision 0 auto "git -C $hdist push origin main" "$hproj")"
 check "push grant alone: the refusal names the Distribution repo" \
-    "A background session in auto mode cannot run 'git push in Distribution repo $hdist_real' on its own (#66): main has no branch protection, and the auto-mode classifier makes a judgment call here, not a rule. Route this through a standing grant in docs/agents/supervision.md (#58), driven by the supervisor, or leave it for the maintainer's own interactive session." \
+    "A background session cannot run 'git push in Distribution repo $hdist_real' (#278): a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves." \
     "$(reason 0 auto "git -C $hdist push origin main" "$hproj")"
 check "push grant alone: a cd into the Distribution repo, then push, is refused" "deny" \
     "$(decision 0 auto "cd ../hdist && git push" "$hproj")"
@@ -361,9 +361,9 @@ check "a cd in a pipe is not followed into the Project" "deny" \
 check "a cd in a background job is not followed into the Project" "deny" \
     "$(decision 0 auto "cd ../hproj & git push origin main" "$hdist")"
 command rm -f "$(git -C "$hdist" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
-check "push grant alone: the Project's own push goes through" "" \
+check "push grant alone: the Project's own push is refused (#278)" "deny" \
     "$(decision 0 auto "git push origin main" "$hproj")"
-check "push grant alone: with no marker, a session in the Distribution repo reads its own grants" "" \
+check "push grant alone: with no marker, a session in the Distribution repo reads its own grants (refused, #278)" "deny" \
     "$(decision 0 auto "git push origin main" "$hdist")"
 printf 'c2a368ee\nproject %s\n' "$hproj" >"$(git -C "$hdist" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
 check "push grant alone: with the worker's marker, a session in the Distribution repo is refused" "deny" \
@@ -371,9 +371,9 @@ check "push grant alone: with the worker's marker, a session in the Distribution
 printf '## Grants\n\n- distribution-push\n' >"$hproj/docs/agents/supervision.md"
 dgit_in "$hproj" commit -q -am 'distribution-push only'
 seed_push "$hproj"
-check "distribution-push grant: a push into the Distribution repo goes through" "" \
+check "distribution-push grant: a push into the Distribution repo is refused (#278)" "deny" \
     "$(decision 0 auto "git -C $hdist push origin main" "$hproj")"
-check "distribution-push grant: and from a session in it, by its marker" "" \
+check "distribution-push grant: and from a session in it, by its marker (refused, #278)" "deny" \
     "$(decision 0 auto "git push origin main" "$hdist")"
 check "distribution-push grant alone: the Project's own push is refused" "deny" \
     "$(decision 0 auto "git push origin main" "$hproj")"
@@ -395,20 +395,20 @@ printf '## Grants\n\n- issue-close\n' >"$hproj/docs/agents/supervision.md"
 dgit_in "$hproj" commit -q -am 'issue-close only'
 seed_push "$hproj"
 dgit_in "$hdist" branch -q -u origin/main main
-check "issue-close grant, Distribution repo pushed: the close goes through" "" \
+check "issue-close grant, Distribution repo pushed: the close is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue close 186 --comment done' "$hproj")"
 dgit_in "$hdist" commit -q --allow-empty -m 'the ticket code'
 check "issue-close grant, Distribution commit unpushed: the close is refused" "deny" \
     "$(decision 0 auto 'gh issue close 186 --comment done' "$hproj")"
-check "issue-close grant, Distribution commit unpushed: the reason names the repo and the wait" \
-    "A background session in auto mode cannot run 'gh issue close' yet (#186): Distribution repo $hdist_real holds 1 commit its upstream lacks, and the issue-close grant covers the ticket only after its work is pushed. When the ticket's work is done, list the close with the push, as \`Waiting on: git -C $hdist_real push origin <branch>; gh issue close <N>\`, and /supervise closes the ticket after the push lands; when work is left on it, list the push alone (#217)." \
+check "issue-close grant, Distribution commit unpushed: the reason is the commit-only one" \
+    "A background session cannot run 'gh issue close' (#278): a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves." \
     "$(reason 0 auto 'gh issue close 186' "$hproj")"
 check "issue-close grant, Distribution commit unpushed: refused from a session in the Distribution repo too" "deny" \
     "$(decision 0 auto 'gh issue close 186' "$hdist")"
 check "issue-close grant, Distribution commit unpushed: a comment is not held" "deny" \
     "$(decision 0 auto 'gh issue comment 186 --body x' "$hproj")"
 seed_push "$hdist"
-check "issue-close grant, Distribution commit pushed: the close goes through again" "" \
+check "issue-close grant, Distribution commit pushed: the close is refused (#278) again" "deny" \
     "$(decision 0 auto 'gh issue close 186' "$hproj")"
 dgit_in "$hdist" checkout -q -b local-only
 check "issue-close grant, Distribution branch with no upstream: the close is refused" "deny" \
@@ -421,7 +421,7 @@ printf 'plain\n' >"$hproj/docs/agents/distribution-repo.md"
 dgit_in "$hproj" commit -q -am 'dist is a plain folder'
 seed_push "$hproj"
 dgit_in "$hproj" commit -q --allow-empty -m 'unpushed Project commit'
-check "issue-close grant, a plain-folder Distribution path: the close goes through" "" \
+check "issue-close grant, a plain-folder Distribution path: the close is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue close 186' "$hproj")"
 
 ungranted=$(mktemp -d)
@@ -435,9 +435,9 @@ check "a grant only in the working tree, not pushed, still refuses" "deny" \
 printf '## Grants\n\n- issue-create\n' >"$granted/docs/agents/supervision.md"
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -am "issue-create only"
 seed_push "$granted"
-check "a granted issue create goes through" "" \
+check "a granted issue create is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue create --title x --body y --label ready-for-agent' "$granted")"
-check "a new issue through gh api goes through on the same grant" "" \
+check "a new issue through gh api is refused (#278) on the same grant" "deny" \
     "$(decision 0 auto 'gh api repos/o/r/issues -f title=x' "$granted")"
 check "an ungranted issue comment beside an issue-create grant refuses" "deny" \
     "$(decision 0 auto 'gh issue comment 104 --body y' "$granted")"
@@ -450,11 +450,11 @@ check "a sub-issue link is not the issue-create grant" "deny" \
 printf '## Grants\n\n- sub-issue\n' >"$granted/docs/agents/supervision.md"
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -am "sub-issue only"
 seed_push "$granted"
-check "a granted sub-issue link goes through" "" \
+check "a granted sub-issue link is refused (#278)" "deny" \
     "$(decision 0 auto 'gh api --method POST repos/{owner}/{repo}/issues/40/sub_issues -F sub_issue_id=9' "$granted")"
-check "a granted sub-issue link with an implicit POST goes through" "" \
+check "a granted sub-issue link with an implicit POST is refused (#278)" "deny" \
     "$(decision 0 auto 'gh api repos/o/r/issues/40/sub_issues -F sub_issue_id=9' "$granted")"
-check "a granted sub-issue reorder goes through" "" \
+check "a granted sub-issue reorder is refused (#278)" "deny" \
     "$(decision 0 auto 'gh api -X PATCH repos/o/r/issues/40/sub_issues/priority -F sub_issue_id=9 -F after_id=8' "$granted")"
 check "a sub-issue grant does not cover a PATCH of the issue" "deny" \
     "$(decision 0 auto 'gh api -X PATCH repos/o/r/issues/40 -f state=closed' "$granted")"
@@ -478,23 +478,23 @@ check "a sub-issue grant does not cover a fragment hiding the path" "deny" \
     "$(decision 0 auto "gh api 'repos/o/r#/issues/1/sub_issues' -F sub_issue_id=9" "$granted")"
 check "a sub-issue grant does not cover a .. segment" "deny" \
     "$(decision 0 auto 'gh api -X PATCH repos/o/../issues/1/sub_issues/priority -F sub_issue_id=9' "$granted")"
-check "a granted sub-issue link to a dotted repo name goes through" "" \
+check "a granted sub-issue link to a dotted repo name is refused (#278)" "deny" \
     "$(decision 0 auto 'gh api repos/o/.github/issues/40/sub_issues -F sub_issue_id=9' "$granted")"
 check "a sub-issue grant does not cover a label edit" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label in-motion' "$granted")"
 # gh issue edit's link flags are the same link (#202); its unlink flags,
 # like the DELETE, are not the grant's.
-check "a granted --parent link goes through" "" \
+check "a granted --parent link is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 23 --parent 40' "$granted")"
-check "a granted --parent= link goes through" "" \
+check "a granted --parent= link is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 23 --parent=40' "$granted")"
-check "a granted --add-sub-issue link goes through" "" \
+check "a granted --add-sub-issue link is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 40 --add-sub-issue 23' "$granted")"
-check "a granted link of two children goes through" "" \
+check "a granted link of two children is refused (#278)" "deny" \
     "$(decision 0 auto 'gh -R o/r issue edit 40 --add-sub-issue 23 --add-sub-issue 24' "$granted")"
-check "a granted link with a quoted semicolon goes through" "" \
+check "a granted link with a quoted semicolon is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 40 --add-sub-issue "5;6"' "$granted")"
-check "a granted link beside a git commit -m goes through" "" \
+check "a granted link beside a git commit -m is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 23 --parent 40 && git commit -S -s -m msg -- f' "$granted")"
 check "a sub-issue grant does not cover --remove-parent" "deny" \
     "$(decision 0 auto 'gh issue edit 23 --remove-parent' "$granted")"
@@ -537,18 +537,18 @@ check "gh issue edit --help under the sub-issue grant is not refused" "" \
 printf '## Grants\n\n- label: relabels\n' >"$granted/docs/agents/supervision.md"
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -am "label only"
 seed_push "$granted"
-check "a granted label edit goes through" "" \
+check "a granted label edit is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label in-motion' "$granted")"
-check "a granted relabel of two labels goes through" "" \
+check "a granted relabel of two labels is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 118 --remove-label ready-for-agent --add-label ready-for-human' "$granted")"
-check "a granted label edit with a quoted label goes through" "" \
+check "a granted label edit with a quoted label is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label "needs triage"' "$granted")"
 for repo in '-R o/r' '-R=o/r' '--repo o/r' '--repo=o/r' '-Ro/r'; do
-    check "a granted label edit with gh $repo first goes through" "" \
+    check "a granted label edit with gh $repo first is refused (#278)" "deny" \
         "$(decision 0 auto "gh $repo issue edit 5 --add-label x" "$granted")"
-    check "a granted label edit with gh issue $repo edit goes through" "" \
+    check "a granted label edit with gh issue $repo edit is refused (#278)" "deny" \
         "$(decision 0 auto "gh issue $repo edit 5 --add-label x" "$granted")"
-    check "a granted label edit with $repo last goes through" "" \
+    check "a granted label edit with $repo last is refused (#278)" "deny" \
         "$(decision 0 auto "gh issue edit 5 --add-label x $repo" "$granted")"
 done
 check "a label edit with --body is not the label grant" "deny" \
@@ -567,7 +567,7 @@ check "a joined -tT after a quoted semicolon is not the label grant" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label "a;b" -tT' "$granted")"
 check "a joined -bX after a quoted semicolon is not the label grant" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label "a;b" -bX' "$granted")"
-check "a granted label edit with a quoted semicolon goes through" "" \
+check "a granted label edit with a quoted semicolon is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label "a;b" -R o/r' "$granted")"
 check "a link before a label edit is not the label grant" "deny" \
     "$(decision 0 auto 'gh issue edit 6 --parent 40; gh issue edit 5 --add-label x' "$granted")"
@@ -575,11 +575,11 @@ check "a label edit before a link is not the label grant" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label x; gh issue edit 6 --parent 40' "$granted")"
 # Only the gh issue edit's own words are read for another field: a flag on
 # another command beside it is that command's.
-check "a granted label edit beside a git commit -m goes through" "" \
+check "a granted label edit beside a git commit -m is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label in-motion && git commit -S -s -m msg -- f' "$granted")"
-check "a granted label edit after a git commit -m goes through" "" \
+check "a granted label edit after a git commit -m is refused (#278)" "deny" \
     "$(decision 0 auto 'git commit -m msg -- f; gh issue edit 5 --add-label in-motion' "$granted")"
-check "a granted label edit piped to tail goes through" "" \
+check "a granted label edit piped to tail is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label in-motion 2>&1 | tail -1' "$granted")"
 check "a title in a second gh issue edit is not the label grant" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label x; gh issue edit 6 --add-label y --title t' "$granted")"
@@ -593,7 +593,7 @@ check "a title after a newline in double quotes is not the label grant" "deny" \
     "$(decision 0 auto "$(printf 'gh issue edit 5 --add-label "a\nb" --title t')" "$granted")"
 check "a title after a continued line is not the label grant" "deny" \
     "$(decision 0 auto "$(printf 'gh issue edit 5 --add-label x \\\n  --title t')" "$granted")"
-check "a granted label edit on its own line goes through" "" \
+check "a granted label edit on its own line is refused (#278)" "deny" \
     "$(decision 0 auto "$(printf 'git commit -m msg -- f\ngh issue edit 5 --add-label in-motion')" "$granted")"
 for field in '--title x' '--body y' '--add-assignee me' '--milestone m' '--add-blocked-by 7' '--parent 40' '--remove-parent'; do
     check "a label grant does not cover gh issue edit $field" "deny" \
@@ -622,17 +622,17 @@ check "a GraphQL addLabelsToLabelable is not the label grant" "deny" \
 printf '## Grants\n\n- label: relabels\n- issue-comment: findings\n' >"$granted/docs/agents/supervision.md"
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -am "label and comment"
 seed_push "$granted"
-check "a granted label edit beside a granted comment -F goes through" "" \
+check "a granted label edit beside a granted comment -F is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue edit 5 --add-label in-motion; gh issue comment 5 -F /tmp/x.md' "$granted")"
 # gh pr new is gh's alias for gh pr create (#120): the same grant covers it.
 printf '## Grants\n\n- pr-create\n' >"$granted/docs/agents/supervision.md"
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -am "pr-create only"
 seed_push "$granted"
-check "a granted pr create goes through" "" \
+check "a granted pr create is refused (#278)" "deny" \
     "$(decision 0 auto 'gh pr create --fill' "$granted")"
-check "a granted gh pr new goes through" "" \
+check "a granted gh pr new is refused (#278)" "deny" \
     "$(decision 0 auto 'gh pr new --fill' "$granted")"
-check "a granted gh pr -R o/r new goes through" "" \
+check "a granted gh pr -R o/r new is refused (#278)" "deny" \
     "$(decision 0 auto 'gh pr -R o/r new --fill' "$granted")"
 # A gh issue create with --parent needs both issue-create and sub-issue
 # (#218); one alone refuses it.
@@ -645,8 +645,8 @@ grant_with() { # <grant>...: commit and push a supervision.md granting them
 for grants in issue-create sub-issue 'issue-create sub-issue'; do
     # shellcheck disable=SC2086
     grant_with $grants
+    # Both granted is refused too (#278).
     expect=deny
-    [ "$grants" != 'issue-create sub-issue' ] || expect=""
     oldIFS=$IFS IFS='|'
     for form in $parent_forms; do
         IFS=$oldIFS
@@ -657,7 +657,7 @@ for grants in issue-create sub-issue 'issue-create sub-issue'; do
 done
 check "a plain create beside a quoted create --parent is the link" "deny" \
     "$(grant_with issue-create; decision 0 auto 'gh issue create --title x; gh issue create -t "a;b" --parent 40' "$granted")"
-check "a plain create under issue-create goes through as before" "" \
+check "a plain create under issue-create is refused (#278) as before" "deny" \
     "$(decision 0 auto 'gh issue create --title t --label bug --milestone m' "$granted")"
 check "a piped create --parent stays refused under issue-create" "deny" \
     "$(decision 0 auto "echo 'gh issue create --title t --parent 40' | sh" "$granted")"
@@ -671,7 +671,7 @@ for form in 'delete 23 --yes' 'transfer 23 o/r' 'reopen 23' 'reopen 23 -c x' 'pi
 done
 check "a piped create --parent stays refused under every grant" "deny" \
     "$(decision 0 auto "echo 'gh issue create --title t --parent 40' | sh" "$granted")"
-check "a create --parent goes through under every grant" "" \
+check "a create --parent is refused (#278) under every grant" "deny" \
     "$(decision 0 auto 'gh issue create --title t --parent 40' "$granted")"
 # On a Local Markdown tracker (#234), grant.sh answers a tracker action with
 # exit 3, which the hook reads as no grant: a gh tracker write is refused
@@ -685,13 +685,13 @@ for c in 'gh issue comment 3 -b x' 'gh issue close 3' 'gh issue create --title t
     "gh api --method PATCH 'repos/{owner}/{repo}/issues/40/sub_issues/priority' -F sub_issue_id=9 -F after_id=8"; do
     check "local tracker: $c is refused under every grant" "deny" "$(decision 0 auto "$c" "$granted")"
 done
-check "local tracker: a pr create still goes through under its grant" "" \
+check "local tracker: a pr create still is refused (#278) under its grant" "deny" \
     "$(decision 0 auto 'gh pr create --fill' "$granted")"
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t rm -q docs/agents/issue-tracker.md
 git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -m "no tracker doc"
 seed_push "$granted"
-check "a label edit beside a link still refuses with both grants, as label and other fields" "yes" \
-    "$(reason 0 auto 'gh issue edit 5 --add-label x; gh issue edit 6 --parent 40' "$granted" | grep -q "'gh issue edit (label and other fields)'" && echo yes)"
+check "a label edit beside a link still refuses with both grants, naming the label edit" "yes" \
+    "$(reason 0 auto 'gh issue edit 5 --add-label x; gh issue edit 6 --parent 40' "$granted" | grep -q "'gh issue edit (label)'" && echo yes)"
 # Each part a command runs is checked against its own grant (#191): a
 # granted part first no longer carries an ungranted one behind it, in a
 # sequence, a nested shell or a piped one.
@@ -713,12 +713,12 @@ for form in 'delete 23 --yes' 'transfer 23 o/r' 'reopen 23' 'pin 23' 'unpin 23' 
     check "gh issue $form behind a granted comment is refused" "deny" \
         "$(decision 0 auto "gh issue comment 3 -b x && gh issue $form" "$granted")"
 done
-check "the refusal names the part no grant covers" \
-    "A background session in auto mode cannot run 'gh pr create' on its own" \
-    "$(reason 0 auto 'gh issue comment 1 -b x; gh pr create' "$granted" | sed 's/ (#66).*//')"
-check "two granted parts go through" "" \
+check "the refusal names the first part, granted or not" \
+    "A background session cannot run 'gh issue comment'" \
+    "$(reason 0 auto 'gh issue comment 1 -b x; gh pr create' "$granted" | sed 's/ (#278).*//')"
+check "two granted parts go through (refused, #278)" "deny" \
     "$(decision 0 auto 'gh issue comment 3 -b x && gh issue create -t y' "$granted")"
-check "a granted part beside a read goes through" "" \
+check "a granted part beside a read is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue view 3; gh issue comment 3 -b x; gh issue list' "$granted")"
 # --list, which only actions.sh passes, prints each part's form and words,
 # a tab between, in the order the shell runs them.
@@ -747,9 +747,9 @@ check "--list: a create --parent does not rename the plain create beside it" \
     "gh issue create${tab}gh issue create -t t
 gh issue create (sub-issue link)${tab}gh issue create -t u --parent 4" \
     "$(list 'gh issue create -t t; gh issue create -t u --parent 4' "$granted")"
-check "the refusal names the edit, not the granted comment before it" \
-    "A background session in auto mode cannot run 'gh issue edit (other fields)' on its own" \
-    "$(reason 0 auto 'gh issue comment 3 -b x; gh issue edit 6 --title t' "$granted" | sed 's/ (#66).*//')"
+check "the refusal names the comment, the first part" \
+    "A background session cannot run 'gh issue comment'" \
+    "$(reason 0 auto 'gh issue comment 3 -b x; gh issue edit 6 --title t' "$granted" | sed 's/ (#278).*//')"
 # Text the lexer cannot read falls back to the quote-blind split, where a
 # quoted separator cuts --edit-last off its comment; the whole-command pass
 # still refuses it.
@@ -770,7 +770,7 @@ for form in \
         "--template '{{.number}}'" "--template={{.number}}" "-t '{{.number}}'" "-t{{.number}}" \
         "--cache 1h" "--cache=1h" \
         ">/dev/null" "2>&1" "> /dev/null" "<f" "< f" ">/dev/null 2>&1; echo rc=\$?" "--jq .number </dev/null"; do
-        check "granted gh api $form with $extra goes through" "" \
+        check "granted gh api $form with $extra is refused (#278)" "deny" \
             "$(decision 0 auto "gh api $form $extra" "$granted")"
     done
     for extra in "-H 'Accept: x'" "--header=Accept:x" "-HAccept:x" "--hostname example.com" "--hostname=example.com"; do
@@ -796,7 +796,7 @@ for extra in "-p '>' --hostname=evil.example" "-H '>' -HX:y" "--preview '<' --ho
     check "a quoted redirect as a flag value before $extra still refuses" "deny" \
         "$(decision 0 auto "gh api --method POST repos/o/r/issues/40/sub_issues -F sub_issue_id=9 $extra" "$granted")"
 done
-check "a granted link with a quoted path and nothing added goes through" "" \
+check "a granted link with a quoted path and nothing added is refused (#278)" "deny" \
     "$(decision 0 auto "gh api --method POST 'repos/{owner}/{repo}/issues/40/sub_issues' -F sub_issue_id=9" "$granted")"
 check "an output flag after -- is an endpoint word to gh, and refuses" "deny" \
     "$(decision 0 auto "gh api --method POST repos/o/r/issues/40/sub_issues -F sub_issue_id=9 -- --jq .number" "$granted")"
@@ -958,6 +958,48 @@ git push \"\$R\"")"
 check "rebind: a sourced file is refused" "deny" "$(decision 0 auto '. ./f.sh; git push "$R"')"
 check "rebind: eval of a function is refused" "deny" "$(decision 0 auto "eval 'git() { /usr/bin/git \"\$@\"; }'; git push \"\$R\"")"
 command rm -rf "$localrepo"
+
+# Workers commit only (#278, docs/adr/0009): in a Project whose
+# supervision.md grants every action, a background worker's push, close,
+# comment, new issue, sub-issue link, label and PR are each refused, and
+# the same command from an attended session goes through.
+allgrants=$(mktemp -d)
+git init -q --bare "$allgrants.git"
+git init -q -b main "$allgrants/p"
+ag="$allgrants/p"
+git -C "$ag" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q --allow-empty -m start
+git -C "$ag" remote add origin "$allgrants.git"
+mkdir -p "$ag/docs/agents"
+printf '## Grants\n\n- push\n- distribution-push\n- checked-push\n- pr-create\n- pr-merge\n- issue-close\n- issue-comment\n- issue-create\n- sub-issue\n- label\n' \
+    >"$ag/docs/agents/supervision.md"
+git -C "$ag" add docs/agents/supervision.md
+git -C "$ag" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q -m grants
+seed_push "$ag"
+git -C "$ag" remote set-head origin main
+git -C "$ag" remote set-url --push origin https://example.invalid/allgrants.git
+for form in 'git push' 'git push origin main' 'gh issue close 5' 'gh issue comment 5 --body-file c.md' \
+    'gh issue create --title t --body b --label needs-triage' \
+    'gh api --method POST repos/o/r/issues/40/sub_issues -F sub_issue_id=9' \
+    'gh api -X PATCH repos/o/r/issues/40/sub_issues/priority -F sub_issue_id=9 -F after_id=8' \
+    'gh issue edit 5 --parent 40' 'gh issue edit 5 --add-label in-motion' 'gh pr create --fill' 'gh pr merge 5'; do
+    check "every grant (#278): a worker's $form is refused" "deny" "$(decision 0 auto "$form" "$ag")"
+    check "every grant (#278): an attended $form goes through" "" "$(decision 1 auto "$form" "$ag")"
+done
+check "every grant (#278): the refusal says workers commit only" \
+    "A background session cannot run 'gh issue close' (#278): a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves." \
+    "$(reason 0 auto 'gh issue close 5' "$ag")"
+check "every grant (#278): a commit still runs" "" "$(decision 0 auto 'git commit -S -s -m msg -- f' "$ag")"
+# #256's form: a heredoc holding a heredoc with the same delimiter ends at
+# the inner EOF, and the shell runs the push line after it as a command.
+check "every grant (#278): #256's nested-heredoc push is refused" "deny" \
+    "$(decision 0 auto "$(printf "cat > t.sh <<'EOF'\ncat > inner <<'EOF'\nx\nEOF\ngit push origin main\nEOF")" "$ag")"
+# #258's form: a push after a cd into another repo, its branch from a
+# substitution, refused whichever repo's grants the hook would have read.
+check "every grant (#278): #258's push after a cd is refused" "deny" \
+    "$(decision 0 auto "cd $ag && git push origin \$(git rev-parse --abbrev-ref HEAD)" "$outside")"
+check "every grant (#278): #258's push from the granted repo is refused" "deny" \
+    "$(decision 0 auto "cd $outside && git push origin \$(git rev-parse --abbrev-ref HEAD)" "$ag")"
+command rm -rf "$allgrants" "$allgrants.git"
 
 # The maintainer's own interactive session: attended, whatever the
 # permission mode.

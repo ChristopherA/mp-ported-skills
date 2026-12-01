@@ -1,14 +1,14 @@
 #!/bin/sh
-# worker-gate.sh -- run git or gh for a background session, refusing a
-# shared action no standing grant covers (#66).
+# worker-gate.sh -- run git or gh for a background session, refusing every
+# shared action (#66), whatever docs/agents/supervision.md grants (#278,
+# docs/adr/0009): a supervised worker commits only.
 #
 # worker-bin/git and worker-bin/gh call this as `worker-gate.sh <git|gh>
 # <args>`; worker-path.sh puts them first on an unattended session's PATH.
 # This is the argv-level half of deny-shared-actions.sh: the hook reads a
 # Bash command's text, this reads the arguments git or gh was actually
 # started with, so a push inside a script, behind a variable or under
-# `find -exec` is caught too. Both classify with shared-action-classify.sh
-# and ask skills/supervise/scripts/grant.sh about the same actions.
+# `find -exec` is caught too. Both classify with shared-action-classify.sh.
 #
 # Outside an unattended session (CLAUDE_CODE_SESSION_ATTENDED other than 0,
 # or unset) it runs the real program untouched. A refusal prints the reason
@@ -63,27 +63,5 @@ if [ "$matched" = "git push" ]; then
     classify_push_where "$@"
     [ "$classify_push_where" != local ] || exec "$real" "$@"
 fi
-classify_distribution
-
-action=$(grant_action "$matched")
-# A grant is read from the repo the command acts on: `git -C <dir>`'s, or
-# the working directory; for a push in a Distribution repo, its Project's
-# (#141).
-grant_dir=$PWD
-case "$matched" in git*) grant_dir=$classify_dir ;; esac
-# A name can need two actions (gh issue create --parent; #218): it goes
-# through only when every one is granted.
-# shellcheck disable=SC2086
-if classify_granted "$here/../skills/supervise/scripts/grant.sh" "$grant_dir" $action; then
-    # A granted close waits while the Project's Distribution repo holds
-    # unpushed commits (#186), as in deny-shared-actions.sh.
-    [ "$action" = issue-close ] && classify_close_held "$grant_dir"
-    if [ "$action" = issue-close ] && [ -n "$classify_held" ]; then
-        printf '%s\n' "$(classify_close_held_reason "$classify_held" "$classify_held_repo")" >&2
-        exit 1
-    fi
-    exec "$real" "$@"
-fi
-
-printf "%s\n" "A background session cannot run '$matched' on its own (#66), from a script or otherwise: main has no branch protection. Route this through a standing grant in docs/agents/supervision.md (#58), driven by the supervisor, or leave it for the maintainer's own interactive session." >&2
+printf "%s\n" "A background session cannot run '$matched' (#278), from a script or otherwise: a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves." >&2
 exit 1

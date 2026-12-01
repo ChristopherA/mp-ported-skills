@@ -1,7 +1,7 @@
 #!/bin/sh
 # deny-shared-actions.sh -- PreToolUse hook: refuse a shared action a
-# background worker reaches on its own, unless a standing grant covers it
-# (#58, #66).
+# background worker reaches (#66), whatever docs/agents/supervision.md
+# grants (#278, docs/adr/0009).
 #
 # A Claude Code background session (`claude --bg`) launched in auto mode --
 # /supervise's workers, or any other unattended auto-mode session -- must
@@ -11,24 +11,15 @@
 # `git push`, `gh pr create`, `gh pr merge`, `gh issue close`,
 # `gh issue comment`, `gh issue create` (#110), a `gh issue edit` that sets
 # any field (a label, #184; a sub-issue link or unlink, or any other field,
-# #202), or a `gh api` write that reaches the same
-# actions, and points the worker at the supervisor and
-# docs/agents/supervision.md (#58) as the route to a shared action -- unless
-# `grant.sh` finds a standing grant for that same action on the committed
-# default branch, in which case this hook lets the command through, except
-# a granted `gh issue close` while the Project's Distribution repo holds
-# commits its upstream lacks (classify_close_held, #186). A `git
-# push` or gh write whose action grant.sh cannot name (a gh api form other
-# than an issue comment, a new issue, or a sub-issue link or reorder (#162),
-# a label write through gh api, a `gh issue edit` that sets any field but
-# labels alone or a sub-issue link alone, or a command piped into a shell) is never granted: a grant covers a form
-# this hook can tell apart from the others, and those cannot be told apart
-# from each other, so they stay refused on purpose.
+# #202), another gh issue write (#218), or a `gh api` write that reaches
+# the same actions. A supervised worker commits only: no standing grant
+# lets one of these through in a background session, and the supervisor
+# lists the worker's work for the maintainer's review when the loop ends
+# (#279). A grant still covers an attended session's actions, which this
+# hook never reads.
 #
-# Each shared part of a command is checked against its own grant (#191): a
-# chained, nested or piped part no grant covers refuses the whole command,
-# whatever a granted part before it. A grant's note is not checked; it
-# says what the grant is for (docs/adr/0005).
+# Every shared part of a command is found (#191), so a chained, nested or
+# piped part refuses the whole command, and the reason names the first.
 #
 # Detection: Claude Code sets CLAUDE_CODE_SESSION_ATTENDED=0 in a
 # background session's own process env (seen in CLI 2.1.284 by reading
@@ -115,10 +106,9 @@ nl='
 '
 
 # matches holds one line per refused form the scan found, in the order the
-# shell runs them (#191): the form, the folder its grant is read from
-# (classify_dir), and the simple command's words as command_segments split
-# them, separated by match_fs. Each is checked against its own grant below,
-# so a granted part cannot carry an ungranted one through.
+# shell runs them (#191): the form, the folder it acts in (classify_dir),
+# and the simple command's words as command_segments split them, separated
+# by match_fs. --list prints each, for actions.sh's report.
 match_fs=$(printf '\034')
 matches=""
 # scan_collect: adds matched, when set, to matches, with the words of the
@@ -515,27 +505,21 @@ deny() {
 }
 
 # Each part is checked on its own (#191), in the order the shell runs them,
-# and the first part no grant covers refuses the command, named in the
-# reason. A standing grant lets this exact form through. Only a form
-# grant.sh can name maps to an action; the other gh api forms and the
-# piped-into-a-shell fallback stay refused, since a grant names an action,
-# not an arbitrary command. MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS, set by
-# actions.sh's own probe of whether a past command matches a refused form
-# at all, skips this so a grant added since cannot make that probe stop
-# naming it -- the variable can only ever make this hook refuse more, never
-# less. A name can need two actions (gh issue create --parent; #218): it
-# goes through only when every one is granted.
+# and the first refused part refuses the command, named in the reason. No
+# grant lets a part through (#278, docs/adr/0009): a supervised worker
+# commits only, and the loop-end review takes its shared actions.
+# MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS, which actions.sh's probe sets, is
+# read by nothing here now; it is kept so that probe reads the same.
 #
 # --list, which only actions.sh passes (hooks.json runs the hook with no
 # arguments), prints each part's refined form and words, a tab between, one
 # line each, and decides nothing, so actions.sh cites each part's grant.
 list_mode=""
 [ "${1:-}" != --list ] || list_mode=yes
-grant_sh="${CLAUDE_PLUGIN_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}/skills/supervise/scripts/grant.sh"
 
 # check_parts <part | whole>: each entry in matches, refined from its own
 # words (part) or from the whole command (whole), printed for --list, or
-# refused at the first one no grant covers.
+# refused at the first one.
 check_parts() {
     IFS=$nl
     set -f
@@ -551,36 +535,13 @@ check_parts() {
             printf '%s\t%s\n' "$matched" "$(segment_text "$_part")"
             continue
         fi
-        action=""
-        [ -n "${MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS:-}" ] || action=$(grant_action "$matched")
-        # A grant is read from the repo the part acts on: `git -C <dir>`'s,
-        # the folder a `cd` before it went to, or the session's working
-        # directory; for a push in a Distribution repo, its Project's (#141).
-        grant_dir=$cwd
-        case "$matched" in git*) grant_dir=$classify_dir ;; esac
-        # shellcheck disable=SC2086
-        if [ -n "$action" ] && classify_granted "$grant_sh" "$grant_dir" $action; then
-            # A granted close waits while the Project's Distribution repo
-            # holds unpushed commits (#186): the grant covers the ticket
-            # after its work is pushed, and that push is Push on approval's.
-            if [ "$action" = issue-close ]; then
-                classify_close_held "$grant_dir"
-                [ -z "$classify_held" ] || deny "$(classify_close_held_reason "$classify_held" "$classify_held_repo")"
-            fi
-            continue
-        fi
-        deny "A background session in auto mode cannot run '$matched' on its own (#66): main has no branch protection, and the auto-mode classifier makes a judgment call here, not a rule. Route this through a standing grant in docs/agents/supervision.md (#58), driven by the supervisor, or leave it for the maintainer's own interactive session."
+        deny "A background session cannot run '$matched' (#278): a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves."
     done
     IFS=$oldIFS
     set +f
 }
 
 # Each part is refined from its own words first, so the reason names the
-# part no grant covers. When every part is granted, the whole command is
-# read again: when command_segments falls back to its quote-blind split, a
-# quoted separator can cut a flag (`--body "a; b" --edit-last`) off the part
-# it belongs to, and only the whole text still holds it. That pass only
-# ever refuses more.
+# part refused; any match refuses, so one pass is all a refusal needs.
 check_parts part
-[ -n "$list_mode" ] || check_parts whole
 exit 0
