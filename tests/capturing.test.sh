@@ -63,8 +63,8 @@ check "a deferred ticket is not labelled in-motion" yes \
     "$(contains "$capturing" "When this session deferred the ticket")"
 check "a deferred ticket is offered parked with a trigger comment" yes \
     "$(contains "$capturing" "offer \`parked\` with a trigger comment in one AskUserQuestion")"
-check "unattended, the park is an unposted item" yes \
-    "$(contains "$capturing" "Unattended, list the park as an unposted item")"
+check "unattended, the park goes to the findings file" yes \
+    "$(contains "$capturing" "Unattended, write the park to the findings file")"
 check "a ticket left mid-work still gets in-motion" yes \
     "$(contains "$capturing" "A ticket left mid-work, not deferred, takes the route below")"
 
@@ -79,16 +79,18 @@ check "the placement is asked in the filing's question" yes \
 check "a yes applies the placement through the priority API" yes \
     "$(contains "$capturing" "sub_issues/priority")"
 
-# Unattended, a filed ticket is needs-triage, and the link and placement run
-# only under a sub-issue grant (#162).
-check "unattended files its ticket needs-triage" yes \
+# Unattended, a drafted ticket is needs-triage, and it, its link and its
+# placement go to the findings file, posting nothing (#162, #278).
+check "unattended drafts its ticket needs-triage" yes \
     "$(contains "$capturing" "labelled \`needs-triage\` whichever route it came from")"
-check "unattended checks the sub-issue grant" yes \
+check "unattended checks the sub-issue action" yes \
     "$(contains "$capturing" 'before-clear.sh" --action sub-issue </dev/null')"
-check "a granted capture links the ticket under its parent" yes \
+check "the link is a job in the findings file" yes \
     "$(contains "$capturing" "issues/<parent>/sub_issues' -F sub_issue_id=<new ticket id>")"
-check "ungranted leaves the ticket unlinked and the order alone" yes \
-    "$(contains "$capturing" "On \`ungranted\`, leave the ticket unlinked and the order alone")"
+check "ungranted links nothing and leaves the order alone" yes \
+    "$(contains "$capturing" "On \`ungranted\`, link nothing and leave the order alone")"
+check "unattended never files a ticket with gh" no \
+    "$(contains "$capturing" "File it with a plain \`gh issue create\`")"
 
 # A ticket left open for a live check is relabelled and moved after its
 # parent's ready-for-agent children in one step, gated like the relabel, and
@@ -98,20 +100,26 @@ live='sh "${CLAUDE_SKILL_DIR}/scripts/live-check.sh" N </dev/null'
 check "capturing calls live-check.sh" yes "$(contains "$capturing" "$live")"
 if [ -f "$skills/capturing/scripts/live-check.sh" ]; then found=yes; else found=no; fi
 check "live-check.sh is in capturing's folder" yes "$found"
-check "unattended, the capture waits on the relabel and the move" yes \
-    "$(contains "$capturing" "on \`Waiting on: sh <this skill's folder>/scripts/live-check.sh --apply N\`")"
+check "unattended, the relabel and the move go to the findings file" yes \
+    "$(contains "$capturing" "write the step to the findings file as a \`job\`, its command \`sh <this skill's folder>/scripts/live-check.sh --apply N\`")"
+check "unattended, the capture no longer waits on the live check" no \
+    "$(contains "$capturing" "Waiting on: sh <this skill's folder>/scripts/live-check.sh --apply N")"
 check "attended, the capture asks before the relabel and the move" yes \
     "$(contains "$capturing" "\`attended\`: both are tracker changes others see, so ask once")"
 
-# Unattended, the relabels run under a label grant (#184): the in-motion move
-# is listed when ungranted, and the live-check step runs when every action it
-# needs is granted, and otherwise still waits.
-check "unattended checks the label grant" yes \
+# Unattended, no grant runs anything (#278, docs/adr/0009): the in-motion
+# relabel goes to the findings file, and no granted branch is left.
+check "unattended checks the label action" yes \
     "$(contains "$capturing" 'before-clear.sh" --action label </dev/null')"
-check "an ungranted in-motion relabel is listed, not run" yes \
-    "$(contains "$capturing" "On \`ungranted\`, change no label, and list each label edit and its command")"
-check "a granted live check applies the relabel and the move" yes \
-    "$(contains "$capturing" "When every check reads \`granted: <citation>\`, run \`live-check.sh\` again with \`--apply\`")"
+check "an unattended in-motion relabel goes to the findings file" yes \
+    "$(contains "$capturing" "On \`ungranted\`, change no label, and write each label edit to the findings file")"
+check "no unattended branch runs on a grant" no \
+    "$(contains "$capturing" "granted: <citation>")"
+# Every unattended write goes through findings.sh, with the session id.
+check "capturing names findings.sh's three kinds" yes \
+    "$(for k in 'add --kind comment --ticket N --body-file F' 'add --kind ticket --title T [--label L]... --body-file F' 'add --kind job --command C [--note T]'; do contains "$capturing" "sh \"\${CLAUDE_SKILL_DIR}/scripts/findings.sh\" --session \"\${CLAUDE_SESSION_ID}\" $k </dev/null"; done | sort -u)"
+check "unattended ends with no Waiting on: line" yes \
+    "$(contains "$capturing" "Post nothing and end the turn with no \`Waiting on:\` line for any of them.")"
 check "a ticket close is a job only when nothing is left on it (#217)" yes \
     "$(contains "$capturing" "A ticket close is a before-clear job only when this capture's report says nothing is left on the ticket for an agent (#217)")"
 check "an unfinished ticket's close is neither run, offered nor listed, attended or not" yes \
