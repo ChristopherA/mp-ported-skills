@@ -75,10 +75,11 @@ out=$(bc 0 other "$work/not-a-repo"); rc=$?
 check "unattended, other: exit 0" "0" "$rc"
 check "unattended, other: ungranted" "ungranted" "$out"
 
-# Unattended, the action is standing-granted on the committed default branch.
+# Unattended, the action is standing-granted on the committed default
+# branch, and still ungranted: a worker commits only (#278, docs/adr/0009).
 out=$(bc 0 push); rc=$?
 check "unattended, granted: exit 0" "0" "$rc"
-check "unattended, granted: cites the action" "granted: push" "$out"
+check "unattended, granted: still ungranted (#278)" "ungranted" "$out"
 
 # A push in a Distribution repo (#141) is its own action: the push grant
 # does not cover it.
@@ -110,27 +111,24 @@ commit_file "$repo" docs/agents/supervision.md '## Grants
 push_main "$repo"
 out=$(bc 0 issue-comment); rc=$?
 check "unattended, issue-comment granted: exit 0" "0" "$rc"
-check "unattended, issue-comment granted: cites the grant" "granted: issue-comment: findings for open tickets" "$out"
-check "unattended, issue-create granted: cites the grant" "granted: issue-create" "$(bc 0 issue-create)"
-check "unattended, sub-issue granted: cites the grant" "granted: sub-issue: tickets a capture files, under the parent" "$(bc 0 sub-issue)"
+check "unattended, issue-comment granted: still ungranted (#278)" "ungranted" "$out"
+check "unattended, issue-create granted: still ungranted (#278)" "ungranted" "$(bc 0 issue-create)"
+check "unattended, sub-issue granted: still ungranted (#278)" "ungranted" "$(bc 0 sub-issue)"
 check "attended, sub-issue granted: still asks" "attended" "$(bc 1 sub-issue)"
-check "unattended, label granted: cites the grant" "granted: label: in-motion and live-check relabels" "$(bc 0 label)"
+check "unattended, label granted: still ungranted (#278)" "ungranted" "$(bc 0 label)"
 check "attended, label granted: still asks" "attended" "$(bc 1 label)"
 check "attended, issue-comment granted: still asks" "attended" "$(bc 1 issue-comment)"
 
 # Unattended, a pushed grant exists but on another ref: a working-tree-only
-# grant is ignored the way grant.sh ignores it, with the same note, and the
-# job still reads ungranted, not granted.
+# grant reads ungranted too, with no note, since no grant is read (#278).
 printf '## Grants\n\n- issue-close\n' >"$repo/docs/agents/supervision.md"
 out=$(bc 0 issue-close 2>&1); rc=$?
 check "unattended, working-tree-only grant: still ungranted" "0" "$rc"
-check "unattended, working-tree-only grant: noted, then ungranted" \
-"note: docs/agents/supervision.md grants issue-close on the working tree or current branch, not on the committed origin/main; ignored
-ungranted" "$out"
+check "unattended, working-tree-only grant: ungranted, no note" "ungranted" "$out"
 repo_git "$repo" checkout -q -- docs/agents/supervision.md
 
-# A granted issue-close waits while the Project's Distribution repo holds
-# commits its upstream lacks (#186): ungranted, with a note naming the hold.
+# A granted issue-close with a Distribution repo is ungranted whether that
+# repo is pushed or not (#278): the hold (#186) is the loop-end review's.
 proj="$work/proj"
 dist="$work/dist"
 for r in proj dist; do
@@ -149,22 +147,22 @@ commit_file "$proj" docs/agents/distribution-repo.md '../dist
 ' "name the Distribution repo"
 push_main "$proj"
 out=$(bc 0 issue-close "$proj" 2>&1); rc=$?
-check "unattended, issue-close, Distribution repo pushed: granted" "0 granted: issue-close" "$rc $out"
+check "unattended, issue-close, Distribution repo pushed: ungranted" "0 ungranted" "$rc $out"
 repo_git "$dist" commit -q --allow-empty -m code
 out=$(bc 0 issue-close "$proj" 2>&1); rc=$?
-check "unattended, issue-close, Distribution repo ahead: ungranted with a note" "0 note: the issue-close grant waits: Distribution repo $dist holds 1 commit its upstream lacks; list the close with the push
-ungranted" "$rc $out"
+check "unattended, issue-close, Distribution repo ahead: ungranted" "0 ungranted" "$rc $out"
 out=$(bc 0 issue-close "$proj" 2>/dev/null)
 check "unattended, issue-close held: stdout is ungranted alone" "ungranted" "$out"
 push_main "$dist"
 out=$(bc 0 issue-close "$proj" 2>&1); rc=$?
-check "unattended, issue-close after the push: granted again" "0 granted: issue-close" "$rc $out"
+check "unattended, issue-close after the push: still ungranted" "0 ungranted" "$rc $out"
 
-# Unattended, DIR exists but is not a git checkout: grant.sh's own Error,
-# not a silent ungranted.
+# Unattended, DIR exists but is not a git checkout: a tracker action, which
+# grant.sh reads for its Local Markdown answer, fails with grant.sh's own
+# Error, not a silent ungranted.
 plain="$work/plain-dir"
 mkdir -p "$plain"
-out=$(bc 0 push "$plain" 2>&1); rc=$?
+out=$(bc 0 issue-comment "$plain" 2>&1); rc=$?
 check "unattended, not a checkout: exit 1" "1" "$rc"
 check "unattended, not a checkout: Error, not ungranted" \
     "Error: not a git checkout: $plain" "$out"
@@ -172,7 +170,7 @@ check "unattended, not a checkout: Error, not ungranted" \
 # DIR defaults to the working directory.
 out=$(cd "$repo" && CLAUDE_CODE_SESSION_ATTENDED=0 sh "$script" --action push </dev/null); rc=$?
 check "default dir: exit 0" "0" "$rc"
-check "default dir: cites the action" "granted: push" "$out"
+check "default dir: answers" "ungranted" "$out"
 
 # A Local Markdown tracker (#234): a tracker action prints grant.sh's line,
 # exit 0, attended or not, since there is nothing to ask or grant; push and
@@ -206,7 +204,7 @@ commit_file "$lrepo" docs/agents/supervision.md '## Grants
 ' "grant push"
 push_main "$lrepo"
 out=$(bc 0 push "$lrepo" 2>&1); rc=$?
-check "local, push granted: cites the grant" "0 granted: push: after tests" "$rc $out"
+check "local, push granted: ungranted unattended (#278)" "0 ungranted" "$rc $out"
 out=$(bc 0 issue-close "$lrepo" 2>&1); rc=$?
 check "local, issue-close granted: still not shared" "0 $local_line" "$rc $out"
 # The Closed: line waits for a Distribution push, as a GitHub close does

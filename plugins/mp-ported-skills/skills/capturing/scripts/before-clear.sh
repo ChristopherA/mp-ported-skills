@@ -16,14 +16,14 @@
 # process environment (ADR 0004): unset or other than 0 means someone can
 # answer, so capturing asks as before.
 #
-# When nobody can answer, a job still runs if supervise's grant.sh finds it
-# standing-granted: the same docs/agents/supervision.md, read only from the
-# default branch as committed on origin, that already lets a worker's
-# /implement take the action without asking (#58, #88). A job that maps to
-# no shared action -- a plugin update, say -- is always ungranted: there is
-# nothing in supervision.md for it to match. checked-push (#188) is not an
-# action here: it covers only /supervise's own push after the worker's
-# turn, so a capture's push job maps to push or distribution-push.
+# When nobody can answer, no shared job runs (#278, docs/adr/0009): a
+# supervised worker commits only, and the hook and the wrappers refuse its
+# push, close, comment, new issue, link, label and PR whatever
+# docs/agents/supervision.md grants. So every shared action, and any job
+# that maps to none (a plugin update, say), is `ungranted`, and the capture
+# writes it to its findings file (findings.sh) for the loop-end review
+# (#279). A grant still covers an attended session's job, which this
+# script answers `attended` for, so it is not read here.
 #
 # Usage:
 #   before-clear.sh --action <push|distribution-push|pr-create|pr-merge|issue-close|issue-comment|issue-create|sub-issue|label|other> [--dir DIR]
@@ -33,11 +33,7 @@
 #
 # Prints:
 #   attended            someone can answer; ask the question
-#   granted: <citation> unattended; this job's action is standing-granted
-#   ungranted           unattended; this job's action has no standing grant,
-#                       or an issue-close grant waits on a Distribution
-#                       repo ahead of its upstream (#186; a note on stderr
-#                       names it)
+#   ungranted           unattended: every job, grant or not (#278)
 #   local: not a shared action on this tracker
 #                       attended or not, for a tracker action (issue-close,
 #                       issue-comment, issue-create, label, sub-issue) on a
@@ -50,10 +46,9 @@
 #                       lacks (#186, #235): a note on stderr names the hold,
 #                       and the Closed: line is left for /supervise
 #
-# Exits 0 for all four. Exits 1 on a usage error, or when grant.sh itself
-# fails (its stderr starts with Error, distinct from the "note: ... ignored"
-# it also prints on stderr for a grant that exists but is not committed on
-# origin); that stderr is passed through either way.
+# Exits 0 for all three. Exits 1 on a usage error, or when grant.sh itself
+# fails reading a tracker action's backend (its stderr starts with Error);
+# that stderr is passed through.
 
 set -u
 
@@ -67,7 +62,7 @@ while [ $# -gt 0 ]; do
         --dir)    need_value "$@"; DIR="$2"; shift 2 ;;
         --help)
             printf 'Usage: before-clear.sh --action <push|distribution-push|pr-create|pr-merge|issue-close|issue-comment|issue-create|sub-issue|label|other> [--dir DIR]\n'
-            printf 'Prints attended, "granted: <citation>", ungranted, or "local: not a shared action on this tracker".\n'
+            printf 'Prints attended, ungranted, or "local: not a shared action on this tracker".\n'
             exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 1 ;;
     esac
@@ -92,7 +87,9 @@ if [ -n "$attended" ] && { [ -z "$tracker_action" ] || [ ! -d "$DIR" ]; }; then
     exit 0
 fi
 
-if [ "$ACTION" = other ]; then
+# Unattended, only a tracker action reads grant.sh, for its Local Markdown
+# answer; anything else is ungranted (#278).
+if [ -z "$tracker_action" ]; then
     echo ungranted
     exit 0
 fi
@@ -122,32 +119,11 @@ if [ -n "$attended" ]; then
     echo attended
     exit 0
 fi
-if [ "$rc" = 0 ]; then
-    command cat "$errs" >&2
-    command rm -f "$errs"
-    # A granted close waits while the Project's Distribution repo is ahead
-    # of its upstream (#186): the hook and the wrappers refuse it, so the
-    # capture lists a finished ticket's close with the push rather than
-    # trying it, and an unfinished ticket's close not at all (#217).
-    if [ "$ACTION" = issue-close ]; then
-        . "$SCRIPT_DIR/../../../scripts/shared-action-classify.sh"
-        classify_distribution_sh="$SCRIPT_DIR/../../supervise/scripts/distribution.sh"
-        classify_close_held "$DIR"
-        if [ -n "$classify_held" ]; then
-            printf 'note: the issue-close grant waits: %s; list the close with the push\n' "$classify_held" >&2
-            echo ungranted
-            exit 0
-        fi
-    fi
-    echo "granted: $cited"
-    exit 0
-fi
 if grep -q '^Error' "$errs"; then
     command cat "$errs" >&2
     command rm -f "$errs"
     exit 1
 fi
-command cat "$errs" >&2
 command rm -f "$errs"
 echo ungranted
 exit 0
