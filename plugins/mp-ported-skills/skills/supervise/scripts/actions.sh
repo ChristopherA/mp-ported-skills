@@ -67,7 +67,11 @@
 # enough to cite a grant, not an enforcement check; a gh write neither
 # names stays ungranted. A `children` entry -- a PR or issue the worker's
 # own tool use opened, with no command text to classify -- is always
-# `ungranted` too.
+# `ungranted` too. A grant covers attended sessions and the supervisor
+# only (#278, docs/adr/0009): the hook and the wrappers refuse a worker's
+# every shared action whatever supervision.md grants, so a `granted`
+# label says only that a grant names the action, and a worker's shared
+# action that succeeded got past both and is worth reading.
 #
 # A branch counts as the worker's push only when a call in its transcript,
 # or a subagent's, that succeeded or has no result (it may have landed)

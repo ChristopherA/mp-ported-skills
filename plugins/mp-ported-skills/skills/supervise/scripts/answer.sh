@@ -23,7 +23,12 @@
 #           default branch as committed on origin, asked about anyway.
 #           checked-push (#188) is never one: it covers only the
 #           supervisor's own push, so a worker's `Waiting on: git push`
-#           under it alone is not answered here.
+#           under it alone is not answered here. Since #278
+#           (docs/adr/0009) a worker is told to end with no `Waiting on:`
+#           line for a shared action, and the hook and the wrappers refuse
+#           its every one whatever is granted, so this answers only a
+#           worker launched before then, or one that asks anyway; a grant
+#           covers attended sessions and the supervisor.
 # Anything else is not: a question that offers a choice (" or "), names
 # another ticket or several actions, an action no grant covers, a block that
 # is not a question (a permission prompt), and a question already answered

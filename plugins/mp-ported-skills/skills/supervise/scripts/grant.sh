@@ -43,6 +43,12 @@
 # that reads exit 0 as a grant, as the hook and the wrappers do, reads 3 as
 # no grant, so a gh tracker write stays refused there.
 #
+# A grant covers attended sessions and the supervisor only (#278,
+# docs/adr/0009): an attended capture's job, and the supervisor's own
+# answers, pushes and posts. The hook and the wrappers refuse a background
+# worker's every shared action whatever this prints, and launch.sh names
+# no grant to a worker.
+#
 # When the working tree or current branch holds a grant for the same action
 # that the committed ref does not, prints a note on stderr naming it as
 # ignored -- a worker's own commit, or one not yet pushed.

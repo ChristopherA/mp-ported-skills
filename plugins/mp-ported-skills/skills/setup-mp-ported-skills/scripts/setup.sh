@@ -360,10 +360,17 @@ supervision-doc)
     cat >"$supervision_doc" <<'DOC'
 # Supervision
 
-Grants recorded here, once committed on the default branch, let
-/supervise perform the action for its worker without stopping for
-approval. An absent file, or no matching line under "## Grants", means
-every shared action still stops for approval -- an empty file grants nothing.
+Grants recorded here, once committed on the default branch, let an
+attended session and the /supervise supervisor take the action without
+stopping for approval. An absent file, or no matching line under
+"## Grants", means every shared action still stops for approval -- an
+empty file grants nothing.
+
+A supervised worker commits only (docs/adr/0009 in mp-ported-skills):
+its push, PR, close, comment, new issue, link and label are refused
+whatever this file grants, and an unattended capture writes what it
+would have posted to a findings file. The supervisor lists both for the
+maintainer's review when the loop ends.
 
 Grants are read only from the default branch as committed on its remote
 (origin/<default>), never the working tree or an uncommitted branch: a
@@ -383,15 +390,12 @@ itself one by editing this file.
                       ends, without asking: only when every push.sh
                       --check line is ok, the test suite's included, and
                       no README*, CHANGELOG*, docs/ or .md file changed
-                      in either repo. Never a worker's own push. Do not
-                      grant it with distribution-push, under which the
-                      worker pushes the Distribution repo itself, with
-                      none of these checks.
+                      in either repo. Never a worker's own push.
        pr-create      gh pr create
        pr-merge       gh pr merge
        issue-close    gh issue close. Held while the Distribution repo
-                      holds commits its upstream lacks: /supervise
-                      closes the ticket after that push lands.
+                      holds commits its upstream lacks: the close waits
+                      for that push.
        issue-comment  a new comment: gh issue comment, or a gh api POST
                       to repos/<o>/<r>/issues/<n>/comments. Not editing
                       or deleting one (--edit-last, --delete-last, a
@@ -410,9 +414,8 @@ itself one by editing this file.
                       --remove-parent, --remove-sub-issue), which no
                       grant covers. The note says
                       which tickets, as
-                      `- sub-issue: a capture's tickets, under the work's own parent; the worker's own ticket, to the end of its parent's order`
-                      does: the second covers a worker that parks its
-                      ticket (#158). The hook checks only the action.
+                      `- sub-issue: a capture's tickets, under the work's own parent`
+                      does. The hook checks only the action.
        label          gh issue edit with only --add-label or
                       --remove-label, as
                       `- label: a capture's in-motion and live-check relabels`
@@ -429,11 +432,7 @@ itself one by editing this file.
      is refused under every grant (#234).
      No grant covers any other gh api write or a GraphQL mutation,
      addComment, createIssue, addSubIssue and a label write included.
-     Example: `- push: release branches only`
-     A push grant covers the commits a worker's capture makes after its
-     reviewed work only when its note says so, as
-     `- push: to main, after tests pass; its capture's commits included`
-     does; without it, the capture waits for approval to push them. -->
+     Example: `- push: release branches only` -->
 DOC
     echo "  + docs/agents/supervision.md  written, in project $proj"
     echo "supervision-doc: written. It grants nothing until a line is added under \"## Grants\" and pushed." ;;

@@ -15,9 +15,11 @@
 # the lookup does not run the wrapper again); classify_base, the directory
 # the command runs in; and classify_text, the text a GraphQL mutation is
 # looked for in. classify_git also sets classify_dir, the repo the command
-# acts on: classify_base, moved by each `-C <dir>` as git moves. A grant is
-# looked up there, so a grant in one checkout does not cover a push from
-# another. Scratch variables start with _c so they do not clobber the
+# acts on: classify_base, moved by each `-C <dir>` as git moves. A caller
+# that cites a grant (actions.sh, answer.sh) looks it up there, so a grant
+# in one checkout does not cover a push from another; the hook and the
+# wrappers refuse a background worker's every match, granted or not
+# (#278). Scratch variables start with _c so they do not clobber the
 # caller's.
 
 classify_git() {
@@ -199,8 +201,9 @@ classify_distribution() {
     done
 }
 
-# classify_close_held <dir>: the issue-close grant covers the worker's
-# ticket only after its work is pushed (#186). Sets classify_held to why a
+# classify_close_held <dir>: a ticket's close waits until its work is
+# pushed (#186), for the supervisor's answer and an attended capture's job
+# (a worker's close is refused outright, #278). Sets classify_held to why a
 # close in <dir> waits, or empty: a Distribution repo of the Project holds
 # commits its upstream lacks, or has no upstream to compare with; and
 # classify_held_repo to that repo's path. A path that is not a repo of its
@@ -251,13 +254,6 @@ $(sed -n 's/^distribution //p' "$_cpm" | head -n 1)"
         fi
     done
     IFS=$_cifs
-}
-
-# classify_close_held_reason <held> <repo>: the refusal the hook and the
-# wrappers give for a held close, from classify_close_held's
-# classify_held and classify_held_repo.
-classify_close_held_reason() {
-    printf '%s' "A background session in auto mode cannot run 'gh issue close' yet (#186): $1, and the issue-close grant covers the ticket only after its work is pushed. When the ticket's work is done, list the close with the push, as \`Waiting on: git -C $2 push origin <branch>; gh issue close <N>\`, and /supervise closes the ticket after the push lands; when work is left on it, list the push alone (#217)."
 }
 
 # command_parts <command>: the command split at the separators outside
@@ -774,7 +770,11 @@ classify_gh() {
 }
 
 # The action a grant names for a matched form, or nothing for a form no
-# grant covers: the piped-into-a-shell fallback and the other gh api forms,
+# grant covers. A grant covers attended sessions and the supervisor only
+# (#278, docs/adr/0009): the hook and the wrappers refuse a background
+# worker's every match whatever this prints, and the supervisor's scripts
+# (actions.sh, answer.sh) read it to cite a grant. The forms no grant
+# covers are the piped-into-a-shell fallback and the other gh api forms,
 # which do not say which action they reach, and an issue comment's edit or
 # delete (#113), a gh issue edit that changes more than labels (#184), and
 # a gh issue edit that unlinks a sub-issue or sets any field but labels or
@@ -803,16 +803,4 @@ grant_action() { # <matched>
     "gh api POST (sub-issue link)" | "gh api PATCH (sub-issue reorder)" | "gh issue edit (sub-issue link)") echo sub-issue ;;
     "gh issue edit (label)") echo label ;;
     esac
-}
-
-# classify_granted <grant.sh> <dir> <action>...: succeeds only when grant.sh
-# finds a standing grant in <dir> for every action given, as grant_action
-# prints them (#218). With no action, or no grant.sh, it fails.
-classify_granted() {
-    _cgsh=$1 _cgdir=$2
-    shift 2
-    [ $# -gt 0 ] && [ -f "$_cgsh" ] || return 1
-    for _cga in "$@"; do
-        sh "$_cgsh" --dir "$_cgdir" --action "$_cga" >/dev/null 2>&1 </dev/null || return 1
-    done
 }
