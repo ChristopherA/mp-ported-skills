@@ -72,19 +72,15 @@
 # recorded a variable set before `claude --bg` as unset, and one passed as
 # --settings '{"env":{...}}' as 1.
 #
-# The worker is told its Project's standing grants (#88) in an
-# --append-system-prompt: each shared action grant.sh finds granted on the
-# default branch as committed on origin (never DIR's working tree or local
-# commits), that a granted one goes ahead without asking, and that any other
-# ends its turn on one `Waiting on:` line naming it, which watch.sh's `needs`
-# line can carry. Without it, workers asked before every push, as /implement
-# and the maintainer's rules say, and the run stalled at blocked with a grant
-# in place. With a push grant, it is also told to push before the capture
-# the supervisor sends, and that the capture's own commits are covered only
-# when the grant's note names them (#131). Since the auto-mode classifier
-# can refuse a granted action anyway, it is told to take each once and wait
-# on a refusal, and, with those grants, to expect one for its first push and
-# how to post a comment (#225). Checked live with 2.1.286: a
+# The worker is told in an --append-system-prompt that it commits only
+# (#278, docs/adr/0009): it takes no shared action, whatever
+# docs/agents/supervision.md grants, since the hook and the wrappers refuse
+# each one, and it ends its turn with no `Waiting on:` line for a push,
+# close, comment, new issue, link, label or PR, because /supervise lists
+# its work for the maintainer's review when the loop ends (#279). Before
+# #88 told workers their grants, they asked before every push and stalled
+# at blocked; before #278, the auto-mode classifier refused a granted
+# action anyway half the time (#225, #277). Checked live with 2.1.286: a
 # `claude --bg` session given --append-system-prompt replied with a codeword
 # only that text held, and its job's respawnFlags began with the flag and its
 # text, so it can be confirmed.
@@ -107,20 +103,19 @@
 # names its commits since then as work so far too, and a parked worker
 # resets that repo to it (#263).
 #
-# With issue-comment and sub-issue both granted, the worker is told to park
-# its ticket rather than wait when it reaches a decision only the maintainer
-# can make (#158): its work on a local branch parked-N, its checkout reset
-# to the commit it started from (START with --continue, else DIR's HEAD at
-# launch), a capture (/mp-ported-skills:capturing) run first, so its commits
-# go on parked-N and the question stays the ticket's newest comment, a comment
-# opening with park.sh's heading, the ticket moved to the end of its
-# parent's order, and a last line `Parked: <question>`, which watch.sh reads
-# as parked; /supervise sends no capture after it. A wait /supervise asks the maintainer about (a
-# push, an issue comment, a new issue) is not parked. Without both grants
-# the worker ends as before. In a Distribution repo it parks the same way,
-# back to that repo's HEAD at launch, or with --continue DIST_START, or
-# with --continue alone its upstream, since the first worker's start there
-# is not known.
+# On a Local Markdown tracker the worker is told to park its ticket rather
+# than end on a question when it reaches a decision only the maintainer
+# can make (#158, #235): its work on a local branch parked-N, its checkout
+# reset to the commit it started from (START with --continue, else DIR's
+# HEAD at launch), a capture (/mp-ported-skills:capturing) run first, so
+# its commits go on parked-N, then the question committed to the ticket
+# file as a park comment, and a last line `Parked: <question>`, which
+# watch.sh reads as parked; /supervise sends no capture after it. On
+# GitHub a park posts a comment and moves the ticket, both refused to a
+# worker (#278), so the worker ends its turn on the question instead. In a
+# Distribution repo it parks the same way, back to that repo's HEAD at
+# launch, or with --continue DIST_START, or with --continue alone its
+# upstream, since the first worker's start there is not known.
 #
 # MODEL defaults to claude-sonnet-5 and must support auto mode, so a Haiku
 # model is refused. LEVEL is one of claude's effort levels (low, medium,
@@ -182,8 +177,8 @@
 # access the launch declares and checks, not one auto mode was seen to
 # require. The marker is written in both repos, each naming the other on
 # its second line, so the read-only hook holds the supervisor out of both.
-# The grants text then names distribution-push, the grant a push in that
-# repo needs (#141), and the Waiting on line for that push.
+# The text then tells the worker to commit there, and that its push there
+# is refused like any other (#278).
 #
 # Exits 0 launched and confirmed; 1 not launched; 2 launched, failed a check
 # and stopped.
@@ -404,71 +399,14 @@ fi
 marker=$(marker_path "$DIR")
 [ -z "$DIST" ] || dist_marker=$(marker_path "$DIST")
 
-# The standing grants, each as grant.sh cites it, from its source alone.
-# On a Local Markdown tracker grant.sh answers a tracker action with exit 3
-# (#234): the worker is told such a write is a commit, and the action is
-# not listed as a grant. grant.sh exits 1 both for "not granted" and for
-# an error, so its stderr tells them apart: an error stops the launch rather than reading as no
-# grant, and a note (a grant committed only locally) is passed on.
-errs=$(mktemp) || fail "mktemp failed, so the grants cannot be read; not launched"
-granted=""
-push_granted=""
-checked_granted=""
-comment_granted=""
-sub_issue_granted=""
-local_tracker=""
-actions="push pr-create pr-merge issue-close issue-comment issue-create sub-issue label checked-push"
-[ -z "$DIST" ] || actions="$actions distribution-push"
-for action in $actions; do
-    # Exit 3 (#234): a tracker action on a Local Markdown tracker is no
-    # shared action, and its line is no citation.
-    cited=$(sh "$SCRIPT_DIR/grant.sh" --dir "$DIR" --action "$action" </dev/null 2>"$errs")
-    rc=$?
-    [ "$rc" != 3 ] || local_tracker=1
-    [ "$rc" = 0 ] &&
-        granted="$granted
-- $cited" && { [ "$action" != push ] || push_granted=1; } &&
-        { [ "$action" != checked-push ] || checked_granted=1; } &&
-        { [ "$action" != issue-comment ] || comment_granted=1; } &&
-        { [ "$action" != sub-issue ] || sub_issue_granted=1; }
-    if grep -q '^Error' "$errs"; then
-        printf 'grant.sh: %s\n' "$(command cat "$errs")" >&2
-        command rm -f "$errs"
-        fail "grant.sh failed for $action, so the worker's grants are unknown; not launched"
-    fi
-    command cat "$errs" >&2
-done
-command rm -f "$errs"
-pushes="push is git push"
-[ -z "$DIST" ] || pushes="push is git push in this Project's repo, distribution-push is git push in its Distribution repo"
-if [ -n "$granted" ]; then
-    GRANTS="You are a supervised worker, launched by /supervise. This Project's standing grants, from docs/agents/supervision.md as committed on origin/$default ($pushes; pr-create, pr-merge, issue-close, issue-comment and issue-create are gh pr create, gh pr merge, gh issue close, gh issue comment and gh issue create (a create with --parent also needs sub-issue, and no grant covers one with --blocked-by or --blocking); sub-issue is a gh api POST to an issue's sub_issues or a PATCH to its sub_issues/priority, or gh issue edit with only --parent or --add-sub-issue; label is gh issue edit with only --add-label or --remove-label):$granted
-A shared action one of these grants covers goes ahead without asking: when /implement or a capture reaches it, take it, and do not end your turn to ask first."
-    [ -z "$push_granted" ] || GRANTS="$GRANTS
-A granted push goes ahead as soon as its grant's conditions hold, before any capture: the supervisor sends /mp-ported-skills:capturing after your turn ends. A commit that capture makes is pushed under the push grant only when the grant's note names a capture's commits, as \`its capture's commits included\` does; otherwise end the capture's turn on \`Waiting on: git push origin $default\`."
-    # checked-push (#188) is read only by the supervisor's Push on approval:
-    # no command maps to it, so without a push grant the worker's push waits.
-    [ -z "$checked_granted" ] || [ -n "$push_granted" ] || GRANTS="$GRANTS
-checked-push is the supervisor's grant, not yours: it covers no push of yours. End your turn on \`Waiting on: git push origin $default\` as with no push grant; /supervise pushes after your turn ends, without asking when every check passes."
-    # The auto-mode classifier judges a granted action on its own (#225,
-    # docs/research/classifier-granted-actions.md): since 2026-11-12 it
-    # refused every worker's first granted push, whatever its form, and the
-    # same push went through after the supervisor's answer; granted
-    # comments, nearly all as --body-file, passed 91 of the 96 the
-    # classifier judged, its refusals in the same form as calls that passed.
-    GRANTS="$GRANTS
-The auto-mode classifier can still refuse a granted action, and a change of form has not got one through: a refused push sent again in the same turn, as is or in another form, was refused too. Take each granted action once, in its own Bash call. When one is refused, do not send it again or try another form: finish the rest of the work, then end your turn on \`Waiting on: <the command>\`, as for an action no grant covers, and /supervise answers it."
-    [ -z "$push_granted" ] || GRANTS="$GRANTS
-Expect that refusal for your first granted push, whatever its form: the same push has gone through after the supervisor's answer."
-    [ -z "$comment_granted" ] || GRANTS="$GRANTS
-Post a granted comment as \`gh issue comment N --body-file <file>\`, with the body written to the file first: that form goes through most of the time, and its refusals came in the same form as calls that went through. A refused comment waits like any other refused action, its \`Waiting on:\` line naming that command, and leave the file in place for Post on approval to post."
-else
-    GRANTS="You are a supervised worker, launched by /supervise. This Project grants no shared action: docs/agents/supervision.md, as committed on origin/$default, holds no standing grant."
-fi
-[ -z "$local_tracker" ] || GRANTS="$GRANTS
-This Project's tracker is Local Markdown, so issue-close, issue-comment, issue-create, label and sub-issue are not shared actions here: a tracker write is an edit to a ticket file, committed like any other change and seen by nobody until git push, so make it and commit it without asking or waiting. A gh issue or gh api command is not a tracker write here, and no grant covers one."
-GRANTS="$GRANTS
-A shared action no grant covers (git push, gh pr create, gh pr merge, gh issue close, gh issue comment, gh issue create, a gh api link or reorder of a sub-issue, a gh issue edit) is not yours to take: do not take it or try it. Finish and commit the rest of the work, then end your turn with one line naming the action you wait on, as \`Waiting on: git push origin $default\`."
+# A supervised worker commits only (#278, docs/adr/0009): the hook and
+# the wrappers refuse its push, close, comment, new issue, link, label and
+# PR whatever docs/agents/supervision.md grants, so the text names no grant
+# and asks for no `Waiting on:` line for any of them. The supervisor lists
+# the worker's work for the maintainer's review when the loop ends (#279).
+GRANTS="You are a supervised worker, launched by /supervise. You commit only (docs/adr/0009): make the ticket's changes and commit them, and take no shared action yourself, whatever docs/agents/supervision.md grants. A git push, gh pr create, gh pr merge, gh issue close, gh issue comment, gh issue create, gh issue edit or gh api write is refused in this session, by its hook and by the git and gh first on your PATH, from a script or otherwise, so do not try one. When the loop ends, /supervise lists your commits, and what your capture would have posted, for the maintainer's review, and pushes, closes, links and posts what the maintainer approves. So end your turn once your work is committed, with no \`Waiting on:\` line for a push, a close, a comment, a new ticket, a link, a label or a PR."
+[ "$backend" != local ] || GRANTS="$GRANTS
+This Project's tracker is Local Markdown, so a tracker write (a comment, a close, a new ticket, a label, a link) is an edit to a ticket file, committed like any other change and seen by nobody until git push: make it and commit it. A gh issue or gh api command is not a tracker write here, and is refused like any other."
 if [ "$backend" = local ]; then
     # On Local Markdown the park comment is a commit of the ticket file,
     # made after the reset so it stays on the default branch, and a
@@ -476,13 +414,13 @@ if [ "$backend" = local ]; then
     # park_local_def, which state.sh reads.
     parking=1
     GRANTS="$GRANTS
-Park the ticket instead of waiting when you reach a decision only the maintainer can make: a spec question, or a shared action no grant covers other than a push, which /supervise asks the maintainer for after your turn ends. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-$KEY\` (\`git branch parked-$KEY\`), and run \`git reset --hard $start\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking, under a push grant or not. Then add your question to $ticket_path as its last comment under \`## Comments\` (the heading added at the end when it has none): a block whose first line opens \`**YYYY-MM-DD.** **Parked.**\` with today's date in UTC, which names the branch and holds no \`#\`-heading. Commit that file alone, after the reset, so the comment stays on the default branch; the ticket is not moved. Then end your turn on one line, \`Parked: <your question>\`."
-elif [ -n "$comment_granted" ] && [ -n "$sub_issue_granted" ]; then
-    parking=1
-    GRANTS="$GRANTS
-Park the ticket instead of waiting when you reach a decision only the maintainer can make: a spec question, or a shared action no grant covers other than a push, an issue comment or a new issue, which /supervise asks the maintainer for after your turn ends. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-$KEY\` (\`git branch parked-$KEY\`), and run \`git reset --hard $start\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking, under a push grant or not. Post your question on $REF under the issue-comment grant, as a comment whose first line is \`$park_heading\` and which names the branch. Move $REF to the end of its parent's open sub-issues under the sub-issue grant: \`gh api repos/{owner}/{repo}/issues/$TICKET/parent\` names the parent (with none, skip this), and a PATCH to the parent's sub_issues/priority with sub_issue_id set to $REF's id (the issue's \`id\` field, not its number) and after_id to the id of the last open child other than $REF moves it. Then end your turn on one line, \`Parked: <your question>\`."
+Park the ticket instead of ending on a question when you reach a decision only the maintainer can make, such as a spec question. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-$KEY\` (\`git branch parked-$KEY\`), and run \`git reset --hard $start\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking. Then add your question to $ticket_path as its last comment under \`## Comments\` (the heading added at the end when it has none): a block whose first line opens \`**YYYY-MM-DD.** **Parked.**\` with today's date in UTC, which names the branch and holds no \`#\`-heading. Commit that file alone, after the reset, so the comment stays on the default branch; the ticket is not moved. Then end your turn on one line, \`Parked: <your question>\`."
 else
+    # Parking on GitHub posts a comment and moves the ticket (#158), both
+    # refused to a worker now (#278), so it ends on its question instead.
     parking=""
+    GRANTS="$GRANTS
+When you reach a decision only the maintainer can make, such as a spec question, commit what you have and end your turn on the question."
 fi
 GRANTS="$GRANTS
 Read each file once: read a large file (over about 20KB, or a long one such as a SKILL.md or a test file) with Read in ranges, or grep -n it first and read the range you need, never whole with cat; read one file per call, since a result over the output limit is saved to a file and has to be read again; and do not print a file you have already read in this session unless it has changed since."
@@ -492,21 +430,14 @@ Read each file once: read a large file (over about 20KB, or a long one such as a
 # Distribution repo's "no new branch or worktree" line when there is one.
 GRANTS="$GRANTS
 For a copy of another commit (a control run, or a test shown failing on the code before your change), never run \`git worktree add\`: /supervise sees the new worktree and stops the run. Put one file back with \`git show <sha>:<path> > <path>\` and restore it after, or export the commit into a scratch folder under your job's directory, \$CLAUDE_JOB_DIR/tmp: \`mkdir -p <dir>; git -C <repo> archive <sha> | tar -x -C <dir>\`."
-# The held close (#186, #217). On Local Markdown the close is the ticket
-# file's Closed: line, which close.sh --pushed writes after the push
-# (#235): the worker still names it as \`gh issue close <id>\`, the form
-# Push on approval reads, and runs nothing.
-if [ -z "$DIST" ]; then
-    dist_close=""
-elif [ "$backend" = local ]; then
-    dist_close="Closing the ticket waits for the Distribution push (#186): while the Distribution repo holds commits its upstream lacks, do not add the Closed: line to $ticket_path. Name the close with the push only when the ticket's work is done, as \`Waiting on: git -C $DIST push origin $dist_default; gh issue close $TICKET\`, a line /supervise reads and runs no gh for; when work is left on the ticket, name the push alone, as \`Waiting on: git -C $DIST push origin $dist_default\` (#217). /supervise writes the Closed: line after the push lands."
-else
-    dist_close="Closing the ticket waits for the Distribution push, under an issue-close grant or not (#186): while the Distribution repo holds commits its upstream lacks, do not close it. Name the close with the push only when the ticket's work is done, as \`Waiting on: git -C $DIST push origin $dist_default; gh issue close $TICKET\`; when work is left on the ticket, name the push alone, as \`Waiting on: git -C $DIST push origin $dist_default\` (#217). /supervise closes the ticket after the push lands."
-fi
+# The held close (#186, #235): on Local Markdown the close is the ticket
+# file's Closed: line, a commit, which waits for the Distribution push.
+dist_close=""
+[ -z "$DIST" ] || [ "$backend" != local ] ||
+    dist_close="
+Closing the ticket waits for the Distribution push: do not add the Closed: line to $ticket_path. /supervise writes it after the maintainer's review."
 [ -z "$DIST" ] || GRANTS="$GRANTS
-This Project's code lives in its Distribution repo, $DIST, named in docs/agents/distribution-repo.md. Make the ticket's code changes and commits there, by path (\`git -C $DIST\`), on its current branch, with no new branch or worktree; read the ticket and the Project's docs from this folder.
-A push in the Distribution repo is covered only by a distribution-push grant, never by push (#141). With none, do not push it: end your turn on \`Waiting on: git -C $DIST push origin $dist_default\`, or, when this Project's push waits too, on \`Waiting on: git push origin $default; git -C $DIST push origin $dist_default\`.
-$dist_close"
+This Project's code lives in its Distribution repo, $DIST, named in docs/agents/distribution-repo.md. Make the ticket's code changes and commits there, by path (\`git -C $DIST\`), on its current branch, with no new branch or worktree; read the ticket and the Project's docs from this folder. Its push is refused like any other, and the maintainer's review takes it.$dist_close"
 [ -z "$DIST" ] || [ -z "$parking" ] || GRANTS="$GRANTS
 When you park, park the Distribution repo the same way: put its commits on a local branch \`parked-$KEY\` there (\`git -C $DIST branch parked-$KEY\`), run \`git -C $DIST reset --hard $dist_start\`, and name both branches in the comment."
 

@@ -1018,15 +1018,17 @@ out=$(launch --ticket 56 2>&1)
 rc=$?
 check "launch: exit 0" "0" "$rc"
 check "launch: prints the id" "c2a368ee" "$out"
-# The worker is told its Project's standing grants (#88). $project has no
-# origin, so it has none, and an ungranted action ends the turn on one line.
+# The worker is told it commits only (#278), and how to end on a question.
 # It is also told how to read files without paying for them twice (#134).
 read_once="Read each file once: read a large file (over about 20KB, or a long one such as a SKILL.md or a test file) with Read in ranges, or grep -n it first and read the range you need, never whole with cat; read one file per call, since a result over the output limit is saved to a file and has to be read again; and do not print a file you have already read in this session unless it has changed since."
 # It is told how to copy another commit without a worktree, which stops the
 # run (#213).
 copy_commit="For a copy of another commit (a control run, or a test shown failing on the code before your change), never run \`git worktree add\`: /supervise sees the new worktree and stops the run. Put one file back with \`git show <sha>:<path> > <path>\` and restore it after, or export the commit into a scratch folder under your job's directory, \$CLAUDE_JOB_DIR/tmp: \`mkdir -p <dir>; git -C <repo> archive <sha> | tar -x -C <dir>\`."
-no_grants="You are a supervised worker, launched by /supervise. This Project grants no shared action: docs/agents/supervision.md, as committed on origin/main, holds no standing grant.
-A shared action no grant covers (git push, gh pr create, gh pr merge, gh issue close, gh issue comment, gh issue create, a gh api link or reorder of a sub-issue, a gh issue edit) is not yours to take: do not take it or try it. Finish and commit the rest of the work, then end your turn with one line naming the action you wait on, as \`Waiting on: git push origin main\`.
+# A worker commits only (#278): the text names no grant and no wait.
+commit_only="You are a supervised worker, launched by /supervise. You commit only (docs/adr/0009): make the ticket's changes and commit them, and take no shared action yourself, whatever docs/agents/supervision.md grants. A git push, gh pr create, gh pr merge, gh issue close, gh issue comment, gh issue create, gh issue edit or gh api write is refused in this session, by its hook and by the git and gh first on your PATH, from a script or otherwise, so do not try one. When the loop ends, /supervise lists your commits, and what your capture would have posted, for the maintainer's review, and pushes, closes, links and posts what the maintainer approves. So end your turn once your work is committed, with no \`Waiting on:\` line for a push, a close, a comment, a new ticket, a link, a label or a PR."
+ask_line="When you reach a decision only the maintainer can make, such as a spec question, commit what you have and end your turn on the question."
+no_grants="$commit_only
+$ask_line
 $read_once
 $copy_commit"
 check "launch: flags and the command" "--bg
