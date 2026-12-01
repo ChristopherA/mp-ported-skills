@@ -1394,8 +1394,7 @@ printf '## Grants\n\n- push\n' >"$project/docs/agents/supervision.md"
 project_git add docs
 project_git commit -m 'local grants'
 out=$(launch --ticket 56 2>&1); rc=$?
-check "launch: supervision.md only committed here launches, with grant.sh's note" "0 note: docs/agents/supervision.md grants push on the working tree or current branch, not on the committed origin/main; ignored
-c2a368ee" "$rc $out"
+check "launch: supervision.md only committed here launches, reading no grant" "0 c2a368ee" "$rc $out"
 check "launch: supervision.md only committed here is not in force" "setup: docs/agents/issue-tracker.md present
 setup: docs/agents/triage-labels.md present
 setup: docs/agents/supervision.md committed here but not on origin/main, so not yet in force: every shared action waits for approval until it is pushed" "$(setup_lines)"
@@ -1403,79 +1402,43 @@ check "launch: supervision.md only committed here grants nothing" "$no_grants" \
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d')"
 command rm -f "$marker"
 project_git reset -q --hard HEAD~1
-
-# The grants come from grant.sh's source, docs/agents/supervision.md on
-# origin's default branch (#88): one committed but not pushed is not listed.
+# A worker commits only (#278, docs/adr/0009): whatever
+# docs/agents/supervision.md grants on origin's default branch, the text
+# names no grant, asks for no Waiting on: line, and has no GitHub park.
 granted="$work/granted"
 git init -q --bare "$work/granted.git"
 git init -q -b main "$granted"
 granted_git() { git -C "$granted" -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
 tracker_docs "$granted"
-printf '# Supervision\n\n## Grants\n\n- push: to main, once tests pass\n- issue-close\n- issue-comment: findings\n- sub-issue: a capture ticket, under its parent\n- label: relabels\n\n## Other\n\n- pr-merge\n' \
+printf '# Supervision\n\n## Grants\n\n- push: to main, once tests pass\n- checked-push\n- pr-create\n- pr-merge\n- issue-close\n- issue-comment: findings\n- issue-create: findings\n- sub-issue: a capture ticket, under its parent\n- label: relabels\n' \
     >"$granted/docs/agents/supervision.md"
 granted_git add docs
 granted_git commit -m grants
 granted_git remote add origin "$work/granted.git"
 granted_git push origin main
 granted_git remote set-head origin main
-printf '# Supervision\n\n## Grants\n\n- push: to main, once tests pass\n- issue-close\n- issue-comment: findings\n- sub-issue: a capture ticket, under its parent\n- label: relabels\n- pr-create\n\n## Other\n\n- pr-merge\n' \
-    >"$granted/docs/agents/supervision.md"
-granted_git commit -am 'local grant'
 launch_in() { # <dir> [args...] -- launch.sh --dir <dir> with the fake claude
     d=$1; shift
     reset_fake
     echo "$fixtures/working-busy.json" >"$fake/seq"
     launch_run "$scripts" "$d" "$@"
 }
-# With issue-comment and sub-issue granted, the worker is told when and how
-# to park its ticket instead of waiting, naming the commit it starts from
-# (#158).
-park_text() { # <start> -- the park line for ticket 56 started at <start>
-    printf '%s' "Park the ticket instead of waiting when you reach a decision only the maintainer can make: a spec question, or a shared action no grant covers other than a push, an issue comment or a new issue, which /supervise asks the maintainer for after your turn ends. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-56\` (\`git branch parked-56\`), and run \`git reset --hard $1\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking, under a push grant or not. Post your question on #56 under the issue-comment grant, as a comment whose first line is \`## Parked\` and which names the branch. Move #56 to the end of its parent's open sub-issues under the sub-issue grant: \`gh api repos/{owner}/{repo}/issues/56/parent\` names the parent (with none, skip this), and a PATCH to the parent's sub_issues/priority with sub_issue_id set to #56's id (the issue's \`id\` field, not its number) and after_id to the id of the last open child other than #56 moves it. Then end your turn on one line, \`Parked: <your question>\`."
-}
-# The classifier can refuse a granted action anyway (#225,
-# docs/research/classifier-granted-actions.md): the worker takes it once
-# and waits on a refusal, expects one for its first push, and posts a
-# comment in the form that passes most often.
-refuse_line="The auto-mode classifier can still refuse a granted action, and a change of form has not got one through: a refused push sent again in the same turn, as is or in another form, was refused too. Take each granted action once, in its own Bash call. When one is refused, do not send it again or try another form: finish the rest of the work, then end your turn on \`Waiting on: <the command>\`, as for an action no grant covers, and /supervise answers it."
-push_refuse_line="Expect that refusal for your first granted push, whatever its form: the same push has gone through after the supervisor's answer."
-comment_line="Post a granted comment as \`gh issue comment N --body-file <file>\`, with the body written to the file first: that form goes through most of the time, and its refusals came in the same form as calls that went through. A refused comment waits like any other refused action, its \`Waiting on:\` line naming that command, and leave the file in place for Post on approval to post."
-park_line=$(park_text "$(git -C "$granted" rev-parse --short HEAD)")
-out=$(launch_in "$granted" --ticket 56 2>/dev/null); rc=$?
-check "launch with grants: exit 0" "0 c2a368ee" "$rc $out"
-check "launch with grants: lists the grants on origin, and only those" "You are a supervised worker, launched by /supervise. This Project's standing grants, from docs/agents/supervision.md as committed on origin/main (push is git push; pr-create, pr-merge, issue-close, issue-comment and issue-create are gh pr create, gh pr merge, gh issue close, gh issue comment and gh issue create (a create with --parent also needs sub-issue, and no grant covers one with --blocked-by or --blocking); sub-issue is a gh api POST to an issue's sub_issues or a PATCH to its sub_issues/priority, or gh issue edit with only --parent or --add-sub-issue; label is gh issue edit with only --add-label or --remove-label):
-- push: to main, once tests pass
-- issue-close
-- issue-comment: findings
-- sub-issue: a capture ticket, under its parent
-- label: relabels
-A shared action one of these grants covers goes ahead without asking: when /implement or a capture reaches it, take it, and do not end your turn to ask first.
-A granted push goes ahead as soon as its grant's conditions hold, before any capture: the supervisor sends /mp-ported-skills:capturing after your turn ends. A commit that capture makes is pushed under the push grant only when the grant's note names a capture's commits, as \`its capture's commits included\` does; otherwise end the capture's turn on \`Waiting on: git push origin main\`.
-$refuse_line
-$push_refuse_line
-$comment_line
-A shared action no grant covers (git push, gh pr create, gh pr merge, gh issue close, gh issue comment, gh issue create, a gh api link or reorder of a sub-issue, a gh issue edit) is not yours to take: do not take it or try it. Finish and commit the rest of the work, then end your turn with one line naming the action you wait on, as \`Waiting on: git push origin main\`.
-$park_line
-$read_once
-$copy_commit" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d')"
-check "launch with grants: notes the grant committed only locally" "note: docs/agents/supervision.md grants pr-create on the working tree or current branch, not on the committed origin/main; ignored" \
-    "$(launch_in "$granted" --ticket 56 2>&1 >/dev/null)"
-check "launch with grants: the job's flags carry them" "--append-system-prompt" \
+out=$(launch_in "$granted" --ticket 56 2>&1); rc=$?
+grants_text=$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d')
+check "launch with every grant: exit 0, with no note" "0 c2a368ee" "$rc $out"
+check "launch with every grant: the worker commits only, naming no grant" "$no_grants" "$grants_text"
+check "launch with every grant: no grant listed" "" "$(printf '%s\n' "$grants_text" | grep -e '^- ' -e 'standing grants' -e 'grant covers')"
+check "launch with every grant: no park on GitHub" "" "$(printf '%s\n' "$grants_text" | grep '^Park ')"
+check "launch with every grant: no Local Markdown line on GitHub" "" "$(printf '%s\n' "$grants_text" | grep "^This Project's tracker")"
+check "launch with every grant: the job's flags carry the text" "--append-system-prompt" \
     "$(jq -r '.respawnFlags[0]' "$cfg/jobs/c2a368ee/state.json")"
-check "launch with grants: the job's flags carry the copy line (#213)" "$copy_commit" \
+check "launch with every grant: the job's flags carry the copy line (#213)" "$copy_commit" \
     "$(jq -r '.respawnFlags[1]' "$cfg/jobs/c2a368ee/state.json" | grep '^For a copy of another commit')"
-check "launch with grants: a fully set-up Project reports every file present" "setup: docs/agents/issue-tracker.md present
+check "launch with every grant: a fully set-up Project reports every file present" "setup: docs/agents/issue-tracker.md present
 setup: docs/agents/triage-labels.md present
 setup: docs/agents/supervision.md present on origin/main" "$(setup_lines)"
 command rm -f "$(git -C "$granted" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
-# A continued worker parks back to the first worker's start.
-first=$(git -C "$granted" rev-parse --short HEAD~1)
-launch_in "$granted" --ticket 56 --continue "$first" >/dev/null 2>&1
-check "launch --continue: parks back to the first worker's start" "$(park_text "$first")" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep '^Park ')"
-command rm -f "$(git -C "$granted" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
-# A grant.sh error is not read as "no grants": nothing launches.
+# launch.sh reads no grant: a grant.sh that fails does not stop the launch.
 # The copy keeps the plugin's layout, since launch.sh sources the
 # plugin-level scripts/session-tag.sh (#171).
 broken="$work/broken-plugin/skills/supervise/scripts"
@@ -1486,39 +1449,10 @@ printf '#!/bin/sh\necho "Error: broken" >&2\nexit 1\n' >"$broken/grant.sh"
 reset_fake
 echo "$fixtures/working-busy.json" >"$fake/seq"
 out=$(launch_run "$broken" "$granted" --ticket 56 2>&1); rc=$?
-check "launch: a grant.sh error exits 1" "1" "$rc"
-check "launch: a grant.sh error never launched" "no" "$([ -f "$fake/args" ] && echo yes || echo no)"
-check "launch: a grant.sh error says why" "grant.sh: Error: broken
-Error: grant.sh failed for push, so the worker's grants are unknown; not launched" "$out"
-# A checked-push grant (#188) is listed, and the worker is told it covers no
-# push of its own: its push still waits, for the supervisor.
-checked="$work/checked"
-git init -q --bare "$work/checked.git"
-git init -q -b main "$checked"
-checked_git() { git -C "$checked" -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
-tracker_docs "$checked"
-printf '# Supervision\n\n## Grants\n\n- checked-push: code-only pushes\n' >"$checked/docs/agents/supervision.md"
-checked_git add docs
-checked_git commit -m grants
-checked_git remote add origin "$work/checked.git"
-checked_git push origin main
-checked_git remote set-head origin main
-out=$(launch_in "$checked" --ticket 56 2>/dev/null); rc=$?
-check "launch checked-push: exit 0" "0 c2a368ee" "$rc $out"
-check "launch checked-push: lists the grant" "- checked-push: code-only pushes" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed -n 3p)"
-check "launch checked-push: the worker's push still waits" "checked-push is the supervisor's grant, not yours: it covers no push of yours. End your turn on \`Waiting on: git push origin main\` as with no push grant; /supervise pushes after your turn ends, without asking when every check passes." \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep '^checked-push is')"
-check "launch checked-push: told a granted action can be refused" "$refuse_line" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep '^The auto-mode classifier')"
-check "launch checked-push: no push or comment form without those grants" "" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep -e '^Expect that refusal' -e '^Post a granted comment')"
-check "launch checked-push: without issue-comment and sub-issue, no park" "" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep '^Park ')"
-command rm -f "$(git -C "$checked" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
-# On a Local Markdown tracker (#234) a tracker action is not shared: the
-# grants text lists only the grants that still gate something, says a
-# tracker write is a commit, and never shows grant.sh's line as a grant.
+check "launch: grant.sh is not read" "0 c2a368ee" "$rc $out"
+command rm -f "$(git -C "$granted" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
+# On a Local Markdown tracker (#234) a tracker write is a commit: the text
+# says so after the commit-only line, and lists no grant.
 lgranted="$work/lgranted"
 git init -q --bare "$work/lgranted.git"
 git init -q -b main "$lgranted"
@@ -1533,30 +1467,14 @@ lgranted_git commit -m grants
 lgranted_git remote add origin "$work/lgranted.git"
 lgranted_git push origin main
 lgranted_git remote set-head origin main
-local_commits="This Project's tracker is Local Markdown, so issue-close, issue-comment, issue-create, label and sub-issue are not shared actions here: a tracker write is an edit to a ticket file, committed like any other change and seen by nobody until git push, so make it and commit it without asking or waiting. A gh issue or gh api command is not a tracker write here, and no grant covers one."
+local_commits="This Project's tracker is Local Markdown, so a tracker write (a comment, a close, a new ticket, a label, a link) is an edit to a ticket file, committed like any other change and seen by nobody until git push: make it and commit it. A gh issue or gh api command is not a tracker write here, and is refused like any other."
 out=$(launch_in "$lgranted" --ticket 'api#02' 2>/dev/null); rc=$?
 grants_text=$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d')
 check "launch local: exit 0" "0 c2a368ee" "$rc $out"
-check "launch local: lists only the push grant" "- push: to main, once tests pass" \
-    "$(printf '%s\n' "$grants_text" | grep '^- ')"
-check "launch local: says tracker writes are commits" "$local_commits" \
-    "$(printf '%s\n' "$grants_text" | grep "^This Project's tracker is Local Markdown")"
-check "launch local: grant.sh's line is never a citation" "" \
-    "$(printf '%s\n' "$grants_text" | grep 'not a shared action on this tracker')"
-check "launch local: no comment form under grants that gate nothing" "" \
-    "$(printf '%s\n' "$grants_text" | grep -e '^Post a granted comment')"
-check "launch with grants on GitHub: no Local Markdown line" "" \
-    "$(launch_in "$checked" --ticket 56 2>/dev/null >/dev/null; sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep "^This Project's tracker")"
-command rm -f "$(git -C "$checked" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
-command rm -f "$(git -C "$lgranted" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
-# With no grant at all, the line follows the no-grants text.
-printf '# Supervision\n' >"$lgranted/docs/agents/supervision.md"
-lgranted_git commit -am 'no grants'
-lgranted_git push origin main
-launch_in "$lgranted" --ticket 'api#02' >/dev/null 2>&1
-check "launch local, no grants: the line follows the no-grants text" "$(printf '%s\n' "$no_grants" | head -n 1)
-$local_commits" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | sed -n 1,2p)"
+check "launch local: lists no grant" "" "$(printf '%s\n' "$grants_text" | grep '^- ')"
+check "launch local: the tracker line follows the commit-only line" "$commit_only
+$local_commits" "$(printf '%s\n' "$grants_text" | sed -n 1,2p)"
+check "launch local: no ask line, since it parks" "" "$(printf '%s\n' "$grants_text" | grep -F "$ask_line")"
 command rm -f "$(git -C "$lgranted" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
 
 # On a Local Markdown tracker (#235) the ticket is a `<feature-slug>#<NN>`
@@ -1589,7 +1507,7 @@ check "launch local id: exit 0" "0 c2a368ee" "$rc $out"
 check "launch local id: named from the file's title" "worker@api#02 » lproj (config) » Add the local thing" "$(name_of)"
 check "launch local id: prompted with the id" "/mattpocock-skills:implement api#02" "$(tail -n 1 "$fake/args")"
 check "launch local id: no gh call" "" "$(command cat "$work/gh99.log")"
-lpark="Park the ticket instead of waiting when you reach a decision only the maintainer can make: a spec question, or a shared action no grant covers other than a push, which /supervise asks the maintainer for after your turn ends. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-api-02\` (\`git branch parked-api-02\`), and run \`git reset --hard $lstart\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking, under a push grant or not. Then add your question to .scratch/api/issues/02-add-thing.md as its last comment under \`## Comments\` (the heading added at the end when it has none): a block whose first line opens \`**YYYY-MM-DD.** **Parked.**\` with today's date in UTC, which names the branch and holds no \`#\`-heading. Commit that file alone, after the reset, so the comment stays on the default branch; the ticket is not moved. Then end your turn on one line, \`Parked: <your question>\`."
+lpark="Park the ticket instead of ending on a question when you reach a decision only the maintainer can make, such as a spec question. To park: commit any uncommitted work, then run /mp-ported-skills:capturing yourself, now and not after the park comment: /supervise sends no capture after a park, and the question must stay the ticket's newest comment, since a later comment re-arms the ticket. Then put your commits, the capture's included, on a local branch \`parked-api-02\` (\`git branch parked-api-02\`), and run \`git reset --hard $lstart\`, the commit you started from, so the checkout is clean for the next ticket. Push nothing while parking. Then add your question to .scratch/api/issues/02-add-thing.md as its last comment under \`## Comments\` (the heading added at the end when it has none): a block whose first line opens \`**YYYY-MM-DD.** **Parked.**\` with today's date in UTC, which names the branch and holds no \`#\`-heading. Commit that file alone, after the reset, so the comment stays on the default branch; the ticket is not moved. Then end your turn on one line, \`Parked: <your question>\`."
 check "launch local id: told to park with a park comment, with no grant needed" "$lpark" \
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep '^Park ')"
 out=$(llaunch --ticket 'api#02' --continue "$lstart" 2>&1)
@@ -2861,24 +2779,37 @@ check "launch dist: --add-dir with the repo, before another option" "--add-dir
 $dist
 --disallowedTools" "$(sed -n '/^--add-dir$/,/^--disallowedTools$/p' "$fake/args")"
 check "launch dist: runs in the Project folder" "$dproj" "$(command cat "$fake/cwd")"
-check "launch dist: the worker is told the repo" "This Project's code lives in its Distribution repo, $dist, named in docs/agents/distribution-repo.md. Make the ticket's code changes and commits there, by path (\`git -C $dist\`), on its current branch, with no new branch or worktree; read the ticket and the Project's docs from this folder." \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 3 | head -n 1)"
-check "launch dist: the worker is told how to copy a commit, next to the repo line (#213)" "$copy_commit" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 4 | head -n 1)"
-check "launch dist: the worker is told how to read files, before the repo (#134)" "$read_once" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 5 | head -n 1)"
-check "launch dist: the worker is told a Distribution repo push needs distribution-push (#141)" "A push in the Distribution repo is covered only by a distribution-push grant, never by push (#141). With none, do not push it: end your turn on \`Waiting on: git -C $dist push origin main\`, or, when this Project's push waits too, on \`Waiting on: git push origin main; git -C $dist push origin main\`." \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 2 | head -n 1)"
-check "launch dist: the worker names the close with the push only for a finished ticket (#186, #217)" "Closing the ticket waits for the Distribution push, under an issue-close grant or not (#186): while the Distribution repo holds commits its upstream lacks, do not close it. Name the close with the push only when the ticket's work is done, as \`Waiting on: git -C $dist push origin main; gh issue close 56\`; when work is left on the ticket, name the push alone, as \`Waiting on: git -C $dist push origin main\` (#217). /supervise closes the ticket after the push lands." \
+dist_line="This Project's code lives in its Distribution repo, $dist, named in docs/agents/distribution-repo.md. Make the ticket's code changes and commits there, by path (\`git -C $dist\`), on its current branch, with no new branch or worktree; read the ticket and the Project's docs from this folder. Its push is refused like any other, and the maintainer's review takes it."
+check "launch dist: the worker is told the repo, and that its push there is refused (#278)" "$dist_line" \
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 1)"
+check "launch dist: the worker is told how to copy a commit, next to the repo line (#213)" "$copy_commit" \
+    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 2 | head -n 1)"
+check "launch dist: the worker is told how to read files, before the repo (#134)" "$read_once" \
+    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 3 | head -n 1)"
+check "launch dist: no Waiting on: line and no close line on GitHub" "" \
+    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep -e '^Closing the ticket' -e '^A push in the Distribution' -e 'end your turn on `Waiting on')"
 check "launch dist: the Project's marker names the repo" "c2a368ee
 distribution $dist" "$(command cat "$dproj_marker")"
 check "launch dist: the repo's marker names the Project" "c2a368ee
 project $dproj" "$(command cat "$dist_marker")"
 clear_markers
+# Grants change nothing (#278): with push, distribution-push, issue-comment
+# and sub-issue granted, the text lists none, and a GitHub worker does not
+# park.
+printf '## Grants\n\n- push\n- distribution-push: the code\n- issue-comment: findings\n- sub-issue: its ticket\n' >"$dproj/docs/agents/supervision.md"
+dgit "$dproj" add docs
+dgit "$dproj" commit -m "Grant every push and the park actions"
+dgit "$dproj" push origin main
+launch_dir "$dproj" --ticket 56 >/dev/null 2>&1
+prompt=$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args")
+check "launch dist with grants: no grant listed" "" "$(printf '%s\n' "$prompt" | grep -e '^- ' -e 'distribution-push')"
+check "launch dist with grants: no park on GitHub" "" "$(printf '%s\n' "$prompt" | grep -e '^Park the ticket' -e '^When you park')"
+check "launch dist with grants: the repo line is last" "$dist_line" "$(printf '%s\n' "$prompt" | sed '1d;$d' | tail -n 1)"
+clear_markers
 # On a Local Markdown tracker (#235) the close is the ticket file's Closed:
-# line, which /supervise writes after the push: the worker names it in the
-# same form, and is told not to write it itself.
+# line, which waits for the Distribution push and the maintainer's review:
+# the worker is told not to write it. It parks the Distribution repo too,
+# back to its HEAD at launch, or with --continue to its upstream (#158).
 dbefore=$(git -C "$dproj" rev-parse HEAD)
 printf '# Issue tracker: Local Markdown\n' >"$dproj/docs/agents/issue-tracker.md"
 mkdir -p "$dproj/.scratch/api/issues"
@@ -2888,55 +2819,35 @@ dgit "$dproj" commit -m "A Local Markdown tracker"
 dgit "$dproj" push origin main
 out=$(launch_dir "$dproj" --ticket 'api#02' 2>&1); rc=$?
 check "launch dist local: exit 0" "0 c2a368ee" "$rc $out"
-check "launch dist local: the worker names the close with the push, and writes no Closed: line" "Closing the ticket waits for the Distribution push (#186): while the Distribution repo holds commits its upstream lacks, do not add the Closed: line to .scratch/api/issues/02-thing.md. Name the close with the push only when the ticket's work is done, as \`Waiting on: git -C $dist push origin main; gh issue close api#02\`, a line /supervise reads and runs no gh for; when work is left on the ticket, name the push alone, as \`Waiting on: git -C $dist push origin main\` (#217). /supervise writes the Closed: line after the push lands." \
+check "launch dist local: the worker writes no Closed: line" "Closing the ticket waits for the Distribution push: do not add the Closed: line to .scratch/api/issues/02-thing.md. /supervise writes it after the maintainer's review." \
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | grep '^Closing the ticket')"
-clear_markers
-dgit "$dproj" reset --hard "$dbefore"
-dgit "$dproj" push -f origin main
-# A distribution-push grant is listed, and the grants text says which push
-# is which.
-printf '## Grants\n\n- push\n- distribution-push: the code\n' >"$dproj/docs/agents/supervision.md"
-dgit "$dproj" add docs
-dgit "$dproj" commit -m "Grant both pushes"
-dgit "$dproj" push origin main
-launch_dir "$dproj" --ticket 56 >/dev/null 2>&1
-check "launch dist: the grants name distribution-push, and which push is which" "You are a supervised worker, launched by /supervise. This Project's standing grants, from docs/agents/supervision.md as committed on origin/main (push is git push in this Project's repo, distribution-push is git push in its Distribution repo; pr-create, pr-merge, issue-close, issue-comment and issue-create are gh pr create, gh pr merge, gh issue close, gh issue comment and gh issue create (a create with --parent also needs sub-issue, and no grant covers one with --blocked-by or --blocking); sub-issue is a gh api POST to an issue's sub_issues or a PATCH to its sub_issues/priority, or gh issue edit with only --parent or --add-sub-issue; label is gh issue edit with only --add-label or --remove-label):
-- push
-- distribution-push: the code" \
-    "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | head -n 3)"
-clear_markers
-# With issue-comment and sub-issue granted, the worker parks the
-# Distribution repo too, back to its HEAD at launch, or with --continue to
-# its upstream (#158).
-printf '## Grants\n\n- issue-comment: findings\n- sub-issue: its ticket\n' >"$dproj/docs/agents/supervision.md"
-dgit "$dproj" add docs
-dgit "$dproj" commit -m "Grant park actions"
-dgit "$dproj" push origin main
-dist_park() { # <start> -- the Distribution park line for ticket 56
-    printf '%s' "When you park, park the Distribution repo the same way: put its commits on a local branch \`parked-56\` there (\`git -C $dist branch parked-56\`), run \`git -C $dist reset --hard $1\`, and name both branches in the comment."
+dist_park() { # <start> -- the Distribution park line for ticket api#02
+    printf '%s' "When you park, park the Distribution repo the same way: put its commits on a local branch \`parked-api-02\` there (\`git -C $dist branch parked-api-02\`), run \`git -C $dist reset --hard $1\`, and name both branches in the comment."
 }
-launch_dir "$dproj" --ticket 56 >/dev/null 2>&1
-check "launch dist: a parked worker resets the repo to its HEAD at launch" "$(dist_park "$(git -C "$dist" rev-parse --short HEAD)")" \
+check "launch dist local: a parked worker resets the repo to its HEAD at launch" "$(dist_park "$(git -C "$dist" rev-parse --short HEAD)")" \
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 1)"
 prompt=$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args")
-check "launch dist: the Project's park line comes first, once" "1 1" \
+check "launch dist local: the Project's park line comes first, once" "1 1" \
     "$(printf '%s\n' "$prompt" | grep -c '^Park the ticket') $([ "$(printf '%s\n' "$prompt" | grep -n '^Park the ticket' | cut -d: -f1)" -lt "$(printf '%s\n' "$prompt" | grep -n '^When you park' | cut -d: -f1)" ] && echo 1)"
 clear_markers
-launch_dir "$dproj" --ticket 56 --continue "$(git -C "$dproj" rev-parse --short HEAD)" >/dev/null 2>&1
-check "launch dist --continue: a parked worker resets the repo to its upstream" "$(dist_park origin/main)" \
+launch_dir "$dproj" --ticket 'api#02' --continue "$(git -C "$dproj" rev-parse --short HEAD)" >/dev/null 2>&1
+check "launch dist local --continue: a parked worker resets the repo to its upstream" "$(dist_park origin/main)" \
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 1)"
 clear_markers
 # With the first worker's Distribution start (--dist-start, #263), the
 # continuation is told its commits there, and parks back to that start.
 pcont=$(git -C "$dproj" rev-parse --short HEAD) dcont=$(git -C "$dist" rev-parse HEAD)
 dcont_short=$(git -C "$dist" rev-parse --short HEAD)
-out=$(launch_dir "$dproj" --ticket 56 --continue "$pcont" --dist-start "$dcont" 2>&1); rc=$?
+out=$(launch_dir "$dproj" --ticket 'api#02' --continue "$pcont" --dist-start "$dcont" 2>&1); rc=$?
 check "launch dist --continue --dist-start: exit 0" "0 c2a368ee" "$rc $out"
-check "launch dist --continue --dist-start: the prompt names the Distribution commits" "/mattpocock-skills:implement #56 continues: an earlier worker on #56 passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. Its commits since $pcont, its commits since $dcont_short in Distribution repo $dist, and its capture's notes on #56 are the work so far: build on them and finish the ticket." \
+check "launch dist --continue --dist-start: the prompt names the Distribution commits" "/mattpocock-skills:implement api#02 continues: an earlier worker on api#02 passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. Its commits since $pcont, its commits since $dcont_short in Distribution repo $dist, and its capture's notes on api#02 are the work so far: build on them and finish the ticket." \
     "$(tail -n 1 "$fake/args")"
 check "launch dist --continue --dist-start: a parked worker resets the repo to that start" "$(dist_park "$dcont_short")" \
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 1)"
 clear_markers
+dgit "$dproj" reset --hard "$dbefore"
+dgit "$dproj" push -f origin main
+pcont=$(git -C "$dproj" rev-parse --short HEAD)
 command rm -f "$fake/args"
 out=$(launch_dir "$dproj" --ticket 56 --dist-start "$dcont" 2>&1); rc=$?
 check "launch dist --dist-start without --continue: refused" "1 Error: --dist-start goes with --continue, the first worker's start in the Distribution repo; not launched" "$rc $out"
