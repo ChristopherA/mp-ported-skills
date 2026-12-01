@@ -1,5 +1,7 @@
 # The supervisor pushes an ungranted push on the maintainer's approval, through a checked script
 
+> Changed by ADR 0009 (#278): workers commit only, and the per-ticket push this record describes gives way to one review at the end of a loop, which lists every ticket's commits, closes, links and posts for the maintainer at once (#279).
+
 A `/supervise` worker whose Project grants no push ends its turn on `Waiting on: git push ...` (#88), and the #66 hook and the ADR 0006 wrappers refuse its own push, including after the maintainer types "Push" into it: a message typed into a worker is not a grant. Until now the Report step sent the maintainer to take the push themselves, from a terminal on the Mac or with a `!` command. Neither works from a remote client, where the maintainer usually drives `/supervise` (#81), so every finished ticket stalled until they were back at the Mac (#96).
 
 Now the supervisor makes that push itself, on the maintainer's go-ahead given in the supervisor's own attended session, after checking the work. A new script, `skills/supervise/scripts/push.sh`, is the one place this happens. Given the Project folder, the worker's id, the commit the worker started from and the maintainer's public-artifact sweep command (or `--no-sweep`), it fetches and checks:
