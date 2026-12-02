@@ -39,7 +39,7 @@ check() { # <name> <expected> <actual>
     fi
 }
 
-unset FAKE_AGENTS_FAIL FAKE_AGENTS_HANG MP_AGENTS_TIMEOUT CLAUDE_CODE_SESSION_ATTENDED MP_SESSION_TITLE
+unset MP_SUPERVISE_HELD FAKE_AGENTS_FAIL FAKE_AGENTS_HANG MP_AGENTS_TIMEOUT CLAUDE_CODE_SESSION_ATTENDED MP_SESSION_TITLE
 
 # --- fake claude -----------------------------------------------------------
 mkdir -p "$work/bin" "$work/lists"

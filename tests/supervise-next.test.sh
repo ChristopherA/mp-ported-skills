@@ -382,6 +382,15 @@ exit 0" "$(loopnext "$dproj" --ran "61" --held "61" --held-from "$dproj_start" -
 check "next: Distribution commits without --dist-held-from stop the loop" "stop not-landed: 1 commit on main in Distribution repo $ddist not on origin/main, so not all this loop's (--dist-held-from names where its first ticket started there)
 exit 2" "$(loopnext "$dproj" --ran "61" --held "61" --held-from "$dproj_start")"
 
+# A Distribution path that is a plain folder inside another repo is no repo
+# of its own: its git reads would be the surrounding repo's.
+mkdir -p "$ddist/inner"
+printf '%s\n' "$ddist/inner" >"$dproj/docs/agents/distribution-repo.md"
+g "$dproj" commit -q -am "Name a folder that is no repo"
+g "$dproj" push -q origin main
+check "next: a Distribution folder that is no repo of its own stops the loop" "stop not-landed: Distribution repo $ddist/inner is not a repo's main checkout of its own (not-top)
+exit 2" "$(loopnext "$dproj" --ran "61" --held "61" --held-from "$dproj_start" --dist-held-from "$ddist_start")"
+
 mkdir -p "$work/plain"
 check "next: not a checkout" "Error: $work/plain is not a git checkout
 exit 1" "$(next "$work/plain")"

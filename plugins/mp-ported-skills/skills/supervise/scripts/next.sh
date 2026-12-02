@@ -89,6 +89,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/marker.sh"
 . "$HERE/compact.sh"
 . "$HERE/ticket.sh"
+. "$HERE/own-repo.sh"
+. "$HERE/distribution-repo.sh"
 DIR=""
 SESSION=""
 HAS_SESSION=""
@@ -253,7 +255,15 @@ if [ -n "$HELD_FROM" ]; then
     dist=$(sh "$HERE/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null) ||
         fail "distribution.sh failed in $DIR, so whether a Distribution repo holds work is unknown"
     if [ -n "$dist" ]; then
-        [ -d "$dist" ] || halt "not-landed: Distribution repo $dist is missing"
+        # The path's checks are distribution-repo.sh's, shared with
+        # launch.sh and push.sh (#209); a folder that is no repo of its own
+        # would read the repo around it.
+        if ! reason=$(distribution_check "$dist" "$(git -C "$DIR" rev-parse --show-toplevel)"); then
+            case $reason in
+                (missing) halt "not-landed: Distribution repo $dist is missing" ;;
+                (*) halt "not-landed: Distribution repo $dist is not a repo's main checkout of its own ($reason)" ;;
+            esac
+        fi
         dstatus=$(git -C "$dist" status --porcelain) || fail "git status failed in $dist"
         ddirty=$(printf '%s' "$dstatus" | grep -c '^')
         [ "$ddirty" -eq 0 ] || halt "not-landed: $(plural "$ddirty" "uncommitted path") in Distribution repo $dist"

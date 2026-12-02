@@ -100,7 +100,10 @@ you_type="($you_type_bare)"
 held_ids=$(printf '%s\n' "${MP_SUPERVISE_HELD:-}" | tr ', ' '\n\n' | sed 's/^#//' | grep -v '^$' | tr '\n' ' ')
 held_def='def held_key: if type == "string" then sub("#0+(?<d>[0-9])"; "#\(.d)") else . end;
     def unheld($held): map(select(held_key as $k | $held | index($k) | not));'
-held_json=$(jq -nc --arg h "$held_ids" "$held_def"'$h | split(" ") | map(select(. != "") | (tonumber? // .) | held_key)' 2>/dev/null) || held_json='[]'
+# A failed read is an error, never an empty list: holding nothing would let
+# a loop build a held ticket again.
+held_json=$(jq -nc --arg h "$held_ids" "$held_def"'$h | split(" ") | map(select(. != "") | (tonumber? // .) | held_key)') ||
+    { printf 'Error: MP_SUPERVISE_HELD could not be read: %s\n' "$held_ids" >&2; exit 1; }
 # Case 7's suggestions, the runner-up when no later case applies.
 ideas="/grill-with-docs on a new idea, or /improve-codebase-architecture (you type these; they are user-invoked)"
 

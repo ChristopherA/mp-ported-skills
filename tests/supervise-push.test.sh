@@ -32,7 +32,7 @@ check() { # <name> <expected> <actual>
 # depend on the session running the test. A worker runs this file with
 # CLAUDE_CODE_SESSION_ATTENDED=0, where the git wrappers would refuse the
 # scratch repo's pushes.
-unset CLAUDE_CODE_SESSION_ATTENDED
+unset MP_SUPERVISE_HELD CLAUDE_CODE_SESSION_ATTENDED
 export CLAUDE_CONFIG_DIR="$work/config"
 mkdir -p "$CLAUDE_CONFIG_DIR"
 

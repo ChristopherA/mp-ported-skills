@@ -12,6 +12,7 @@
 #   close #N: gh issue close N                       (its capture wrote it)
 #   close #N: closed already                         (GitHub reads it closed)
 #   close #N: none, its capture wrote no close
+#   close #N: gh issue close N (its state was not read, ...)   (gh failed)
 #   post K comment #N (worker ID): FILE
 #   post K ticket "TITLE" labels L,M (worker ID): FILE
 #   superseded comment #N (worker ID): a later worker's comment replaces it
@@ -44,6 +45,8 @@ set -u
 . "$(dirname -- "$0")/records.sh"
 . "$(dirname -- "$0")/tracker.sh"
 . "$(dirname -- "$0")/ticket.sh"
+. "$(dirname -- "$0")/own-repo.sh"
+. "$(dirname -- "$0")/distribution-repo.sh"
 
 fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 need_value() { [ $# -ge 2 ] || fail "$1 needs a value"; }
@@ -71,10 +74,26 @@ done
 git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git checkout: $DIR"
 backend=$(ticket_backend_of "$DIR")
 
-# The run's tickets, checked before anything prints.
+# The run's tickets, checked, and their range lines built, before anything
+# prints: one pass over --ticket.
+dist=$(sh "$(dirname -- "$0")/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null) ||
+    fail "distribution.sh failed, so the Distribution repo is unknown"
+if [ -n "$dist" ]; then
+    reason=$(distribution_check "$dist" "$(git -C "$DIR" rev-parse --show-toplevel)") ||
+        fail "Distribution repo $dist fails its check: $reason"
+fi
+# range_line <label> <repo> <start> <end>: `<label>: A..B, K commits`.
+range_line() {
+    rl_k=$(git -C "$2" rev-list --count "$3..$4" 2>/dev/null) ||
+        fail "could not count $3..$4 in $2"
+    if [ "$rl_k" = 1 ]; then rl_w=commit; else rl_w=commits; fi
+    printf '%s: %s..%s, %s %s\n' "$1" "$(git -C "$2" rev-parse --short "$3")" "$(git -C "$2" rev-parse --short "$4")" "$rl_k" "$rl_w"
+}
+# is_commit <repo> <rev>
+is_commit() { git -C "$1" rev-parse -q --verify "$2^{commit}" >/dev/null 2>&1; }
 ids=""
 nums=""
-dist=$(sh "$(dirname -- "$0")/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null) || dist=""
+ranges=""
 oldIFS=$IFS
 IFS='
 '
@@ -88,10 +107,19 @@ for t in $TICKETS; do
 '
     { [ $# = 4 ] || [ $# = 6 ]; } && [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] ||
         fail "--ticket needs N:ID:START:END or N:ID:START:END:DSTART:DEND, not '$t'"
-    git -C "$DIR" rev-parse -q --verify "$3^{commit}" >/dev/null && git -C "$DIR" rev-parse -q --verify "$4^{commit}" >/dev/null ||
+    is_commit "$DIR" "$3" && is_commit "$DIR" "$4" ||
         fail "--ticket '$t': START and END must be commits in $DIR"
     ids="$ids$2 "
     nums="$nums$1 "
+    ranges="$ranges$(range_line "ticket #$1 worker $2" "$DIR" "$3" "$4")
+"
+    if [ $# = 6 ]; then
+        [ -n "$dist" ] || fail "--ticket '$t' gives Distribution commits, but $DIR names no Distribution repo"
+        is_commit "$dist" "$5" && is_commit "$dist" "$6" ||
+            fail "--ticket '$t': DSTART and DEND must be commits in $dist"
+        ranges="$ranges$(range_line "ticket #$1 distribution" "$dist" "$5" "$6")
+"
+    fi
 done
 IFS=$oldIFS
 
@@ -109,32 +137,7 @@ else
     entries='[]'
 fi
 
-# The ranges.
-range_line() { # <label> <repo> <start> <end>
-    k=$(git -C "$2" rev-list --count "$3..$4" 2>/dev/null) || k="?"
-    if [ "$k" = 1 ]; then w=commit; else w=commits; fi
-    printf '%s: %s..%s, %s %s\n' "$1" "$(git -C "$2" rev-parse --short "$3")" "$(git -C "$2" rev-parse --short "$4")" "$k" "$w"
-}
-IFS='
-'
-for t in $TICKETS; do
-    IFS=:
-    set -f
-    # shellcheck disable=SC2086
-    set -- $t
-    set +f
-    IFS='
-'
-    range_line "ticket #$1 worker $2" "$DIR" "$3" "$4"
-    if [ $# = 6 ]; then
-        if [ -n "$dist" ] && git -C "$dist" rev-parse -q --verify "$5^{commit}" >/dev/null 2>&1; then
-            range_line "ticket #$1 distribution" "$dist" "$5" "$6"
-        else
-            printf 'ticket #%s distribution: %s..%s\n' "$1" "$5" "$6"
-        fi
-    fi
-done
-IFS=$oldIFS
+printf '%s' "$ranges"
 
 # The list, built in jq: closes, posts, superseded comments, links, jobs.
 list=$(printf '%s' "$entries" | jq -c --arg nums "$nums" '
@@ -178,15 +181,17 @@ printf '%s\n' "$list" | while IFS= read -r row; do
             if [ "$backend" != local ]; then
                 case $n in
                     (*[!0-9]*) ;;
-                    (*) state=$(cd "$DIR" && gh issue view "$n" --json state --jq .state </dev/null 2>/dev/null) ;;
+                    (*) state=$(cd "$DIR" && gh issue view "$n" --json state --jq .state </dev/null 2>/dev/null) || state=unread ;;
                 esac
             fi
             if [ "$state" = CLOSED ]; then
                 printf 'close #%s: closed already\n' "$n"
-            elif [ "$written" = true ]; then
-                printf 'close #%s: gh issue close %s\n' "$n" "$n"
-            else
+            elif [ "$written" != true ]; then
                 printf 'close #%s: none, its capture wrote no close\n' "$n"
+            elif [ "$state" = unread ]; then
+                printf 'close #%s: gh issue close %s (its state was not read, so it may be closed already)\n' "$n" "$n"
+            else
+                printf 'close #%s: gh issue close %s\n' "$n" "$n"
             fi ;;
         (post)
             k=$(printf '%s' "$row" | jq -r .post)

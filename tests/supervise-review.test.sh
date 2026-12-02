@@ -36,7 +36,8 @@ cat >"$work/bin/gh" <<EOF
 #!/bin/sh
 printf '%s\n' "\$*" >>"$work/gh-calls"
 case "\$1 \$2" in
-    "issue view") if [ -f "$work/closed-\$3" ]; then echo CLOSED; else echo OPEN; fi ;;
+    "issue view") [ -f "$work/gh-fail" ] && { echo "gh: HTTP 502" >&2; exit 1; }
+        if [ -f "$work/closed-\$3" ]; then echo CLOSED; else echo OPEN; fi ;;
     *) echo "fake gh: unexpected \$*" >&2; exit 1 ;;
 esac
 EOF
@@ -105,6 +106,15 @@ touch "$work/closed-282"
 res=$(review --ticket "282:3333cccc:$s0:$a1")
 check "closed ticket of the run: closed already" "close #282: closed already" "$(printf '%s\n' "$res" | grep '^close')"
 
+# --- a state gh could not read is said so, not read as open ---------------
+touch "$work/gh-fail"
+res=$(review --ticket "282:3333cccc:$s0:$a1" --ticket "284:5555eeee:$s0:$a1")
+check "unread state: the close is offered with a warning" "close #282: gh issue close 282 (its state was not read, so it may be closed already)" \
+    "$(printf '%s\n' "$res" | grep '^close #282')"
+check "unread state: no close written is still none" "close #284: none, its capture wrote no close" \
+    "$(printf '%s\n' "$res" | grep '^close #284')"
+command rm -f "$work/gh-fail"
+
 # --- a link whose note names no ticket the worker filed is a plain job ------
 add '{"time":11,"session":"4444dddd-0000","kind":"job","command":"gh api --method POST '"'"'repos/{owner}/{repo}/issues/40/sub_issues'"'"' -F sub_issue_id=<new ticket id>","note":"links something else"}'
 res=$(review --ticket "283:4444dddd:$s0:$a1")
@@ -125,6 +135,8 @@ res=$(review --ticket "279:1111aaaa:$s0"); rc=$?
 check "short ticket: refused" "1 Error: --ticket needs N:ID:START:END or N:ID:START:END:DSTART:DEND, not '279:1111aaaa:$s0'" "$rc $res"
 res=$(review --ticket "279:1111aaaa:nope:$a2"); rc=$?
 check "bad start: refused" "1 Error: --ticket '279:1111aaaa:nope:$a2': START and END must be commits in $project" "$rc $res"
+res=$(review --ticket "279:1111aaaa:$s0:$a2:$s0:$a2"); rc=$?
+check "Distribution range with none named: refused" "1 Error: --ticket '279:1111aaaa:$s0:$a2:$s0:$a2' gives Distribution commits, but $project names no Distribution repo" "$rc $res"
 echo 'not json' >>"$findings"
 res=$(review --ticket "279:1111aaaa:$s0:$a2"); rc=$?
 check "bad line: refused" "1 Error: the findings file $findings holds a line that is not JSON" "$rc $res"
