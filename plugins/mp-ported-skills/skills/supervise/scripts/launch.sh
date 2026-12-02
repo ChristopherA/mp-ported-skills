@@ -96,7 +96,8 @@
 #
 # --continue starts a worker that continues ticket N after an earlier
 # worker's zone capture (#60): its prompt tells /implement that the commits
-# since START and the capture's notes on the ticket are the work so far, and
+# since START and the capture's notes, on the ticket and in the findings
+# file (#279), are the work so far, and
 # its name ends `#N (continued)`. START is the first worker's start, a
 # commit in DIR. --dist-start, only with --continue and a Distribution
 # repo, is the first worker's start there, a commit in that repo: the prompt
@@ -193,6 +194,7 @@ set -u
 . "$(dirname -- "$0")/distribution-repo.sh"
 . "$(dirname -- "$0")/tracker.sh"
 . "$(dirname -- "$0")/ticket.sh"
+. "$(dirname -- "$0")/records.sh"
 . "$(dirname -- "$0")/../../../scripts/session-tag.sh"
 
 DIR=""
@@ -376,7 +378,10 @@ fi
 if [ -n "$CONTINUE" ]; then
     work="Its commits since $start"
     [ -z "$DIST_CONTINUE" ] || work="$work, its commits since $dist_start in Distribution repo $DIST,"
-    PROMPT="$PROMPT continues: an earlier worker on $REF passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. $work and its capture's notes on $REF are the work so far: build on them and finish the ticket."
+    # An unattended capture writes its notes to the findings file, not the
+    # ticket (#278), so the prompt names the file (#279).
+    findings=$(records_path "$DIR" mp-capture-findings) || fail "could not find the findings file for $DIR; not launched"
+    PROMPT="$PROMPT continues: an earlier worker on $REF passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. $work and its capture's notes are the work so far: the comments on $REF, and the lines of the findings file $findings (one JSON object a line) whose kind is comment and whose ticket is $REF, which an unattended capture writes in place of a comment. Build on them and finish the ticket."
 fi
 default=$project_default
 

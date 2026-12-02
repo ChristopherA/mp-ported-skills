@@ -40,7 +40,7 @@ check() { # <name> <expected> <actual>
 
 # Every variable the scripts read, set or unset here, so the result does not
 # depend on the session running the test.
-unset FAKE_AGENTS_HANG MP_AGENTS_TIMEOUT FAKE_GROW MP_SUPERVISE_WAIT MP_RESUME_BUDGET CLAUDE_PROJECT_DIR FAKE_AGENTS_FAIL FAKE_BG_OUT FAKE_NO_STATE FAKE_STATE_FILTER FAKE_RM_FAIL FAKE_GH_TITLE FAKE_GH_FAIL FAKE_GH_99 CLAUDE_CODE_SESSION_ATTENDED
+unset MP_SUPERVISE_HELD FAKE_AGENTS_HANG MP_AGENTS_TIMEOUT FAKE_GROW MP_SUPERVISE_WAIT MP_RESUME_BUDGET CLAUDE_PROJECT_DIR FAKE_AGENTS_FAIL FAKE_BG_OUT FAKE_NO_STATE FAKE_STATE_FILTER FAKE_RM_FAIL FAKE_GH_TITLE FAKE_GH_FAIL FAKE_GH_99 CLAUDE_CODE_SESSION_ATTENDED
 cfg="$work/config"
 mkdir -p "$cfg/plugins/cache/mkt/mattpocock-skills/1.2.3/skills/engineering/implement"
 touch "$cfg/plugins/cache/mkt/mattpocock-skills/1.2.3/skills/engineering/implement/SKILL.md"
@@ -1085,7 +1085,7 @@ cstart=$(git -C "$project" rev-parse HEAD)
 out=$(launch --ticket 56 --continue "$cstart" 2>&1)
 rc=$?
 check "launch --continue: exit 0" "0 c2a368ee" "$rc $out"
-check "launch --continue: the prompt says where the work stands" "/mattpocock-skills:implement #56 continues: an earlier worker on #56 passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. Its commits since $(git -C "$project" rev-parse --short "$cstart") and its capture's notes on #56 are the work so far: build on them and finish the ticket." \
+check "launch --continue: the prompt says where the work stands" "/mattpocock-skills:implement #56 continues: an earlier worker on #56 passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. Its commits since $(git -C "$project" rev-parse --short "$cstart") and its capture's notes are the work so far: the comments on #56, and the lines of the findings file $(git -C "$project" rev-parse --path-format=absolute --git-path mp-capture-findings) (one JSON object a line) whose kind is comment and whose ticket is #56, which an unattended capture writes in place of a comment. Build on them and finish the ticket." \
     "$(tail -n 1 "$fake/args")"
 check "launch --continue: the name says continued" "worker@#56 (continued) » project (config) » Add the thing" "$(name_of)"
 out=$(launch --ticket 56 --continue nope 2>&1)
@@ -1512,7 +1512,7 @@ check "launch local id: told to park with a park comment, with no grant needed" 
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | grep '^Park ')"
 out=$(llaunch --ticket 'api#02' --continue "$lstart" 2>&1)
 command rm -f "$lmarker"
-check "launch local id --continue: the prompt names the id" "/mattpocock-skills:implement api#02 continues: an earlier worker on api#02 passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. Its commits since $lstart and its capture's notes on api#02 are the work so far: build on them and finish the ticket." \
+check "launch local id --continue: the prompt names the id" "/mattpocock-skills:implement api#02 continues: an earlier worker on api#02 passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. Its commits since $lstart and its capture's notes are the work so far: the comments on api#02, and the lines of the findings file $(git -C "$lproj" rev-parse --path-format=absolute --git-path mp-capture-findings) (one JSON object a line) whose kind is comment and whose ticket is api#02, which an unattended capture writes in place of a comment. Build on them and finish the ticket." \
     "$(tail -n 1 "$fake/args")"
 check "launch local id --continue: the name says continued" "worker@api#02 (continued) » lproj (config) » Add the local thing" "$(name_of)"
 # A title line that is missing names the Project and id, with a note.
@@ -2840,7 +2840,7 @@ pcont=$(git -C "$dproj" rev-parse --short HEAD) dcont=$(git -C "$dist" rev-parse
 dcont_short=$(git -C "$dist" rev-parse --short HEAD)
 out=$(launch_dir "$dproj" --ticket 'api#02' --continue "$pcont" --dist-start "$dcont" 2>&1); rc=$?
 check "launch dist --continue --dist-start: exit 0" "0 c2a368ee" "$rc $out"
-check "launch dist --continue --dist-start: the prompt names the Distribution commits" "/mattpocock-skills:implement api#02 continues: an earlier worker on api#02 passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. Its commits since $pcont, its commits since $dcont_short in Distribution repo $dist, and its capture's notes on api#02 are the work so far: build on them and finish the ticket." \
+check "launch dist --continue --dist-start: the prompt names the Distribution commits" "/mattpocock-skills:implement api#02 continues: an earlier worker on api#02 passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. Its commits since $pcont, its commits since $dcont_short in Distribution repo $dist, and its capture's notes are the work so far: the comments on api#02, and the lines of the findings file $(git -C "$dproj" rev-parse --path-format=absolute --git-path mp-capture-findings) (one JSON object a line) whose kind is comment and whose ticket is api#02, which an unattended capture writes in place of a comment. Build on them and finish the ticket." \
     "$(tail -n 1 "$fake/args")"
 check "launch dist --continue --dist-start: a parked worker resets the repo to that start" "$(dist_park "$dcont_short")" \
     "$(sed -n '/^--append-system-prompt$/,/^--name$/p' "$fake/args" | sed '1d;$d' | tail -n 1)"
