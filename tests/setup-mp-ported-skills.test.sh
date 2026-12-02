@@ -281,9 +281,10 @@ has "supervision-doc write: says an empty file grants nothing" "grants nothing" 
 has "supervision-doc write: lists distribution-push" "       distribution-push" "$(cat "$proj/docs/agents/supervision.md")"
 has "supervision-doc write: lists checked-push" "       checked-push   the supervisor's own push" "$(cat "$proj/docs/agents/supervision.md")"
 has "supervision-doc write: a worker commits only, whatever is granted (#278)" "A supervised worker commits only" "$(cat "$proj/docs/agents/supervision.md")"
-has "supervision-doc write: a grant covers attended sessions and the supervisor" "attended session and the /supervise supervisor" "$(cat "$proj/docs/agents/supervision.md")"
+has "supervision-doc write: a grant covers the supervisor" "let the
+/supervise supervisor take the action" "$(cat "$proj/docs/agents/supervision.md")"
 has "supervision-doc write: lists label" "       label          gh issue edit with only --add-label or" "$(cat "$proj/docs/agents/supervision.md")"
-has "supervision-doc write: label's example" "- label: a capture's in-motion and live-check relabels" "$(cat "$proj/docs/agents/supervision.md")"
+has "supervision-doc write: label's example" "- label: the supervisor's live-check relabels" "$(cat "$proj/docs/agents/supervision.md")"
 has "supervision-doc write: says what it did" "written, in project $proj" "$out"
 
 setup "$v1" "$p" --project-dir "$proj" report

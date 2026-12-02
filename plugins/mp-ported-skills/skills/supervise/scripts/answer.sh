@@ -28,7 +28,7 @@
 #           line for a shared action, and the hook and the wrappers refuse
 #           its every one whatever is granted, so this answers only a
 #           worker launched before then, or one that asks anyway; a grant
-#           covers attended sessions and the supervisor.
+#           covers the supervisor's own actions.
 # Anything else is not: a question that offers a choice (" or "), names
 # another ticket or several actions, an action no grant covers, a block that
 # is not a question (a permission prompt), and a question already answered

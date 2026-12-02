@@ -43,11 +43,12 @@
 # that reads exit 0 as a grant, as the hook and the wrappers do, reads 3 as
 # no grant, so a gh tracker write stays refused there.
 #
-# A grant covers attended sessions and the supervisor only (#278,
-# docs/adr/0009): an attended capture's job, and the supervisor's own
-# answers, pushes and posts. The hook and the wrappers refuse a background
-# worker's every shared action whatever this prints, and launch.sh names
-# no grant to a worker.
+# A grant covers the supervisor's own actions only (#278, docs/adr/0009):
+# answer.sh's routine answers, a checked-push, close.sh's close. An
+# attended session needs none, since the hook and the wrappers never act
+# there and capturing asks its own jobs. They refuse a background worker's
+# every shared action whatever this prints, and launch.sh names no grant
+# to a worker.
 #
 # When the working tree or current branch holds a grant for the same action
 # that the committed ref does not, prints a note on stderr naming it as

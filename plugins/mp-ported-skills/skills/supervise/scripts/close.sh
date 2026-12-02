@@ -4,13 +4,12 @@
 # Project with no Distribution repo, close the ticket once the supervisor's
 # push of the Project landed (--pushed only, #261).
 #
-# In a Project with a Distribution repo, a worker may not close its ticket
-# while that repo holds commits its upstream lacks: the issue-close grant
-# covers the ticket only after its work is pushed, and the hook and the
-# wrappers hold the close (classify_close_held). The worker ends on
-# `Waiting on: git -C <dist> push origin <branch>; gh issue close <N>`, and
-# Push on approval runs this before it checks the push, then after the
-# check or the maintainer's answer:
+# A worker closes nothing itself: the hook and the wrappers refuse its
+# close, whatever docs/agents/supervision.md grants (docs/adr/0009). When
+# the ticket's work is done, its capture writes `gh issue close <N>` to the
+# findings file as a job. In a Project with a Distribution repo, Push on
+# approval then runs this before it checks the push, then after the check
+# or the maintainer's answer:
 #
 #   --held      before the push is checked or asked: the ticket stays open
 #               (reopened if it was closed), is relabelled ready-for-human,
@@ -24,8 +23,8 @@
 #               the pushed commit, under the Project's issue-close grant or
 #               the maintainer's own approval of the close (--approved).
 #               In a Project with no Distribution repo, nothing was held,
-#               but a worker whose granted push was refused names its close
-#               beside the push the supervisor then makes; there --pushed
+#               but the close the capture wrote waits on the push the
+#               supervisor then makes; there --pushed
 #               checks the Project's own branch instead (#261), and only
 #               --pushed runs
 #   --declined  the push was declined: on a held ticket, a comment says so;

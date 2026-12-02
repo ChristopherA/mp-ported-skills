@@ -360,9 +360,10 @@ supervision-doc)
     cat >"$supervision_doc" <<'DOC'
 # Supervision
 
-Grants recorded here, once committed on the default branch, let an
-attended session and the /supervise supervisor take the action without
-stopping for approval. An absent file, or no matching line under
+Grants recorded here, once committed on the default branch, let the
+/supervise supervisor take the action without stopping for approval. An
+attended session needs none: no hook gates it, and a capture there asks
+its own jobs. An absent file, or no matching line under
 "## Grants", means every shared action still stops for approval -- an
 empty file grants nothing.
 
@@ -414,11 +415,11 @@ itself one by editing this file.
                       --remove-parent, --remove-sub-issue), which no
                       grant covers. The note says
                       which tickets, as
-                      `- sub-issue: a capture's tickets, under the work's own parent`
+                      `- sub-issue: the supervisor's live-check moves`
                       does. The hook checks only the action.
        label          gh issue edit with only --add-label or
                       --remove-label, as
-                      `- label: a capture's in-motion and live-check relabels`
+                      `- label: the supervisor's live-check relabels`
                       grants. Not an edit that also changes another field
                       (--title, --body, ...), which no grant covers.
      No grant covers any other gh issue edit: --title, --body, an

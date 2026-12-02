@@ -8,7 +8,7 @@ So on that backend `issue-close`, `issue-comment`, `issue-create`, `label` and `
 
 Each caller handles the new status apart from a grant:
 
-- `before-clear.sh` prints the line, exit 0, attended or not, so `capturing` asks nothing about the job and treats it as neither granted nor refused. An `issue-close` there still waits while the Project's Distribution repo holds commits its upstream lacks, as a GitHub close does (ADR 0005): a note on stderr names the hold, the capture writes no `Closed:` line and lists the close with the push, and `close.sh --pushed` writes the line after the push lands (#235).
+- `before-clear.sh` prints the line, exit 0, attended or not, so `capturing` asks nothing about the job and treats it as neither granted nor refused. An `issue-close` there still waits while the Project's Distribution repo holds commits its upstream lacks, as a GitHub close does (ADR 0005): a note on stderr names the hold, the capture writes no `Closed:` line and lists the close with the push (an unattended capture, from ADR 0009, writes it to the findings file as a job), and `close.sh --pushed` writes the line after the push lands (#235).
 - `launch.sh` leaves the action out of the worker's grant list and adds a line saying tracker writes on this backend are commits it makes without asking.
 - `answer.sh` reports a worker waiting on such an action as not routine, naming it as not shared on this tracker.
 - `close.sh` makes the close on a Local Markdown Project an edit of the ticket file and a commit of that file alone (#235), with no `gh` call and no grant asked for. When origin's doc names Local Markdown and the working tree's names another tracker, it refuses every outcome with one `fail tracker` line, before any `gh` call.
