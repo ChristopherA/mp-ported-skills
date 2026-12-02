@@ -31,7 +31,7 @@ check() { # <name> <expected> <actual>
 # or system config, and never signs. Run inside a background session, this
 # test inherits that session's wrappers and attended flag; without them the
 # setup pushes below would be refused before any check runs.
-unset GIT_DIR GIT_WORK_TREE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS CLAUDE_ENV_FILE CLAUDE_CODE_SESSION_ATTENDED
+unset GIT_DIR GIT_WORK_TREE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT CLAUDE_ENV_FILE CLAUDE_CODE_SESSION_ATTENDED
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/worker-bin/*$' | paste -sd: -)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t

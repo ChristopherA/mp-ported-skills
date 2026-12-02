@@ -769,8 +769,16 @@ classify_gh() {
     esac
 }
 
+# classify_worker_refusal <matched> [<where>]: the reason the hook and the
+# wrappers give a background worker for any shared action (#278,
+# docs/adr/0009). <where> follows the issue number, as the wrappers'
+# ", from a script or otherwise".
+classify_worker_refusal() {
+    printf '%s\n' "A background session cannot run '$1' (#278)${2-}: a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves."
+}
+
 # The action a grant names for a matched form, or nothing for a form no
-# grant covers. A grant covers attended sessions and the supervisor only
+# grant covers. A grant covers the supervisor's own actions only
 # (#278, docs/adr/0009): the hook and the wrappers refuse a background
 # worker's every match whatever this prints, and the supervisor's scripts
 # (actions.sh, answer.sh) read it to cite a grant. The forms no grant

@@ -63,5 +63,5 @@ if [ "$matched" = "git push" ]; then
     classify_push_where "$@"
     [ "$classify_push_where" != local ] || exec "$real" "$@"
 fi
-printf "%s\n" "A background session cannot run '$matched' (#278), from a script or otherwise: a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves." >&2
+classify_worker_refusal "$matched" ', from a script or otherwise' >&2
 exit 1

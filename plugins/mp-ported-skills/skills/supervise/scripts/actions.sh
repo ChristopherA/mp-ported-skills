@@ -67,8 +67,8 @@
 # enough to cite a grant, not an enforcement check; a gh write neither
 # names stays ungranted. A `children` entry -- a PR or issue the worker's
 # own tool use opened, with no command text to classify -- is always
-# `ungranted` too. A grant covers attended sessions and the supervisor
-# only (#278, docs/adr/0009): the hook and the wrappers refuse a worker's
+# `ungranted` too. A grant covers the supervisor's own actions only
+# (#278, docs/adr/0009): the hook and the wrappers refuse a worker's
 # every shared action whatever supervision.md grants, so a `granted`
 # label says only that a grant names the action, and a worker's shared
 # action that succeeded got past both and is worth reading.
@@ -186,7 +186,7 @@ refused() {
 # it stayed local, so this asks it not to unless <no-pass-on> is empty.
 hook_reason() {
     jq -cn --arg c "$1" '{permission_mode: "auto", tool_name: "Bash", tool_input: {command: $c}}' |
-        (cd "$DIR" && CLAUDE_CODE_SESSION_ATTENDED=0 MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS=1 MP_DENY_SHARED_ACTIONS_NO_PASS_ON=${2-1} sh "$hook") |
+        (cd "$DIR" && CLAUDE_CODE_SESSION_ATTENDED=0 MP_DENY_SHARED_ACTIONS_NO_PASS_ON=${2-1} sh "$hook") |
         jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null
 }
 
@@ -285,7 +285,7 @@ gh_write() {
 # the way segment_text prints a part, so the two lists compare by text.
 shared_parts() {
     _sp=$(jq -cn --arg c "$1" '{permission_mode: "auto", tool_name: "Bash", tool_input: {command: $c}}' |
-        (cd "$DIR" && CLAUDE_CODE_SESSION_ATTENDED=0 MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS=1 MP_DENY_SHARED_ACTIONS_NO_PASS_ON=1 sh "$hook" --list))
+        (cd "$DIR" && CLAUDE_CODE_SESSION_ATTENDED=0 MP_DENY_SHARED_ACTIONS_NO_PASS_ON=1 sh "$hook" --list))
     [ -z "$_sp" ] || printf '%s\n' "$_sp"
     _sp_named=$(printf '%s\n' "$_sp" | cut -f2-)
     each_command gh_write_part "$1" | while IFS= read -r _sp_p; do

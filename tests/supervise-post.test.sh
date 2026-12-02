@@ -29,7 +29,7 @@ check() { # <name> <expected> <actual>
 
 # Every variable the scripts read, set or unset here, so the result does not
 # depend on the session running the test.
-unset CLAUDE_CODE_SESSION_ATTENDED MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS FAKE_GH_FAIL
+unset CLAUDE_CODE_SESSION_ATTENDED FAKE_GH_FAIL
 export CLAUDE_CONFIG_DIR="$work/config"
 mkdir -p "$CLAUDE_CONFIG_DIR"
 

@@ -508,8 +508,6 @@ deny() {
 # and the first refused part refuses the command, named in the reason. No
 # grant lets a part through (#278, docs/adr/0009): a supervised worker
 # commits only, and the loop-end review takes its shared actions.
-# MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS, which actions.sh's probe sets, is
-# read by nothing here now; it is kept so that probe reads the same.
 #
 # --list, which only actions.sh passes (hooks.json runs the hook with no
 # arguments), prints each part's refined form and words, a tab between, one
@@ -535,7 +533,7 @@ check_parts() {
             printf '%s\t%s\n' "$matched" "$(segment_text "$_part")"
             continue
         fi
-        deny "A background session cannot run '$matched' (#278): a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves."
+        deny "$(classify_worker_refusal "$matched")"
     done
     IFS=$oldIFS
     set +f

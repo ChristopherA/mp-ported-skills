@@ -35,11 +35,8 @@ check() { # <name> <expected> <actual>
 # to worker-bin's git (#94), so a check that a form is refused needs a
 # remote that resolves to the network. Each scratch repo below whose
 # origin is a bare repo for grant.sh to read gets a network push URL for
-# the same reason. MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS unset: left set in
-# the calling session, it would skip the grant lookup below without a
-# single test here asking for that -- the exact silent-skip the variable
-# is designed to never cause from the hook's own default.
-unset GIT_DIR GIT_WORK_TREE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS MP_DENY_SHARED_ACTIONS_NO_PASS_ON CLAUDE_CODE_SESSION_ATTENDED
+# the same reason.
+unset GIT_DIR GIT_WORK_TREE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT MP_DENY_SHARED_ACTIONS_NO_PASS_ON CLAUDE_CODE_SESSION_ATTENDED
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 outside=$(mktemp -d)
 git init -q "$outside"
@@ -724,7 +721,7 @@ check "a granted part beside a read is refused (#278)" "deny" \
 # a tab between, in the order the shell runs them.
 list() { # <command> [<cwd>]
     jq -cn --arg cmd "$1" '{permission_mode:"auto",tool_name:"Bash",tool_input:{command:$cmd}}' |
-        (cd "${2:-.}" && CLAUDE_CODE_SESSION_ATTENDED=0 MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS=1 sh "$CLAUDE_PLUGIN_ROOT/scripts/deny-shared-actions.sh" --list)
+        (cd "${2:-.}" && CLAUDE_CODE_SESSION_ATTENDED=0 sh "$CLAUDE_PLUGIN_ROOT/scripts/deny-shared-actions.sh" --list)
 }
 tab=$(printf '\t')
 check "--list names each part of a chained command" \

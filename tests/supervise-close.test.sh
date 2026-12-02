@@ -31,7 +31,7 @@ check() { # <name> <expected> <actual>
 # depend on the session running the test. The git wrappers a background
 # session inherits would refuse the scratch pushes; the attended flag is
 # set per case below.
-unset CLAUDE_CODE_SESSION_ATTENDED MP_DENY_SHARED_ACTIONS_IGNORE_GRANTS FAKE_GH_FAIL
+unset CLAUDE_CODE_SESSION_ATTENDED FAKE_GH_FAIL
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/worker-bin/*$' | paste -sd: -)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
