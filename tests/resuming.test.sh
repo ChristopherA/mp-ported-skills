@@ -1052,6 +1052,31 @@ check "supervise: no offer when nothing is in motion" "" "$(sup "$(run)")"
 check "supervise: no offer when the tracker is unreached" "" "$(sup "$(FAKE_GH_FAIL=1 run)")"
 issues "$saved_issues"
 
+# --- tickets a /supervise loop holds (#279) -----------------------------------
+# Between a loop's tickets, next.sh runs state.sh with MP_SUPERVISE_HELD
+# naming the tickets whose work it holds for its loop-end review: they read
+# as closed, and the unpushed commits next.sh checked are not in flight.
+kept_held=$(command cat "$FAKE_GH/issues.json")
+hrun() { (MP_SUPERVISE_HELD=$1 && export MP_SUPERVISE_HELD && run); }
+kids "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent 0 'Blocked by: #52')" "$(issue 54 ready-for-agent)"
+g commit -q --allow-empty -m "Work of #52, held"
+out=$(hrun "52")
+check "held: the next child after a held one, blocked only by it" \
+    "1 work in flight: in motion #24 t24; next child #53 (ready-for-agent, /implement #53, you type it; user-invoked): t53" "$(next "$out")"
+check "held: the unpushed commits are named as held" "0; unpushed commits: 1, held for this loop's review" \
+    "$(line_of "$out" "uncommitted paths")"
+check "held: the queue leaves the held ticket out" "#53 #54" "$(queue "$out")"
+out=$(run)
+check "held: unset, the same commits are work in flight" \
+    "1 work in flight: 1 unpushed commits, in motion #24 t24; next child #52 (ready-for-agent, /implement #52, you type it; user-invoked): t52" "$(next "$out")"
+# A ticket held without a parent, and one linked as a blocker.
+issues "$(list "$(issue 61 ready-for-agent)" "$(issue 62 ready-for-agent 1)")"
+printf '[{"number":61,"state":"open","repository_url":"https://api.github.com/repos/me/proj"}]' >"$FAKE_GH/deps-62.json"
+check "held: a ticket a held one blocks by link is ready" "2 /implement #62 (you type it; user-invoked): #62 t62" "$(next "$(hrun "#61")")"
+command rm -f "$FAKE_GH/deps-62.json"
+g reset -q --hard origin/main
+issues "$kept_held"
+
 # --- a Distribution repo (#142) ---------------------------------------------
 # A Project naming a Distribution repo in docs/agents/distribution-repo.md has
 # that repo's git read too, and its work in flight is case 1. An in-motion

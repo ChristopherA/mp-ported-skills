@@ -59,7 +59,7 @@ repo=$(new_repo level)
 state "2 /implement #61 ($you): #61 t61"
 check "next: landed, ready ticket" "next implement #61
 exit 0" "$(next "$repo")"
-check "next: a ticket this loop already ran" "stop repeat: #61 ran earlier in this loop and state.sh still recommends it; was its work committed with Closes #61?
+check "next: a ticket this loop already ran" "stop repeat: #61 ran earlier in this loop and state.sh still recommends it; is it closed, or named in --held with its work held for the loop's review?
 exit 2" "$(next "$repo" --ran "59 61")"
 check "next: a ran list without the ticket" "next implement #61
 exit 0" "$(next "$repo" --ran "59 610")"
@@ -151,7 +151,7 @@ repo=$(new_repo localids)
 state "2 /implement api#02 ($you): api#02 t2"
 check "next: a Local Markdown ready ticket" "next implement api#02
 exit 0" "$(next "$repo" --ran "api#020 web#02")"
-check "next: a Local Markdown ticket this loop already ran" "stop repeat: api#02 ran earlier in this loop and state.sh still recommends it; was its ticket file given its Closed: line?
+check "next: a Local Markdown ticket this loop already ran" "stop repeat: api#02 ran earlier in this loop and state.sh still recommends it; was its ticket file given its Closed: line, or is it named in --held with its work held for the loop's review?
 exit 2" "$(next "$repo" --ran "web#01, api#02")"
 state "2 /implement #61 ($you): #61 t61"
 
@@ -161,7 +161,7 @@ check "next: a worker's marker still held" "stop held: the checkout's marker sti
 exit 2" "$(next "$repo")"
 
 repo=$(new_repo hashes)
-check "next: a ran list written with #" "stop repeat: #61 ran earlier in this loop and state.sh still recommends it; was its work committed with Closes #61?
+check "next: a ran list written with #" "stop repeat: #61 ran earlier in this loop and state.sh still recommends it; is it closed, or named in --held with its work held for the loop's review?
 exit 2" "$(next "$repo" --ran "#59, #61")"
 state "1 work in flight: in motion #24 t24; next child #28 (ready-for-agent, /implement #28, $you): t28"
 check "next: an in-motion parent's ready child" "next implement #28
@@ -238,7 +238,7 @@ exit 0" "$(from_cache 0.8.68)"
 check "next: 0.8.9 sorts below 0.8.68" "scripts 0.8.68 $new (newer than the loaded 0.8.9; use it for the rest of the loop)
 next implement #99
 exit 0" "$(from_cache 0.8.9)"
-check "next: a stop names no scripts" "stop repeat: #99 ran earlier in this loop and state.sh still recommends it; was its work committed with Closes #99?
+check "next: a stop names no scripts" "stop repeat: #99 ran earlier in this loop and state.sh still recommends it; is it closed, or named in --held with its work held for the loop's review?
 exit 2" "$(from_cache 0.8.64 --ran 99)"
 mkdir -p "$cache/0.8.70"
 command cp -R "$root/plugins/mp-ported-skills/." "$cache/0.8.70/"
@@ -307,6 +307,80 @@ exit 0" "$(export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60; next "$repo" --session ear
 stop=$(sed -n 's/^ZONE_STOP=\([0-9][0-9]*\).*/\1/p' "$scripts/next.sh")
 if [ -n "$stop" ] && [ $((stop * 150)) -lt $((80 * 200)) ]; then below=yes; else below="no (ZONE_STOP=$stop)"; fi
 check "next: the zone stop is below a 200k window's auto-compact point" yes "$below"
+
+# A loop holds its workers' commits for its loop-end review (#279): with
+# --held-from, the commit its first ticket started from, unpushed commits
+# made after it do not stop the loop, and the next worker starts on them.
+state "2 /implement #62 ($you): #62 t62"
+held=$(new_repo loopheld)
+held_start=$(git -C "$held" rev-parse HEAD)
+g "$held" commit -q --allow-empty -m "First ticket's work"
+check "next: the loop's own unpushed commits go on to the next ticket" "next implement #62
+exit 0" "$(next "$held" --ran "61" --held "61" --held-from "$held_start")"
+check "next: without --held-from, the same commits stop the loop" "stop not-landed: 1 commit on main not on origin/main
+exit 2" "$(next "$held" --ran "61")"
+check "next: --held needs --held-from" "Error: --held needs --held-from, the commit the loop's first ticket started from
+exit 1" "$(next "$held" --held "61")"
+check "next: held work still stops at the count" "stop count-reached: 1 ticket ran, the most --loop 1 allows
+exit 2" "$(next "$held" --ran "61" --held "61" --held-from "$held_start" --max 1)"
+
+# A commit no worker of this loop made, from before its first ticket's start,
+# still stops it.
+foreign=$(new_repo foreign)
+g "$foreign" commit -q --allow-empty -m "Someone else's commit"
+foreign_start=$(git -C "$foreign" rev-parse HEAD)
+g "$foreign" commit -q --allow-empty -m "First ticket's work"
+check "next: a commit from before the loop's start stops it" "stop not-landed: 1 commit on main not on origin/main came before this loop's first ticket started at $(git -C "$foreign" rev-parse --short "$foreign_start"), so no worker of this loop made them
+exit 2" "$(next "$foreign" --ran "61" --held "61" --held-from "$foreign_start")"
+# A branch that left the loop's start behind holds work that is not the loop's.
+moved=$(new_repo moved)
+moved_start=$(git -C "$moved" rev-parse HEAD)
+g "$moved" commit -q --allow-empty -m "Loop work"
+moved_loop=$(git -C "$moved" rev-parse HEAD)
+g "$moved" reset -q --hard "$moved_start"
+g "$moved" commit -q --allow-empty -m "Other work"
+check "next: a branch that does not descend from the loop's work stops it" "stop not-landed: main does not descend from $(git -C "$moved" rev-parse --short "$moved_loop"), where this loop's first ticket started, so its unpushed commits are not all this loop's
+exit 2" "$(next "$moved" --ran "61" --held "61" --held-from "$moved_loop")"
+
+# A two-ticket loop, read through step.sh and a stand-in state.sh: with the
+# first ticket held, the step passes over it to the second, on top of the
+# first one's unpushed commits.
+cp -R "$root/plugins/mp-ported-skills" "$work/plugin"
+cat >"$work/plugin/skills/resuming/scripts/state.sh" <<'EOF'
+#!/bin/sh
+case " ${MP_SUPERVISE_HELD:-} " in
+    (*" 61 "*) echo "held: $MP_SUPERVISE_HELD"; echo "next: 2 /implement #62 (you type it; user-invoked): #62 t62" ;;
+    (*) echo "next: 2 /implement #61 (you type it; user-invoked): #61 t61" ;;
+esac
+EOF
+loopnext() { # <dir> [args...] -- the copied next.sh, reading state.sh
+    out=$(sh "$work/plugin/skills/supervise/scripts/next.sh" --dir "$@" </dev/null 2>&1)
+    printf '%s\nexit %s' "$out" "$?"
+}
+check "next: a two-ticket loop's second worker starts on the first one's commits" "next implement #62
+exit 0" "$(loopnext "$held" --ran "61" --held "61" --held-from "$held_start")"
+level2=$(new_repo level2)
+check "next: a ticket held with nothing unpushed is still passed over" "next implement #62
+exit 0" "$(loopnext "$level2" --ran "61" --held "61" --held-from "$(git -C "$level2" rev-parse HEAD)")"
+check "next: with nothing held, state.sh names the first ticket again" "stop repeat: #61 ran earlier in this loop and state.sh still recommends it; is it closed, or named in --held with its work held for the loop's review?
+exit 2" "$(loopnext "$level2" --ran "61")"
+
+# With a Distribution repo, its unpushed commits are checked from
+# --dist-held-from, since state.sh then leaves them out.
+dproj=$(new_repo dproj)
+ddist=$(new_repo ddist)
+mkdir -p "$dproj/docs/agents"
+printf '%s\n' "$ddist" >"$dproj/docs/agents/distribution-repo.md"
+g "$dproj" add docs/agents/distribution-repo.md
+g "$dproj" commit -q -m "Name the Distribution repo"
+g "$dproj" push -q origin main
+dproj_start=$(git -C "$dproj" rev-parse HEAD)
+ddist_start=$(git -C "$ddist" rev-parse HEAD)
+g "$ddist" commit -q --allow-empty -m "First ticket's code"
+check "next: the loop's own Distribution commits go on" "next implement #62
+exit 0" "$(loopnext "$dproj" --ran "61" --held "61" --held-from "$dproj_start" --dist-held-from "$ddist_start")"
+check "next: Distribution commits without --dist-held-from stop the loop" "stop not-landed: 1 commit on main in Distribution repo $ddist not on origin/main, so not all this loop's (--dist-held-from names where its first ticket started there)
+exit 2" "$(loopnext "$dproj" --ran "61" --held "61" --held-from "$dproj_start")"
 
 mkdir -p "$work/plain"
 check "next: not a checkout" "Error: $work/plain is not a git checkout

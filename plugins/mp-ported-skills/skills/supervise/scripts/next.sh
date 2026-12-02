@@ -14,7 +14,15 @@
 #                 step.sh reads as a supervised run of its next ticket
 #                 (`continue #N from <sha>`, #214) do not stop it, unless
 #                 this loop already ran #N (--ran): a ticket continues once
-#                 per supervisor session
+#                 per supervisor session. Nor do the commits this loop's
+#                 own workers made (#279): with --held-from, the commit the
+#                 loop's first ticket started from, every commit the
+#                 upstream lacks is held for the loop-end review when that
+#                 commit is on the upstream and HEAD descends from it. A
+#                 commit from before it, which no worker of this loop made,
+#                 still stops the loop. With a Distribution repo, its own
+#                 unpushed commits are held the same way from
+#                 --dist-held-from, and stop the loop without it
 #   behind        the upstream has commits the branch lacks, so the next
 #                 worker would start from an old commit
 #   count-reached --max N was given and N tickets of --ran ran: the count
@@ -27,8 +35,8 @@
 #   other-step    any other step than /implement of a ready-for-agent
 #                 ticket, as step.sh reads it
 #   repeat        the step is /implement of a ticket this loop already ran
-#                 (--ran), which state.sh still recommends when its work
-#                 carries no `Closes #N` on the default branch
+#                 (--ran), which state.sh still recommends when it is open
+#                 and not named in --held
 # Otherwise prints `next implement #N`, or `next continue #N from <sha>`
 # (ending `, dist start <sha>` with a Distribution repo, #263)
 # for a continuation the supervisor launches with launch.sh --continue. The one-session-per-checkout check
@@ -44,6 +52,7 @@
 #
 # Usage:
 #   next.sh --dir DIR [--ran "N M ..."] [--max N]
+#           [--held "N M ..." --held-from SHA [--dist-held-from SHA]]
 #           [--session ID [--session-dir DIR]] [--from FILE]
 #   next.sh --max N     only check the count, before the loop's first launch:
 #                       prints `count N`, or refuses one that is not a
@@ -57,6 +66,11 @@
 # above the session's auto-compact point (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE,
 # default 80, a share of the window), read in zone units from the same
 # record, is an error: the session would compact before the stop was read.
+#
+# --held names the tickets whose work this loop holds for its review, its
+# built tickets left open, since their closes wait for the review too. The
+# next step is read with them as closed (state.sh's MP_SUPERVISE_HELD), so
+# the loop neither builds one again nor waits on one as a blocker.
 #
 # --from reads a saved state.sh report instead of running state.sh (tests).
 # Exits 0 for next (or a checked count), 2 for stop, 1 on an error.
@@ -83,6 +97,9 @@ RAN=""
 MAX=""
 HAS_MAX=""
 FROM=""
+HELD=""
+HELD_FROM=""
+DIST_HELD_FROM=""
 
 need_value() { [ $# -ge 2 ] || { printf 'Error: %s needs a value\n' "$1" >&2; exit 1; }; }
 while [ $# -gt 0 ]; do
@@ -91,10 +108,14 @@ while [ $# -gt 0 ]; do
         --ran)  need_value "$@"; RAN="$2"; shift 2 ;;
         --max)  need_value "$@"; MAX="$2"; HAS_MAX=1; shift 2 ;;
         --from) need_value "$@"; FROM="$2"; shift 2 ;;
+        --held) need_value "$@"; HELD="$2"; shift 2 ;;
+        --held-from) need_value "$@"; HELD_FROM="$2"; shift 2 ;;
+        --dist-held-from) need_value "$@"; DIST_HELD_FROM="$2"; shift 2 ;;
         --session) need_value "$@"; SESSION="$2"; HAS_SESSION=1; shift 2 ;;
         --session-dir) need_value "$@"; SESSION_DIR="$2"; shift 2 ;;
         --help)
             printf 'Usage: next.sh --dir DIR [--ran "N M ..."] [--max N]\n'
+            printf '               [--held "N M ..." --held-from SHA [--dist-held-from SHA]]\n'
             printf '               [--session ID [--session-dir DIR]] [--from FILE]\n'
             printf '       next.sh --max N   (only checks the count)\n'
             printf 'Prints "next implement #N", "next continue #N from SHA", or "stop <kind>: <detail>".\n'
@@ -121,6 +142,16 @@ fi
 [ -d "$DIR" ] || fail "not a directory: $DIR"
 DIR=$(CDPATH= cd -- "$DIR" && pwd -P)
 git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1 || fail "$DIR is not a git checkout"
+if [ -n "$HELD" ] && [ -z "$HELD_FROM" ]; then
+    fail "--held needs --held-from, the commit the loop's first ticket started from"
+fi
+if [ -z "$HELD_FROM" ] && [ -n "$DIST_HELD_FROM" ]; then
+    fail "--dist-held-from needs --held-from"
+fi
+if [ -n "$HELD_FROM" ]; then
+    HELD_FROM=$(git -C "$DIR" rev-parse -q --verify "$HELD_FROM^{commit}") ||
+        fail "--held-from is not a commit in $DIR"
+fi
 
 marker=$(marker_path "$DIR")
 if [ -f "$marker" ]; then
@@ -158,11 +189,24 @@ read_step() {
     [ -z "$step" ] || return 0
     if [ -n "$FROM" ]; then
         step=$(sh "$SCRIPT_DIR/step.sh" --from "$FROM" </dev/null) || fail "step.sh failed on $FROM"
+    elif [ -n "$held_ok" ]; then
+        # The held tickets read as closed, and the commits checked above as
+        # this loop's (#279).
+        step=$(MP_SUPERVISE_HELD=$HELD && export MP_SUPERVISE_HELD &&
+            sh "$SCRIPT_DIR/step.sh" "$DIR" </dev/null) || fail "step.sh failed in $DIR"
     else
         step=$(sh "$SCRIPT_DIR/step.sh" "$DIR" </dev/null) || fail "step.sh failed in $DIR"
     fi
 }
 ran_has() { for r in $(ran_list); do [ "$r" = "$1" ] && return 0; done; return 1; }
+# held_by_loop <repo> <from> <up>: whether every commit <repo>'s HEAD has
+# and <up> lacks came after <from>, the start of this loop's first ticket
+# there: <from> is on <up> and HEAD descends from it.
+held_by_loop() {
+    git -C "$1" merge-base --is-ancestor "$2" "$3" 2>/dev/null &&
+        git -C "$1" merge-base --is-ancestor "$2" HEAD 2>/dev/null
+}
+held_ok=""
 # continue #N from S -> N, continue api#02 from S -> api#02 (#235)
 cont_ticket() { n=${1#continue }; n=${n%% *}; printf '%s\n' "${n#\#}"; }
 
@@ -185,7 +229,15 @@ behind=${counts%%[!0-9]*}
 ahead=${counts##*[!0-9]}
 # Unpushed commits a supervised run of the next ticket accounts for are
 # that ticket's continuation, which the loop launches (#214).
-if [ "$ahead" -gt 0 ]; then
+if [ "$ahead" -gt 0 ] && [ -n "$HELD_FROM" ]; then
+    if ! held_by_loop "$DIR" "$HELD_FROM" "$up"; then
+        before=$(git -C "$DIR" rev-list --count "$up..$HELD_FROM" 2>/dev/null)
+        if git -C "$DIR" merge-base --is-ancestor "$HELD_FROM" HEAD 2>/dev/null && [ "${before:-0}" -gt 0 ]; then
+            halt "not-landed: $(plural "$before" commit) on $branch not on $up came before this loop's first ticket started at $(git -C "$DIR" rev-parse --short "$HELD_FROM"), so no worker of this loop made them"
+        fi
+        halt "not-landed: $branch does not descend from $(git -C "$DIR" rev-parse --short "$HELD_FROM"), where this loop's first ticket started, so its unpushed commits are not all this loop's"
+    fi
+elif [ "$ahead" -gt 0 ]; then
     read_step
     case $step in
         "continue "*) ! ran_has "$(cont_ticket "$step")" ;;
@@ -194,6 +246,39 @@ if [ "$ahead" -gt 0 ]; then
 fi
 [ "$behind" -eq 0 ] ||
     halt "behind: $branch is $(plural "$behind" commit) behind $up; the next ticket would start from an old commit"
+
+# With held work, the Distribution repo's unpushed commits are checked here,
+# since state.sh then leaves them out of its work in flight (#279).
+if [ -n "$HELD_FROM" ]; then
+    dist=$(sh "$HERE/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null) ||
+        fail "distribution.sh failed in $DIR, so whether a Distribution repo holds work is unknown"
+    if [ -n "$dist" ]; then
+        [ -d "$dist" ] || halt "not-landed: Distribution repo $dist is missing"
+        dstatus=$(git -C "$dist" status --porcelain) || fail "git status failed in $dist"
+        ddirty=$(printf '%s' "$dstatus" | grep -c '^')
+        [ "$ddirty" -eq 0 ] || halt "not-landed: $(plural "$ddirty" "uncommitted path") in Distribution repo $dist"
+        dbranch=$(git -C "$dist" symbolic-ref --short -q HEAD) || halt "not-landed: HEAD is detached in Distribution repo $dist"
+        dremote=$(git -C "$dist" config "branch.$dbranch.remote")
+        [ -n "$dremote" ] || halt "not-landed: $dbranch in Distribution repo $dist has no upstream"
+        err=$(git -C "$dist" fetch -q "$dremote" </dev/null 2>&1) ||
+            fail "git fetch $dremote failed in $dist: $(printf '%s\n' "$err" | head -n 1)"
+        dup=$(git -C "$dist" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) ||
+            halt "not-landed: $dbranch's upstream in Distribution repo $dist does not exist"
+        dcounts=$(git -C "$dist" rev-list --left-right --count "$dup...HEAD") || fail "could not compare $dbranch with $dup in $dist"
+        dbehind=${dcounts%%[!0-9]*}
+        dahead=${dcounts##*[!0-9]}
+        [ "$dbehind" -eq 0 ] ||
+            halt "behind: $dbranch in Distribution repo $dist is $(plural "$dbehind" commit) behind $dup"
+        if [ "$dahead" -gt 0 ]; then
+            dfrom=""
+            [ -z "$DIST_HELD_FROM" ] || dfrom=$(git -C "$dist" rev-parse -q --verify "$DIST_HELD_FROM^{commit}") ||
+                fail "--dist-held-from is not a commit in $dist"
+            [ -n "$dfrom" ] && held_by_loop "$dist" "$dfrom" "$dup" ||
+                halt "not-landed: $(plural "$dahead" commit) on $dbranch in Distribution repo $dist not on $dup, so not all this loop's (--dist-held-from names where its first ticket started there)"
+        fi
+    fi
+    held_ok=1
+fi
 
 if [ -n "$HAS_MAX" ]; then
     ran=$(ran_list | sort -u | grep -c '^')
@@ -232,8 +317,8 @@ case $step in
     "implement "*)
         n=${step#implement }
         n=${n#\#}
-        if [ "$(ticket_kind "$n")" = local ]; then closed_by="was its ticket file given its Closed: line?"
-        else closed_by="was its work committed with Closes #$n?"; fi
+        if [ "$(ticket_kind "$n")" = local ]; then closed_by="was its ticket file given its Closed: line, or is it named in --held with its work held for the loop's review?"
+        else closed_by="is it closed, or named in --held with its work held for the loop's review?"; fi
         ! ran_has "$n" ||
             halt "repeat: $(ticket_ref "$n") ran earlier in this loop and state.sh still recommends it; $closed_by"
         [ -z "$scripts_line" ] || printf '%s\n' "$scripts_line"

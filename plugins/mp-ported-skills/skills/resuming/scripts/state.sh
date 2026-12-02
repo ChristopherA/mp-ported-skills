@@ -27,6 +27,14 @@
 #   dir defaults to the current folder. Reports everything; an unreached
 #   tracker is reported, not hidden.
 # Env: MP_RESUME_BUDGET  seconds before giving up (default 30)
+#      MP_SUPERVISE_HELD  set by /supervise's next.sh between the tickets of
+#                         a loop (#279): the ids of the tickets this loop
+#                         built and holds for its loop-end review, space
+#                         separated. They read as closed (no step, no
+#                         queue place, no open blocker), and the unpushed
+#                         commits, which next.sh checked are all this
+#                         loop's, are not work in flight. Unset, nothing
+#                         changes.
 
 set -u
 
@@ -84,6 +92,15 @@ label_for() {
 # list; the marker keeps the reply from calling it absent or substituting one.
 you_type_bare="you type it; user-invoked"
 you_type="($you_type_bare)"
+
+# The tickets a /supervise loop holds (MP_SUPERVISE_HELD), as a JSON array
+# of keys: a number for a GitHub ticket, a Local Markdown id with its NN's
+# leading zeros dropped, as fxkey names one. held_key turns an id, a row's
+# key or a blocker, into the same form, and unheld keeps the ids not held.
+held_ids=$(printf '%s\n' "${MP_SUPERVISE_HELD:-}" | tr ', ' '\n\n' | sed 's/^#//' | grep -v '^$' | tr '\n' ' ')
+held_def='def held_key: if type == "string" then sub("#0+(?<d>[0-9])"; "#\(.d)") else . end;
+    def unheld($held): map(select(held_key as $k | $held | index($k) | not));'
+held_json=$(jq -nc --arg h "$held_ids" "$held_def"'$h | split(" ") | map(select(. != "") | (tonumber? // .) | held_key)' 2>/dev/null) || held_json='[]'
 # Case 7's suggestions, the runner-up when no later case applies.
 ideas="/grill-with-docs on a new idea, or /improve-codebase-architecture (you type these; they are user-invoked)"
 
@@ -145,13 +162,13 @@ next_child() {
             subs=$(printf '%s' "$subs" | jq -cs 'add' 2>/dev/null) &&
             printf '%s' "$subs" | jq -e 'type == "array"' >/dev/null 2>&1 ||
             { printf '; sub-issues not read'; return; }
-        kids=$(printf '%s' "$subs" | jq -c --arg repo "$repo_slug" --argjson open "$open_nums" "$body_blockers"'
-            [.[] | select(.state == "open")
+        kids=$(printf '%s' "$subs" | jq -c --arg repo "$repo_slug" --argjson open "$open_nums" --argjson held "$held_json" "$body_blockers"'
+            [.[] | select(.state == "open" and (.number as $n | $held | index($n) | not))
              | {n: .number, id: .id, t: .title, l: [.labels[].name], c: .comments,
                 dep: (.issue_dependencies_summary.blocked_by // 0),
                 line: [body_blockers[] | select(. as $b | $open | index($b))]}]')
     fi
-    kids=$(mark_parked "$kids")
+    kids=$(mark_parked "$(held_links "$kids")")
     [ "$(printf '%s' "$kids" | jq length)" = 0 ] && return
     # Kept for the /supervise queue, which replays this pick: this function
     # runs in a command substitution, so a variable would not outlive it.
@@ -232,6 +249,22 @@ awaiting_reply() {
     [ "$(cat "$f")" = true ]
 }
 
+# held_links <rows json>: the rows, with .links read for each one GitHub
+# links a blocker to, when a /supervise loop holds tickets (#279): a held
+# blocker reads as closed only in the links themselves, since the count
+# (.dep) still counts it. A read that fails sets null, which blocks. With
+# nothing held, or on Local Markdown, the rows as they are.
+held_links() {
+    if [ -z "$held_ids" ] || [ "$tracker" = local ]; then printf '%s' "$1"; return; fi
+    hl_rows=$1
+    for n in $(printf '%s' "$1" | jq -r '.[] | select(.dep > 0 and (has("links") | not)) | .n'); do
+        hl_b=$(open_link_blockers "$n")
+        hl_rows=$(printf '%s' "$hl_rows" | jq -c --argjson n "$n" --argjson b "${hl_b:-null}" \
+            'map(if .n == $n then .links = $b else . end)')
+    done
+    printf '%s' "$hl_rows"
+}
+
 # mark_parked <rows json>: the rows with each one whose newest comment is a
 # park question (awaiting_reply) labelled `parked` for every test below that
 # skips one, and flagged `pk` for the reports that name it. Only a row that
@@ -255,9 +288,9 @@ mark_parked() {
 # merged here as in next_child.
 open_link_blockers() {
     gh api "repos/{owner}/{repo}/issues/$1/dependencies/blocked_by?per_page=100" --paginate 2>/dev/null |
-        jq -cs --arg repo "$repo_url" '[add[] | select(.state == "open")
+        jq -cs --arg repo "$repo_url" --argjson held "$held_json" "$held_def"'[add[] | select(.state == "open")
             | if (.repository_url // $repo | ascii_downcase) == ($repo | ascii_downcase) then .number
-              else "\(.repository_url | sub("^.*/repos/"; "") | ascii_downcase)#\(.number)" end]' 2>/dev/null
+              else "\(.repository_url | sub("^.*/repos/"; "") | ascii_downcase)#\(.number)" end] | unheld($held)' 2>/dev/null
 }
 
 # read_local: every Local Markdown ticket file (#233),
@@ -402,7 +435,12 @@ gather() {
     defref=$default
     git show-ref -q --verify "refs/remotes/origin/$default" && defref=origin/$default
     echo "branch: $branch (default $default), $r_sync, as of last fetch"
-    echo "uncommitted paths: $dirty; unpushed commits: $unpushed"
+    if [ "$unpushed" -gt 0 ] && [ -n "$held_ids" ]; then
+        echo "uncommitted paths: $dirty; unpushed commits: $unpushed, held for this loop's review"
+        unpushed=0 r_unpushed=0
+    else
+        echo "uncommitted paths: $dirty; unpushed commits: $unpushed"
+    fi
     # Only a pushed version can be installed, so no origin ref, no line.
     plugin_ref=
     [ "$defref" = "$default" ] || plugin_ref=$defref
@@ -442,7 +480,12 @@ gather() {
         git_state "$dist"
         echo "distribution repo: $dist"
         echo "distribution repo branch: $r_branch (default $r_default), $r_sync, as of last fetch"
-        echo "distribution repo uncommitted paths: $r_dirty; unpushed commits: $r_unpushed"
+        if [ "$r_unpushed" -gt 0 ] && [ -n "$held_ids" ]; then
+            echo "distribution repo uncommitted paths: $r_dirty; unpushed commits: $r_unpushed, held for this loop's review"
+            r_unpushed=0
+        else
+            echo "distribution repo uncommitted paths: $r_dirty; unpushed commits: $r_unpushed"
+        fi
         dist_inflight=$(git_inflight " in distribution repo $dist")
         dist_unpushed=$r_unpushed r_unpushed=0
         dist_rest=$(git_inflight " in distribution repo $dist")
@@ -605,6 +648,14 @@ gather() {
                 'add | any(.[]; .event == "reopened" and (.created_at | fromdateiso8601) > $at)' >/dev/null 2>&1 &&
                 fixed_nums=$(printf '%s' "$fixed_nums" | jq -c --argjson n "$n" 'map(select(. != $n))')
         done
+        fi
+        # The tickets a /supervise loop holds read as closed (#279): no row,
+        # and no open blocker.
+        if [ -n "$held_ids" ]; then
+            rows=$(printf '%s' "$rows" | jq -c --argjson held "$held_json" "$held_def$ref_def"'
+                map(select(fxkey | held_key as $k | $held | index($k) | not))')
+            open_nums=$(printf '%s' "$open_nums" | jq -c --argjson held "$held_json" "$held_def"'unheld($held)')
+            rows=$(held_links "$rows")
         fi
         # A ticket awaiting a reply to its park question is parked (#158).
         rows=$(mark_parked "$rows")
