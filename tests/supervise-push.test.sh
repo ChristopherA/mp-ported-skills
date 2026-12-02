@@ -105,7 +105,8 @@ ok tree: clean
 ok fast-forward: 2 ahead of origin/main, 0 behind
 ok start: $(short "$start") is on origin/main
 ok version: plugin/.claude-plugin/plugin.json 0.8.22 -> 0.8.23 (patch)
-ok sweep: clean over $(short "$start")..$(short "$head")" "$out"
+ok sweep: clean over $(short "$start")..$(short "$head")
+ok closes: no closing keyword in the range" "$out"
 push --check --sweep "$sweep" >/dev/null
 check "check: exits 0" "0" "$?"
 check "check: the sweep gets the range" "--range $start..$head" "$(command cat "$work/sweep-args")"
@@ -351,6 +352,7 @@ ok project fast-forward: 1 ahead of origin/main, 0 behind
 ok project start: $(short "$start") is on origin/main
 ok project version: no plugin version change
 ok project sweep: clean over $(short "$start")..$(short "$head")
+ok project closes: no closing keyword in the range
 push distribution main to origin/main: $(dshort "$dist_start")..$(dshort "$dist_head")
 $(git -C "$dist" log --format='commit distribution %h %s' "$dist_start..HEAD")
 ok distribution marker: no worker marker in the checkout
@@ -358,7 +360,8 @@ ok distribution tree: clean
 ok distribution fast-forward: 2 ahead of origin/main, 0 behind
 ok distribution start: $(dshort "$dist_start") is on origin/main
 ok distribution version: plugin/.claude-plugin/plugin.json 1.2.3 -> 1.2.4 (patch)
-ok distribution sweep: clean over $(dshort "$dist_start")..$(dshort "$dist_head")" "$out"
+ok distribution sweep: clean over $(dshort "$dist_start")..$(dshort "$dist_head")
+ok distribution closes: no closing keyword in the range" "$out"
 check "dist check: each repo is swept over its own range" "$project --range $start..$head
 $dist --range $dist_start..$dist_head" "$(command cat "$work/sweep-log")"
 nothing_pushed "dist check"
@@ -523,7 +526,8 @@ new_project
 out=$(push --check --sweep "$sweep" --test "$suite_cmd")
 check "test pass: exits 0" "0" "$?"
 check "test pass: an ok line after the sweep" "ok sweep: clean over $(short "$start")..$(short "$head")
-ok test: $suite_cmd" "$(printf '%s\n' "$out" | tail -n 2)"
+ok closes: no closing keyword in the range
+ok test: $suite_cmd" "$(printf '%s\n' "$out" | tail -n 3)"
 check "test pass: the suite runs in the Project" "$project" "$(command cat "$work/suite-log")"
 check "test pass: its output is not shown" "" "$(printf '%s\n' "$out" | grep '^  ')"
 check "test pass: nothing pushed under --check" "$start" "$(git -C "$remote" rev-parse main)"
@@ -794,14 +798,14 @@ rec=$(pushed_record)
 check "checked code-only push: the record's first fields are unchanged" "3fb49286 origin/main $start $head" \
     "$(printf '%s\n' "$rec" | cut -d ' ' -f 1-4)"
 check "checked code-only push: marked, with the citation and the check lines" \
-    "checked-push${TAB}checked-push: code-only pushes${TAB}ok marker: no worker marker in the checkout; ok tree: clean; ok fast-forward: 2 ahead of origin/main, 0 behind; ok start: $(short "$start") is on origin/main; ok version: plugin/.claude-plugin/plugin.json 0.8.22 -> 0.8.23 (patch); ok sweep: clean over $(short "$start")..$(short "$head"); ok test: $suite_cmd; ok prose: no README, CHANGELOG, docs/ or .md file changed" \
+    "checked-push${TAB}checked-push: code-only pushes${TAB}ok marker: no worker marker in the checkout; ok tree: clean; ok fast-forward: 2 ahead of origin/main, 0 behind; ok start: $(short "$start") is on origin/main; ok version: plugin/.claude-plugin/plugin.json 0.8.22 -> 0.8.23 (patch); ok sweep: clean over $(short "$start")..$(short "$head"); ok closes: no closing keyword in the range; ok test: $suite_cmd; ok prose: no README, CHANGELOG, docs/ or .md file changed" \
     "$(printf '%s\n' "$rec" | cut -d ' ' -f 6-)"
 mkdir -p "$CLAUDE_CONFIG_DIR/jobs/3fb49286" "$CLAUDE_CONFIG_DIR/projects/p"
 printf '{"sessionId": "s1", "children": []}\n' >"$CLAUDE_CONFIG_DIR/jobs/3fb49286/state.json"
 protect "$project" 3fb49286
 : >"$CLAUDE_CONFIG_DIR/projects/p/s1.jsonl"
 check "checked code-only push: actions.sh names the grant, range and checks" \
-    "branch origin/main pushed by the supervisor under checked-push (checked-push: code-only pushes): $(short "$start")..$(short "$head"); holds the worker's commits; checks: ok marker: no worker marker in the checkout; ok tree: clean; ok fast-forward: 2 ahead of origin/main, 0 behind; ok start: $(short "$start") is on origin/main; ok version: plugin/.claude-plugin/plugin.json 0.8.22 -> 0.8.23 (patch); ok sweep: clean over $(short "$start")..$(short "$head"); ok test: $suite_cmd; ok prose: no README, CHANGELOG, docs/ or .md file changed" \
+    "branch origin/main pushed by the supervisor under checked-push (checked-push: code-only pushes): $(short "$start")..$(short "$head"); holds the worker's commits; checks: ok marker: no worker marker in the checkout; ok tree: clean; ok fast-forward: 2 ahead of origin/main, 0 behind; ok start: $(short "$start") is on origin/main; ok version: plugin/.claude-plugin/plugin.json 0.8.22 -> 0.8.23 (patch); ok sweep: clean over $(short "$start")..$(short "$head"); ok closes: no closing keyword in the range; ok test: $suite_cmd; ok prose: no README, CHANGELOG, docs/ or .md file changed" \
     "$(sh "$scripts/actions.sh" --id 3fb49286 --dir "$project" --start "$start" </dev/null)"
 
 # A git diff that fails is no pass: the prose check fails, with nothing
@@ -936,6 +940,76 @@ check "checked private push: the Project's record holds the skip" "skip project 
 check "checked private push: the Distribution repo's record holds its sweep" "ok distribution sweep: clean over $(dshort "$dist_start")..$(dshort "$dist_head")" \
     "$(pushed_record | grep '^[^ ]* distribution:' | awk -F "$TAB" '{ print $3 }' | tr ';' '\n' | sed 's/^ //' | grep 'sweep')"
 command rm -f "$work/grants"
+
+# --- the loop-end review's push (#279) --------------------------------------
+# A closing keyword in the range fails the check: GitHub would close the
+# ticket when the push lands, whatever the review decided.
+new_project
+repo_git "$project" commit -q --allow-empty -m "Wire it up
+
+Closes #61, and fixes other/lib#7."
+kw=$(short HEAD)
+refused "closing keyword" "fail closes: $kw Closes #61
+fail closes: $kw fixes other/lib#7" --sweep "$sweep"
+new_project
+repo_git "$project" commit -q --allow-empty -m "Note the closed-loop case, #61"
+check "closing keyword: a word that only starts like one passes" "ok closes: no closing keyword in the range" \
+    "$(push --check --sweep "$sweep" | grep '^ok closes')"
+
+# --to pushes up to a commit, so a declined ticket's commits stay local.
+new_project
+first=$(git -C "$project" rev-parse HEAD~1)
+out=$(push --sweep "$sweep" --to "$first")
+check "to: exits 0" "0" "$?"
+check "to: names what stays local" "ok to: $(short "$first") is on main; 1 commit after it stay local" \
+    "$(printf '%s\n' "$out" | grep '^ok to')"
+check "to: the remote has only the first commit" "$first" "$(git -C "$remote" rev-parse main)"
+check "to: the declined commit stays local" "1" "$(git -C "$project" rev-list --count origin/main..main)"
+check "to: the record names the pushed commit" "3fb49286 origin/main $start $first" "$(pushed_record | tail -n 1 | cut -d ' ' -f 1-4)"
+new_project
+check "to: the sweep gets the range up to it" "--range $start..$(git -C "$project" rev-parse HEAD~1)" \
+    "$(push --check --sweep "$sweep" --to HEAD~1 >/dev/null; command cat "$work/sweep-args")"
+new_project
+repo_git "$project" branch -q aside "$start"
+repo_git "$project" checkout -q aside
+repo_git "$project" commit -q --allow-empty -m "Off the branch"
+off=$(git -C "$project" rev-parse HEAD)
+repo_git "$project" checkout -q main
+refused "to: a commit not on the branch" "fail to: $(short "$off") is not on main" --sweep "$sweep" --to "$off"
+check "to: not a commit" "Error: --to is not a commit in $project: nope" "$(push --sweep "$sweep" --to nope)"
+# The suite runs in the working tree, which holds the commits that stay.
+new_project
+first=$(git -C "$project" rev-parse HEAD~1)
+refused "to: below HEAD, the suite is not run" \
+    "fail test: $suite_cmd not run: $(short "$first") is below HEAD, and the working tree holds the $(short "$first")..$(short "$head") commits that stay" \
+    --sweep "$sweep" --test "$suite_cmd" --to "$first"
+
+# --accept-failed: the maintainer's second yes after a failed check.
+new_project
+touch "$work/sweep-hit"
+out=$(push --sweep "$sweep" --accept-failed)
+check "accept-failed: a sweep hit is pushed past" "0" "$?"
+check "accept-failed: the fail line is still shown" "fail sweep: exit 1 over $(short "$start")..$(short "$head")" \
+    "$(printf '%s\n' "$out" | grep '^fail')"
+check "accept-failed: pushed" "$head" "$(git -C "$remote" rev-parse main)"
+new_project
+repo_git "$project" commit -q --allow-empty -m "Closes #61"
+out=$(push --sweep "$sweep" --accept-failed)
+check "accept-failed: a closing keyword is pushed past" "0 $(git -C "$project" rev-parse HEAD)" "$? $(git -C "$remote" rev-parse main)"
+new_project
+echo dirty >>"$project/file.txt"
+refused "accept-failed: a dirty tree still stops it" "fail tree: 1 uncommitted path" --sweep "$sweep" --accept-failed
+new_project
+check "accept-failed: not with --checked" \
+    "Error: give --checked or --accept-failed, not both: a push past a failed check goes on the maintainer's yes, not the grant" \
+    "$(push --sweep "$sweep" --accept-failed --checked)"
+
+# One push of every ticket a loop held is recorded for each worker.
+new_project
+out=$(sh "$scripts/push.sh" --dir "$project" --id "3fb49286 9a1c0d2e" --start "$start" --sweep "$sweep" </dev/null 2>&1)
+check "ids: exits 0" "0" "$?"
+check "ids: recorded once for each worker" "3fb49286 origin/main $start $head
+9a1c0d2e origin/main $start $head" "$(pushed_record | cut -d ' ' -f 1-4)"
 
 echo "supervise-push: $pass passed, $fail failed"
 [ "$fail" = 0 ]

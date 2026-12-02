@@ -47,6 +47,19 @@
 #                 how many came before. A repo with nothing to push is not
 #                 tested: `ok test: nothing to push`. Without the option,
 #                 no test line
+#   closes        no commit in the range names a ticket after a closing
+#                 keyword (Closes #N, Fixes #N, Resolves #N, any case or
+#                 tense, owner/repo#N included), which GitHub would act on
+#                 when the push lands, whatever the review decided (#279):
+#                 `ok closes: no closing keyword in the range`, or `fail
+#                 closes: <sha> <keyword> #N` per match. A repo with nothing
+#                 to push is not read
+#   to            with --to (or --dist-to), the commit to push up to is
+#                 HEAD or one of its ancestors, so a later ticket's commits
+#                 stay local when its work was declined (#279). With a
+#                 commit below HEAD and a --test command, the test line
+#                 fails: the suite runs in the working tree, which holds
+#                 the commits that stay
 #   prose         with --checked only: no file the range adds, changes or
 #                 removes is prose, a README* or CHANGELOG* file, a file
 #                 under a docs/ folder, or a *.md file, at any depth:
@@ -54,8 +67,9 @@
 #                 changed`, or `fail prose: N files: <path>, <path>`. A
 #                 repo with nothing to push is not read: `ok prose: nothing
 #                 to push`
-# Before them it prints `push <branch> to <upstream>: UP..HEAD` and a
-# `commit <sha> <subject>` line for each commit in the range.
+# Before them it prints `push <branch> to <upstream>: UP..TIP` and a
+# `commit <sha> <subject>` line for each commit in the range, TIP being
+# HEAD, or the --to commit.
 #
 # Without --check, when every check passes, it pushes and prints `pushed
 # <upstream> UP..HEAD`, and appends `ID <upstream> UP HEAD <time>` to the
@@ -76,6 +90,17 @@
 # A push is refused in a background session (CLAUDE_CODE_SESSION_ATTENDED=0):
 # there a push goes only on a standing grant.
 #
+# ID may name several workers, space separated, for a loop's one push of
+# every ticket it held (#279): the Distribution repo is read from the
+# first one's launch record, and the push is recorded once for each.
+#
+# --accept-failed is the maintainer's second yes, after a check run failed
+# (#279): a fail line from the version, sweep, test, closes or prose check
+# no longer stops the push, which goes on that yes and is recorded as the
+# maintainer's, not as a checked push. The marker, tree, branch, fetch,
+# fast-forward, start and to checks still stop it, since a push past them
+# would send the wrong commits or none.
+#
 # --checked is the checked push (#188): the supervisor pushes with no
 # question to the maintainer, under the Project's `checked-push` grant,
 # which grant.sh reads from origin's default branch. It needs that grant,
@@ -86,8 +111,9 @@
 # `; `, after the time.
 #
 # Usage:
-#   push.sh --dir DIR --id ID --start SHA [--dist-start SHA] (--sweep CMD | --no-sweep)
-#           [--test CMD] [--dist-test CMD] [--checked] [--check]
+#   push.sh --dir DIR --id "ID ..." --start SHA [--dist-start SHA] (--sweep CMD | --no-sweep)
+#           [--to SHA] [--dist-to SHA] [--test CMD] [--dist-test CMD]
+#           [--checked | --accept-failed] [--check]
 #
 # --dist-start is required when DIR names a Distribution repo, and refused
 # when it names none; --dist-test is refused when it names none.
@@ -114,6 +140,9 @@ TEST=""
 DIST_TEST=""
 CHECK=0
 CHECKED=0
+TO=""
+DIST_TO=""
+ACCEPT_FAILED=0
 
 need_value() { [ $# -ge 2 ] || { printf 'Error: %s needs a value\n' "$1" >&2; exit 1; }; }
 while [ $# -gt 0 ]; do
@@ -128,8 +157,11 @@ while [ $# -gt 0 ]; do
         --dist-test)  need_value "$@"; DIST_TEST="$2"; shift 2 ;;
         --check)      CHECK=1; shift ;;
         --checked)    CHECKED=1; shift ;;
+        --to)         need_value "$@"; TO="$2"; shift 2 ;;
+        --dist-to)    need_value "$@"; DIST_TO="$2"; shift 2 ;;
+        --accept-failed) ACCEPT_FAILED=1; shift ;;
         --help)
-            printf 'Usage: push.sh --dir DIR --id ID --start SHA [--dist-start SHA] (--sweep CMD | --no-sweep) [--test CMD] [--dist-test CMD] [--checked] [--check]\n'
+            printf 'Usage: push.sh --dir DIR --id "ID ..." --start SHA [--dist-start SHA] (--sweep CMD | --no-sweep) [--to SHA] [--dist-to SHA] [--test CMD] [--dist-test CMD] [--checked | --accept-failed] [--check]\n'
             printf 'Checks a stopped worker'\''s commits, or unpushed commits before any launch, and, without --check, pushes them to the branch'\''s upstream.\n'
             exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 1 ;;
@@ -139,6 +171,10 @@ fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 [ -n "$DIR" ] || fail "--dir is required"
 [ -n "$ID" ] || fail "--id is required"
 [ -n "$START" ] || fail "--start is required"
+[ "$CHECKED" = 0 ] || [ "$ACCEPT_FAILED" = 0 ] ||
+    fail "give --checked or --accept-failed, not both: a push past a failed check goes on the maintainer's yes, not the grant"
+# The first worker's id, whose launch record names the Distribution repo.
+FIRST_ID=${ID%% *}
 if [ -n "$SWEEP" ] && [ "$NO_SWEEP" = 1 ]; then
     fail "give --sweep or --no-sweep, not both"
 fi
@@ -151,6 +187,10 @@ fi
 DIR=$(CDPATH= cd -- "$DIR" && pwd -P)
 git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git checkout: $DIR"
 START=$(git -C "$DIR" rev-parse -q --verify "$START^{commit}") || fail "not a commit in $DIR: $START"
+if [ -n "$TO" ]; then
+    given=$TO
+    TO=$(git -C "$DIR" rev-parse -q --verify "$TO^{commit}") || fail "--to is not a commit in $DIR: $given"
+fi
 
 # The Distribution repo the launch checked (#164), from the launch record
 # release.sh left (marker.sh): the marker that also names it is gone by
@@ -159,18 +199,18 @@ START=$(git -C "$DIR" rev-parse -q --verify "$START^{commit}") || fail "not a co
 # as for a worker launched before the record existed, it is read from origin
 # as launch.sh read it, with a `note` line when origin names one, and a
 # failed read is an error only then.
-if DIST=$(marker_launch_dist "$DIR" "$ID"); then
-    dist_named="checked at the launch of $ID"
+if DIST=$(marker_launch_dist "$DIR" "$FIRST_ID"); then
+    dist_named="checked at the launch of $FIRST_ID"
     if origin_dist=$(sh "$(dirname -- "$0")/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null) &&
         [ "$DIST" != "$origin_dist" ]; then
-        echo "note the Distribution repo is ${DIST:-none}, as the launch of $ID checked; origin now names ${origin_dist:-none}"
+        echo "note the Distribution repo is ${DIST:-none}, as the launch of $FIRST_ID checked; origin now names ${origin_dist:-none}"
     fi
 else
     DIST=$(sh "$(dirname -- "$0")/distribution.sh" --dir "$DIR" </dev/null) ||
         fail "distribution.sh failed, so the Distribution repo is unknown"
     dist_named="named in docs/agents/distribution-repo.md"
     [ -z "$DIST" ] ||
-        echo "note no Distribution repo was recorded at $ID's launch, so it was read from origin: $DIST"
+        echo "note no Distribution repo was recorded at $FIRST_ID's launch, so it was read from origin: $DIST"
 fi
 if [ -n "$DIST" ]; then
     [ -n "$DIST_START" ] ||
@@ -188,6 +228,13 @@ if [ -n "$DIST" ]; then
     fi
     DIST_START=$(git -C "$DIST" rev-parse -q --verify "$DIST_START^{commit}") ||
         fail "not a commit in Distribution repo $DIST: $DIST_START"
+    if [ -n "$DIST_TO" ]; then
+        given=$DIST_TO
+        DIST_TO=$(git -C "$DIST" rev-parse -q --verify "$DIST_TO^{commit}") ||
+            fail "--dist-to is not a commit in Distribution repo $DIST: $given"
+    fi
+elif [ -n "$DIST_TO" ]; then
+    fail "--dist-to given, but $DIR names no Distribution repo"
 elif [ -n "$DIST_START" ]; then
     fail "--dist-start given, but $DIR names no Distribution repo"
 elif [ -n "$DIST_TEST" ]; then
@@ -212,12 +259,37 @@ fi
 
 failed=0
 prose_failed=0
+# A fail from a check the maintainer's second yes can pass (--accept-failed).
+soft_failed=0
 # The ok lines, and a private repo's skip line, of the repo being checked,
 # joined by "; ", for the record.
 rchecks=""
 ok() { printf 'ok %s%s\n' "$label" "$1"; rchecks="${rchecks:+$rchecks; }ok $label$1"; }
 skip() { printf 'skip %s%s\n' "$label" "$1"; rchecks="${rchecks:+$rchecks; }skip $label$1"; }
 bad() { printf 'fail %s%s\n' "$label" "$1"; failed=1; }
+# soft <line>: a failed check that --accept-failed lets the push go past.
+soft() {
+    printf 'fail %s%s\n' "$label" "$1"
+    if [ "$ACCEPT_FAILED" = 1 ]; then soft_failed=1; else failed=1; fi
+}
+
+# closing_refs <repo> <up> <tip>: "<sha> <keyword> <ref>" for each closing
+# keyword GitHub would act on in the range's commit messages, one a line.
+# Returns 1 when git log fails.
+closing_refs() {
+    cr_log=$(git -C "$1" log --format='%x01%h%x02%B' "$2..$3") || return 1
+    printf '%s\n' "$cr_log" | awk '
+        /^\001/ { sub(/^\001/, ""); split($0, a, "\002"); sha = a[1]; $0 = a[2] }
+        {
+            line = $0
+            while (match(tolower(line), /(^|[^a-z0-9_])(close[sd]?|fix(e[sd])?|resolve[sd]?):? +([a-z0-9_.-]+\/[a-z0-9_.-]+)?#[0-9]+/)) {
+                hit = substr(line, RSTART, RLENGTH)
+                sub(/^[^A-Za-z]+/, "", hit)
+                print sha " " hit
+                line = substr(line, RSTART + RLENGTH)
+            }
+        }'
+}
 
 # prose_files <repo> <up> <tip>: the paths the range adds, changes or
 # removes that are prose, one a line. Returns 1 when git diff fails, so an
@@ -278,12 +350,12 @@ repo_private() {
     done
 }
 
-# check_repo <repo> <start> <label> <test>: print the repo's push line, commits and
-# checks, each named by <label> ("" with one repo). Sets remote, merge, up,
-# tip, upname, range and ahead for the push; returns 1, with failed set,
-# when the repo cannot be read far enough to check its commits.
+# check_repo <repo> <start> <label> <test> [to]: print the repo's push line,
+# commits and checks, each named by <label> ("" with one repo). Sets remote,
+# merge, up, tip, upname, range and ahead for the push; returns 1, with
+# failed set, when the repo cannot be read far enough to check its commits.
 check_repo() {
-    repo=$1 rstart=$2 label=$3 rtest=$4
+    repo=$1 rstart=$2 label=$3 rtest=$4 rto=${5:-}
     short() { git -C "$repo" rev-parse --short "$1"; }
     ahead=0
     rchecks=""
@@ -301,11 +373,21 @@ check_repo() {
     upname=$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) ||
         { bad "branch: $branch's upstream $remote/${merge#refs/heads/} does not exist"; return 1; }
     up=$(git -C "$repo" rev-parse '@{u}')
-    tip=$(git -C "$repo" rev-parse HEAD)
+    head=$(git -C "$repo" rev-parse HEAD)
+    tip=${rto:-$head}
+    if [ -n "$rto" ] && ! git -C "$repo" merge-base --is-ancestor "$rto" "$head"; then
+        bad "to: $(short "$rto") is not on $branch"
+        return 1
+    fi
     range="$(short "$up")..$(short "$tip")"
 
     echo "push $label$branch to $upname: $range"
     git -C "$repo" log --format="commit $label%h %s" "$up..$tip"
+    if [ "$tip" != "$head" ]; then
+        held=$(git -C "$repo" rev-list --count "$tip..$head")
+        if [ "$held" = 1 ]; then n="1 commit"; else n="$held commits"; fi
+        ok "to: $(short "$tip") is on $branch; $n after it stay local"
+    fi
 
     marker=$(marker_path "$repo")
     if [ -f "$marker" ]; then
@@ -370,7 +452,7 @@ check_repo() {
         if [ -n "$o" ] && [ -n "$v" ] && [ "${o% *}" = "${v% *}" ] && [ "${v##* }" -gt "${o##* }" ]; then
             ok "version: $f $old -> $new (patch)"
         else
-            bad "version: $f $old -> ${new:-none} is past a patch bump"
+            soft "version: $f $old -> ${new:-none} is past a patch bump"
         fi
     done
 
@@ -388,9 +470,24 @@ check_repo() {
         if [ "$rc" = 0 ]; then
             ok "sweep: clean over $range"
         else
-            bad "sweep: exit $rc over $range"
+            soft "sweep: exit $rc over $range"
             printf '%s\n' "$swept" | sed 's/^/  /'
         fi
+    fi
+
+    if [ "$ahead" = 0 ]; then
+        :
+    elif ! closing=$(closing_refs "$repo" "$up" "$tip"); then
+        bad "closes: git log failed, so the commit messages are unknown"
+    elif [ -z "$closing" ]; then
+        ok "closes: no closing keyword in the range"
+    else
+        # GitHub closes each named ticket when the push lands, whatever the
+        # review decided: the closes go only from the review's list.
+        printf '%s\n' "$closing" | while IFS= read -r c; do
+            printf 'fail %scloses: %s\n' "$label" "$c"
+        done
+        if [ "$ACCEPT_FAILED" = 1 ]; then soft_failed=1; else failed=1; fi
     fi
 
     if [ -z "$rtest" ]; then
@@ -398,13 +495,16 @@ check_repo() {
     elif [ "$ahead" = 0 ]; then
         # Nothing goes out from this repo, so its suite gates nothing.
         ok "test: nothing to push"
+    elif [ "$tip" != "$head" ]; then
+        # The suite would run over the commits that stay, not the ones that go.
+        soft "test: $rtest not run: $(short "$tip") is below HEAD, and the working tree holds the $(short "$tip")..$(short "$head") commits that stay"
     else
         tested=$(CDPATH= cd -- "$repo" && sh -c "$rtest" </dev/null 2>&1)
         rc=$?
         if [ "$rc" = 0 ]; then
             ok "test: $rtest"
         else
-            bad "test: $rtest"
+            soft "test: $rtest"
             # A whole suite's output would fill the supervisor's context;
             # its failures and summary come last.
             if [ -n "$tested" ]; then
@@ -440,15 +540,15 @@ check_repo() {
 # one line each, for the repos with something to push.
 pushes=""
 if [ -z "$DIST" ]; then
-    check_repo "$DIR" "$START" "" "$TEST" || exit 2
+    check_repo "$DIR" "$START" "" "$TEST" "$TO" || exit 2
     pushes="$remote $merge $up $tip $upname $range $DIR"
     project_checks=$rchecks
 else
-    if check_repo "$DIR" "$START" "project " "$TEST" && [ "$ahead" != 0 ]; then
+    if check_repo "$DIR" "$START" "project " "$TEST" "$TO" && [ "$ahead" != 0 ]; then
         pushes="$remote $merge $up $tip $upname $range $DIR"
     fi
     project_checks=$rchecks
-    if check_repo "$DIST" "$DIST_START" "distribution " "$DIST_TEST" && [ "$ahead" != 0 ]; then
+    if check_repo "$DIST" "$DIST_START" "distribution " "$DIST_TEST" "$DIST_TO" && [ "$ahead" != 0 ]; then
         pushes="${pushes:+$pushes
 }$remote $merge $up $tip $upname $range $DIST"
     fi
@@ -487,12 +587,13 @@ printf '%s\n' "$pushes" | {
         name=$(repo_name "$repo" "$upname")
         echo "pushed $name $range"
         landed="${landed:+$landed, }$name"
-        set -- "$ID" "$name" "$up" "$tip" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        if [ "$CHECKED" = 1 ]; then
-            if [ "$repo" = "$DIR" ]; then c=$project_checks; else c=$dist_checks; fi
-            set -- "$@" "$CITATION" "$c"
-        fi
-        records_push_write "$record" "$@" ||
-            echo "note the push was not recorded in $record, so actions.sh will read $name as the worker's ungranted push"
+        at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        if [ "$repo" = "$DIR" ]; then c=$project_checks; else c=$dist_checks; fi
+        for rid in $ID; do
+            set -- "$rid" "$name" "$up" "$tip" "$at"
+            [ "$CHECKED" = 0 ] || set -- "$@" "$CITATION" "$c"
+            records_push_write "$record" "$@" ||
+                echo "note the push was not recorded in $record for $rid, so actions.sh will read $name as the worker's ungranted push"
+        done
     done
 } || exit 3
