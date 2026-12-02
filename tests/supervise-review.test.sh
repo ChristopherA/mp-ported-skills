@@ -1,0 +1,136 @@
+#!/bin/sh
+# supervise-review.test.sh -- tests for the supervise skill's review.sh, the
+# loop-end review's list (#279).
+#
+# Each case builds a scratch Project with a run's commits and a findings
+# file, with a fake `gh` first on PATH that reads an issue's state from a
+# file. Touches nothing outside its own mktemp directory.
+#
+# Usage: sh tests/supervise-review.test.sh
+
+set -u
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+scripts="$root/plugins/mp-ported-skills/skills/supervise/scripts"
+work=$(mktemp -d)
+work=$(CDPATH= cd -- "$work" && pwd -P)
+trap 'command rm -rf "$work"' EXIT
+
+pass=0 fail=0
+check() { # <name> <expected> <actual>
+    if [ "$2" = "$3" ]; then
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
+        printf 'FAIL %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3"
+    fi
+}
+
+unset CLAUDE_CODE_SESSION_ATTENDED
+export CLAUDE_CONFIG_DIR="$work/config"
+mkdir -p "$CLAUDE_CONFIG_DIR"
+
+# --- fake gh: `issue view N --json state --jq .state` reads $work/closed-N
+mkdir -p "$work/bin"
+cat >"$work/bin/gh" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$work/gh-calls"
+case "\$1 \$2" in
+    "issue view") if [ -f "$work/closed-\$3" ]; then echo CLOSED; else echo OPEN; fi ;;
+    *) echo "fake gh: unexpected \$*" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$work/bin/gh"
+PATH="$work/bin:$PATH"
+if [ "$(command -v gh)" != "$work/bin/gh" ]; then
+    echo "FAIL fake gh is not first on PATH; not running the rest" >&2
+    exit 1
+fi
+
+project="$work/project"
+git init -q -b main "$project"
+commit() { git -C "$project" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; git -C "$project" rev-parse HEAD; }
+s0=$(commit start)
+a1=$(commit "first #279 change")
+a2=$(commit "second #279 change")
+b1=$(commit "the #280 change")
+findings=$(git -C "$project" rev-parse --path-format=absolute --git-path mp-capture-findings)
+out="$work/out"
+mkdir -p "$out"
+
+add() { printf '%s\n' "$1" >>"$findings"; }
+# An old run's worker, not in this run: never listed.
+add '{"time":1,"session":"00000000-old","kind":"comment","ticket":278,"body":"old run"}'
+# Worker one (#279, session 1111aaaa-...).
+add '{"time":2,"session":"1111aaaa-0000","kind":"comment","ticket":278,"body":"first wording"}'
+add '{"time":3,"session":"1111aaaa-0000","kind":"job","command":"gh issue close 279","note":""}'
+add '{"time":4,"session":"1111aaaa-0000","kind":"ticket","title":"Follow-up: read held commits","labels":["needs-triage"],"body":"Body line one.\n\nBlocked by: #279"}'
+add '{"time":5,"session":"1111aaaa-0000","kind":"job","command":"gh api --method POST '"'"'repos/{owner}/{repo}/issues/40/sub_issues'"'"' -F sub_issue_id=<new ticket id>","note":"links Follow-up: read held commits"}'
+# Worker two (#280, session 2222bbbb-...): replaces the #278 comment, writes
+# the close twice, a relabel, and a close of a ticket already closed.
+add '{"time":6,"session":"2222bbbb-0000","kind":"comment","ticket":278,"body":"second wording"}'
+add '{"time":7,"session":"2222bbbb-0000","kind":"job","command":"gh issue edit 281 --add-label ready-for-human","note":"live check left"}'
+add '{"time":8,"session":"2222bbbb-0000","kind":"job","command":"gh issue edit 281 --add-label ready-for-human","note":"live check left"}'
+add '{"time":9,"session":"2222bbbb-0000","kind":"job","command":"gh issue close 270","note":""}'
+touch "$work/closed-270"
+
+review() { sh "$scripts/review.sh" --dir "$project" --out "$out" "$@" </dev/null 2>&1; }
+
+# --- the whole list ----------------------------------------------------------
+res=$(review --ticket "279:1111aaaa:$s0:$a2" --ticket "280:2222bbbb:$a2:$b1"); rc=$?
+short() { git -C "$project" rev-parse --short "$1"; }
+check "list: exits 0" "0" "$rc"
+check "list: ranges, closes, posts, superseded, link, jobs" "ticket #279 worker 1111aaaa: $(short "$s0")..$(short "$a2"), 2 commits
+ticket #280 worker 2222bbbb: $(short "$a2")..$(short "$b1"), 1 commit
+close #279: gh issue close 279
+close #280: none, its capture wrote no close
+close #270: closed already
+post 1 ticket \"Follow-up: read held commits\" labels needs-triage (worker 1111aaaa): $out/post-1.md
+post 2 comment #278 (worker 2222bbbb): $out/post-2.md
+superseded comment #278 (worker 1111aaaa): a later worker's comment replaces it
+link post 1 under #40 (worker 1111aaaa): post.sh --link <post 1's number> --parent 40
+job (worker 2222bbbb): gh issue edit 281 --add-label ready-for-human -- live check left" "$res"
+check "list: the new ticket's body" "Body line one.
+
+Blocked by: #279" "$(command cat "$out/post-1.md")"
+check "list: the newer comment's body" "second wording" "$(command cat "$out/post-2.md")"
+check "list: an old run's line is not read" "no" "$(grep -l 'old run' "$out"/* >/dev/null 2>&1 && echo yes || echo no)"
+
+# --- a close written as the capture quotes it, and a closed ticket of the run
+command rm -f "$out"/*
+add '{"time":10,"session":"3333cccc-0000","kind":"job","command":"gh issue close '"'"'282'"'"'","note":""}'
+res=$(review --ticket "282:3333cccc:$s0:$a1"); rc=$?
+check "quoted close: read as the close" "close #282: gh issue close 282" "$(printf '%s\n' "$res" | grep '^close')"
+touch "$work/closed-282"
+res=$(review --ticket "282:3333cccc:$s0:$a1")
+check "closed ticket of the run: closed already" "close #282: closed already" "$(printf '%s\n' "$res" | grep '^close')"
+
+# --- a link whose note names no ticket the worker filed is a plain job ------
+add '{"time":11,"session":"4444dddd-0000","kind":"job","command":"gh api --method POST '"'"'repos/{owner}/{repo}/issues/40/sub_issues'"'"' -F sub_issue_id=<new ticket id>","note":"links something else"}'
+res=$(review --ticket "283:4444dddd:$s0:$a1")
+check "unmatched link: a job" "job (worker 4444dddd): gh api --method POST 'repos/{owner}/{repo}/issues/40/sub_issues' -F sub_issue_id=<new ticket id> -- links something else" \
+    "$(printf '%s\n' "$res" | grep '^job')"
+
+# --- no findings file at all --------------------------------------------------
+command mv "$findings" "$work/findings.saved"
+res=$(review --ticket "279:1111aaaa:$s0:$a2"); rc=$?
+check "no findings: the range and no close" "0 ticket #279 worker 1111aaaa: $(short "$s0")..$(short "$a2"), 2 commits
+close #279: none, its capture wrote no close" "$rc $res"
+command mv "$work/findings.saved" "$findings"
+
+# --- usage ---------------------------------------------------------------------
+res=$(review); rc=$?
+check "no ticket: refused" "1 Error: --ticket is required, once per ticket the run built" "$rc $res"
+res=$(review --ticket "279:1111aaaa:$s0"); rc=$?
+check "short ticket: refused" "1 Error: --ticket needs N:ID:START:END or N:ID:START:END:DSTART:DEND, not '279:1111aaaa:$s0'" "$rc $res"
+res=$(review --ticket "279:1111aaaa:nope:$a2"); rc=$?
+check "bad start: refused" "1 Error: --ticket '279:1111aaaa:nope:$a2': START and END must be commits in $project" "$rc $res"
+echo 'not json' >>"$findings"
+res=$(review --ticket "279:1111aaaa:$s0:$a2"); rc=$?
+check "bad line: refused" "1 Error: the findings file $findings holds a line that is not JSON" "$rc $res"
+
+# --- it changes nothing --------------------------------------------------------
+check "nothing posted or closed: only reads" "" "$(grep -v '^issue view [0-9]* --json state --jq .state$' "$work/gh-calls")"
+
+echo "supervise-review: $pass passed, $fail failed"
+[ "$fail" = 0 ]
