@@ -413,14 +413,9 @@ itself one by editing this file.
                       gh issue edit with only --parent or
                       --add-sub-issue. Not removing one (a DELETE,
                       --remove-parent, --remove-sub-issue), which no
-                      grant covers. The note says
-                      which tickets, as
-                      `- sub-issue: the supervisor's live-check moves`
-                      does. The hook checks only the action.
+                      grant covers.
        label          gh issue edit with only --add-label or
-                      --remove-label, as
-                      `- label: the supervisor's live-check relabels`
-                      grants. Not an edit that also changes another field
+                      --remove-label. Not an edit that also changes another field
                       (--title, --body, ...), which no grant covers.
      No grant covers any other gh issue edit: --title, --body, an
      assignee, a milestone or a blocked-by link.

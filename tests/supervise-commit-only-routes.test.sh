@@ -86,8 +86,28 @@ check "close.sh: no worker's granted push" no \
     "$(has "$close" "a worker whose granted push was refused")"
 check "loop: no worker's own push" no \
     "$(has "$loop" "by the worker's own push under a standing grant")"
-check "zone capture: the grant push is before #278" yes \
-    "$(has "$zone" "as a worker under a \`push\` grant did in its build turn before #278")"
+
+# Zone capture: a landed ticket's `done` with commits ahead goes to Push
+# on approval too (Capture routes), since no continuation will push it;
+# step 5 reads a branch still ahead as a declined or failed push.
+zdone=$(line "$zone" "   - **\`done\`**")
+check "zone capture done: landed and ahead goes to Push on approval" yes \
+    "$(has_in "$zdone" 'read `${CLAUDE_SKILL_DIR}/push-on-approval.md` and follow it')"
+check "zone capture done: reads the Distribution repo's branch" yes \
+    "$(has_in "$zdone" 'git -C "<distribution repo>" status -sb')"
+check "zone capture: landed means nothing left, pushed or not" yes \
+    "$(has "$zone" "when nothing is left on it for an agent, pushed or not")"
+check "zone capture step 5: ahead is a declined or failed push" yes \
+    "$(has "$zone" "still shows the branch ahead of its upstream, Push on approval was declined or failed")"
+
+# The loop goes on only when the ticket is closed or ready-for-human, since
+# a worker closes nothing.
+check "loop: the ticket is closed or ready-for-human" yes \
+    "$(has "$loop" "its ticket, unless parked, is closed or labelled \`ready-for-human\`")"
+
+# The close job is read from this worker's own lines only.
+check "push on approval: the close job is this worker's" yes \
+    "$(has_in "$waits" 'startswith($id)')"
 
 # An unattended capture's link job keeps <new ticket id> for the review
 # and proposes no place, which is #124's.

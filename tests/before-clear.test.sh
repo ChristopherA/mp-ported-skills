@@ -223,11 +223,11 @@ out=$(bc 0 issue-close "$lrepo" 2>&1); rc=$?
 check "local, issue-close, Distribution repo pushed: no note" "0 $local_line" "$rc $out"
 repo_git "$ldist" commit -q --allow-empty -m code
 out=$(bc 0 issue-close "$lrepo" 2>&1); rc=$?
-check "local, issue-close, Distribution repo ahead: a note that the close waits" "0 note: the close waits: Distribution repo $ldist holds 1 commit its upstream lacks; do not add the Closed: line, list the close with the push
+check "local, issue-close, Distribution repo ahead: a note that the close waits" "0 note: the close waits: Distribution repo $ldist holds 1 commit its upstream lacks; do not add the Closed: line; list the close with the push, or unattended write it to the findings file
 $local_line" "$rc $out"
 check "local, issue-close held: stdout is the local line alone" "$local_line" "$(bc 0 issue-close "$lrepo" 2>/dev/null)"
 out=$(bc 1 issue-close "$lrepo" 2>&1); rc=$?
-check "local, attended issue-close held: the note too" "0 note: the close waits: Distribution repo $ldist holds 1 commit its upstream lacks; do not add the Closed: line, list the close with the push
+check "local, attended issue-close held: the note too" "0 note: the close waits: Distribution repo $ldist holds 1 commit its upstream lacks; do not add the Closed: line; list the close with the push, or unattended write it to the findings file
 $local_line" "$rc $out"
 out=$(bc 0 issue-comment "$lrepo" 2>&1); rc=$?
 check "local, issue-comment with the Distribution repo ahead: no note" "0 $local_line" "$rc $out"

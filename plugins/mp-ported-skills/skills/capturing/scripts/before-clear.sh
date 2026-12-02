@@ -109,7 +109,7 @@ if [ "$rc" = 3 ]; then
         classify_distribution_sh="$SCRIPT_DIR/../../supervise/scripts/distribution.sh"
         classify_close_held "$DIR"
         [ -z "$classify_held" ] ||
-            printf 'note: the close waits: %s; do not add the Closed: line, list the close with the push\n' "$classify_held" >&2
+            printf 'note: the close waits: %s; do not add the Closed: line; list the close with the push, or unattended write it to the findings file\n' "$classify_held" >&2
     fi
     printf '%s\n' "$cited"
     exit 0

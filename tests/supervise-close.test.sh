@@ -314,8 +314,8 @@ check "plain-folder Distribution path: refused" "exit=2" "$(last "$out")"
 check "plain-folder Distribution path: gh not called" "no" "$([ -f "$work/gh-log" ] && echo yes || echo no)"
 
 # A Project that names no Distribution repo (#261): nothing is held there,
-# since the worker closes its own ticket, but a close the worker named
-# beside a push the supervisor made is settled by --pushed, once the
+# but a close that waits on the supervisor's push (from #278, one the
+# worker's capture wrote to the findings file) is settled by --pushed, once the
 # Project's own branch is even with its upstream.
 printf '## Grants\n\n- push\n- issue-close\n' >"$proj/docs/agents/supervision.md"
 g "$proj" rm -q docs/agents/distribution-repo.md

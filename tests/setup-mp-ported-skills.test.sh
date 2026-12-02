@@ -284,7 +284,7 @@ has "supervision-doc write: a worker commits only, whatever is granted (#278)" "
 has "supervision-doc write: a grant covers the supervisor" "let the
 /supervise supervisor take the action" "$(cat "$proj/docs/agents/supervision.md")"
 has "supervision-doc write: lists label" "       label          gh issue edit with only --add-label or" "$(cat "$proj/docs/agents/supervision.md")"
-has "supervision-doc write: label's example" "- label: the supervisor's live-check relabels" "$(cat "$proj/docs/agents/supervision.md")"
+check "supervision-doc write: no label example, since no worker relabels (#278)" no "$(grep -qF -- '- label: ' "$proj/docs/agents/supervision.md" && echo yes || echo no)"
 has "supervision-doc write: says what it did" "written, in project $proj" "$out"
 
 setup "$v1" "$p" --project-dir "$proj" report
