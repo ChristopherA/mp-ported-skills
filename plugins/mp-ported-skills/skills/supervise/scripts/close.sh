@@ -26,7 +26,10 @@
 #               but the close the capture wrote waits on the push the
 #               supervisor then makes; there --pushed
 #               checks the Project's own branch instead (#261), and only
-#               --pushed runs
+#               --pushed runs. With --at SHA, the loop-end review's push of
+#               the tickets before a declined one (#279): the upstream need
+#               only hold SHA, the ticket's last commit, since the declined
+#               ticket's commits after it stay local
 #   --declined  the push was declined: on a held ticket, a comment says so;
 #               on one not held, it is held as --held holds it, with a
 #               comment that the push was declined
@@ -47,7 +50,7 @@
 #   distribution  DIR names a Distribution repo (distribution.sh), or, for
 #                 --pushed, names none and DIR's own repo is checked
 #   upstream      --pushed: the Distribution repo (or DIR's) is even with
-#                 its upstream;
+#                 its upstream, or with --at, its upstream holds SHA;
 #                 the others: it holds commits its upstream lacks
 #   grant         --pushed: the Project grants issue-close, or --approved
 #                 was given (then printed as `skip grant: ...`)
@@ -83,7 +86,7 @@
 #
 # Usage:
 #   close.sh --dir DIR --id ID --ticket N|SLUG#NN
-#            (--held | --pushed [--approved] | --declined | --failed FILE)
+#            (--held | --pushed [--at SHA] [--approved] | --declined | --failed FILE)
 #            [--check]
 #
 # Exits 0 when every check passed (and, without --check, the commands ran);
@@ -106,6 +109,7 @@ OUTCOME=""
 FAILED_FILE=""
 APPROVED=0
 CHECK=0
+AT=""
 
 need_value() { [ $# -ge 2 ] || { printf 'Error: %s needs a value\n' "$1" >&2; exit 1; }; }
 fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
@@ -123,9 +127,10 @@ while [ $# -gt 0 ]; do
         --held)     set_outcome held; shift ;;
         --failed)   need_value "$@"; set_outcome failed; FAILED_FILE="$2"; shift 2 ;;
         --approved) APPROVED=1; shift ;;
+        --at)       need_value "$@"; AT="$2"; shift 2 ;;
         --check)    CHECK=1; shift ;;
         --help)
-            printf 'Usage: close.sh --dir DIR --id ID --ticket N (--held | --pushed [--approved] | --declined | --failed FILE) [--check]\n'
+            printf 'Usage: close.sh --dir DIR --id ID --ticket N (--held | --pushed [--at SHA] [--approved] | --declined | --failed FILE) [--check]\n'
             printf 'Holds a worker'\''s ticket open for the maintainer while its Distribution push waits, and closes it once the push landed.\n'
             exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 1 ;;
@@ -137,6 +142,7 @@ done
 ticket_kind "$TICKET" >/dev/null || fail "--ticket needs an issue number or a <feature-slug>#<NN> id, not '$TICKET'"
 [ -n "$OUTCOME" ] || fail "one of --held, --pushed, --declined or --failed is required"
 [ "$APPROVED" = 0 ] || [ "$OUTCOME" = pushed ] || fail "--approved goes with --pushed"
+[ -z "$AT" ] || [ "$OUTCOME" = pushed ] || fail "--at goes with --pushed"
 [ -d "$DIR" ] || fail "not a directory: $DIR"
 fail_lines=""
 if [ "$OUTCOME" = failed ]; then
@@ -198,9 +204,21 @@ fi
 
 head_line=""
 unpushed=""
+# How the close's comment names where the work landed.
+landed_at="is even with its upstream at"
 if [ -n "$REPO" ]; then
     if ! n=$(git -C "$REPO" rev-list --count '@{upstream}..HEAD' 2>/dev/null); then
         bad "upstream: $REPO has no upstream to compare with"
+    elif [ "$OUTCOME" = pushed ] && [ -n "$AT" ]; then
+        if ! at=$(git -C "$REPO" rev-parse -q --verify "$AT^{commit}"); then
+            bad "upstream: $AT is not a commit in $REPO"
+        elif git -C "$REPO" merge-base --is-ancestor "$at" '@{upstream}'; then
+            head_line=$(git -C "$REPO" log -1 --format='%h %s' "$at")
+            landed_at="holds on its upstream"
+            ok "upstream: $REPO's upstream holds $head_line"
+        else
+            bad "upstream: $REPO's upstream does not hold $(git -C "$REPO" rev-parse --short "$at"); push it first"
+        fi
     elif [ "$OUTCOME" = pushed ]; then
         if [ "$n" = 0 ]; then
             head_line=$(git -C "$REPO" log -1 --format='%h %s')
@@ -306,7 +324,7 @@ if [ "$backend" = local ]; then
             echo "closed already: $ticket_path"
             exit 0
         fi
-        printf 'Closed after %s: %s is even with its upstream at %s.\n' "$landed" "$REPO" "$head_line" >"$body"
+        printf 'Closed after %s: %s %s %s.\n' "$landed" "$REPO" "$landed_at" "$head_line" >"$body"
         ticket_set_header "$tfile" Closed "$today -- $landed at $(printf '%s' "$head_line" | cut -d' ' -f1)" &&
             comment_ticket || fail "the edit of $ticket_path failed"
         commit_ticket "Close $TICKET after the push"
@@ -393,7 +411,7 @@ if [ "$OUTCOME" = pushed ]; then
     else
         landed="the push landed" record_tag=" project"
     fi
-    printf 'Closed after %s: %s is even with its upstream at %s.\n' "$landed" "$REPO" "$head_line" >"$body"
+    printf 'Closed after %s: %s %s %s.\n' "$landed" "$REPO" "$landed_at" "$head_line" >"$body"
     if [ "$state" = CLOSED ]; then
         # Someone else closed it, so the close is not the supervisor's.
         echo "closed already: #$TICKET"

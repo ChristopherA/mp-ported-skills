@@ -390,6 +390,32 @@ check "no Distribution repo, --approved: closes" "exit=0" "$(last "$out")"
 check "no Distribution repo, --approved: closed" "closed https://github.com/o/r/issues/7" \
     "$(printf '%s\n' "$out" | grep '^closed ')"
 
+# The loop-end review's push of the tickets before a declined one (#279):
+# --at closes a ticket whose last commit is on the upstream, while the
+# declined ticket's commits after it stay local.
+g "$proj" -c commit.gpgsign=false commit -q --allow-empty -m 'First ticket'
+first=$(g "$proj" rev-parse HEAD)
+g "$proj" push -q origin main 2>/dev/null
+g "$proj" -c commit.gpgsign=false commit -q --allow-empty -m 'Declined ticket'
+declined=$(g "$proj" rev-parse HEAD)
+reset OPEN '["afk"]'
+out=$(close --pushed --approved --at "$first")
+check "at: closes with later commits local" "exit=0" "$(last "$out")"
+check "at: names the commit the upstream holds" "ok upstream: $proj's upstream holds $(g "$proj" log -1 --format='%h %s' "$first")" \
+    "$(printf '%s\n' "$out" | grep '^ok upstream')"
+check "at: the comment names it" "issue view 7 --json state,labels,url
+issue close 7 --comment Closed after the push landed: $proj holds on its upstream $(g "$proj" log -1 --format='%h %s' "$first")." \
+    "$(command cat "$work/gh-log")"
+reset OPEN '["afk"]'
+out=$(close --pushed --approved --at "$declined")
+check "at: a commit still local is refused" "fail upstream: $proj's upstream does not hold $(g "$proj" rev-parse --short "$declined"); push it first" \
+    "$(printf '%s\n' "$out" | grep '^fail upstream')"
+out=$(close --pushed --approved)
+check "at: without it, the branch must be even" "fail upstream: $proj still holds 1 commit(s) its upstream lacks; push first" \
+    "$(printf '%s\n' "$out" | grep '^fail upstream')"
+check "at: only with --pushed" "Error: --at goes with --pushed" "$(close --held --at "$first" 2>&1 | head -n 1)"
+g "$proj" push -q origin main 2>/dev/null
+
 # On a Local Markdown tracker (#234) the close is no shared action. When
 # origin's doc names Local Markdown but the working tree's names GitHub,
 # every outcome is still refused before gh runs, and grant.sh's line is
