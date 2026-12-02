@@ -1,6 +1,8 @@
 # The supervisor pushes an ungranted push on the maintainer's approval, through a checked script
 
 > Changed by ADR 0009 (#278): workers commit only, and the per-ticket push this record describes gives way to one review at the end of a loop, which lists every ticket's commits, closes, links and posts for the maintainer at once (#279).
+>
+> Changed by #279: the push runs only from that review (`supervise`'s `review.md`), never between tickets. The maintainer's yes there is the approval; a `checked-push` grant then decides only whether the push asks a second time, which it does when any `push.sh --check` line fails, and a yes to that second question pushes with `--accept-failed`. `push.sh --to` pushes up to a given commit, so a declined ticket's commits stay local, and the `closes` check fails a range holding a `Closes #N` or `Fixes #N` line, which GitHub would act on whatever the review decided. The mid-loop checked push described below is gone.
 
 A `/supervise` worker whose Project grants no push ends its turn on `Waiting on: git push ...` (#88), and the #66 hook and the ADR 0006 wrappers refuse its own push, including after the maintainer types "Push" into it: a message typed into a worker is not a grant. Until now the Report step sent the maintainer to take the push themselves, from a terminal on the Mac or with a `!` command. Neither works from a remote client, where the maintainer usually drives `/supervise` (#81), so every finished ticket stalled until they were back at the Mac (#96).
 

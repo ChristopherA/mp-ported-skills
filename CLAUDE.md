@@ -134,7 +134,7 @@ A `/supervise` worker does not edit `docs/agents/supervision.md`, even its comme
 
 ## The held close's texts
 
-When a worker names its ticket's close beside a Distribution repo push, and when it names the push alone, is written out in several texts a session reads: `launch.sh`'s grants text, the refusal in `shared-action-classify.sh`, `capturing`'s `SKILL.md` and `before-clear.sh`, and `supervise`'s `SKILL.md`, `push-on-approval.md` and `close.sh`, with ADR 0005. A change to that rule goes into each. Find them with `rg -l 'gh issue close <N>|gh issue close \$TICKET|close with the push|lists it with the push' plugins docs`. In #217, the first pass changed the grants text and `capturing` and left the hook's refusal telling a worker with unfinished work to name the close, until the review found it.
+When a worker names its ticket's close beside a Distribution repo push, and when it names the push alone, is written out in several texts a session reads: `launch.sh`'s grants text, the refusal in `shared-action-classify.sh`, `capturing`'s `SKILL.md` and `before-clear.sh`, and `supervise`'s `SKILL.md`, `review.md`, `loop.md`, `push-on-approval.md` and `close.sh`, with ADR 0005. From #279 the close runs only from the loop-end review, after the push it waits on. A change to that rule goes into each. Find them with `rg -l 'gh issue close <N>|gh issue close \$TICKET|close with the push|lists it with the push' plugins docs`. In #217, the first pass changed the grants text and `capturing` and left the hook's refusal telling a worker with unfinished work to name the close, until the review found it.
 
 ## Writing about shared actions from a worker
 
