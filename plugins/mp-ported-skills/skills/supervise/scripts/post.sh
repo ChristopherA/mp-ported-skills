@@ -43,6 +43,16 @@
 # would end the `## Comments` section), and a `file` check that the ticket file holds no uncommitted changes, and the result
 # reads `posted <action> <file> at <sha>`, recorded as `<file>@<sha>`.
 #
+# --link N --parent P links issue N under P as a sub-issue (#279), the
+# loop-end review's link of a ticket a capture filed: it reads N's id (and
+# M's, for --before M or --after M), POSTs the link, then PATCHes N's place
+# in P's order. It takes no body and no sweep, since a link has no text, and
+# only the marker check runs. The first line reads `post sub-issue: #N under
+# #P, before #M` (`after #M`, or `at the end` with neither), and the result
+# `posted sub-issue <N's url>`. A failed move after the link exits 3 with the
+# link made and recorded. Refused on a Local Markdown tracker, where a ticket
+# names its parent on its `Part of:` line.
+#
 # A post is refused in a background session (CLAUDE_CODE_SESSION_ATTENDED=0),
 # as push.sh refuses a push, though --check still runs there: there an issue
 # comment or new issue goes only on a standing grant.
@@ -52,6 +62,8 @@
 #                              | --create --title T [--folder SLUG] [--label L]...)
 #           [--repo OWNER/REPO] --body-file FILE (--sweep CMD | --no-sweep)
 #           [--check]
+#   post.sh --dir DIR --id ID --link N --parent P [--before M | --after M]
+#           [--repo OWNER/REPO] [--check]
 #
 # Exits 0 when every check passed (and, without --check, the post landed);
 # 1 on a usage error or in a background session; 2 when a check failed,
@@ -75,6 +87,10 @@ BODY=""
 SWEEP=""
 NO_SWEEP=0
 CHECK=0
+LINK=""
+PARENT=""
+BEFORE=""
+AFTER=""
 
 need_value() { [ $# -ge 2 ] || { printf 'Error: %s needs a value\n' "$1" >&2; exit 1; }; }
 while [ $# -gt 0 ]; do
@@ -92,9 +108,14 @@ while [ $# -gt 0 ]; do
         --sweep)     need_value "$@"; SWEEP="$2"; shift 2 ;;
         --no-sweep)  NO_SWEEP=1; shift ;;
         --check)     CHECK=1; shift ;;
+        --link)      need_value "$@"; LINK="${2#\#}"; shift 2 ;;
+        --parent)    need_value "$@"; PARENT="${2#\#}"; shift 2 ;;
+        --before)    need_value "$@"; BEFORE="${2#\#}"; shift 2 ;;
+        --after)     need_value "$@"; AFTER="${2#\#}"; shift 2 ;;
         --help)
             printf 'Usage: post.sh --dir DIR --id ID (--comment N|SLUG#NN | --create --title T [--folder SLUG] [--label L]...) [--repo OWNER/REPO]\n'
             printf '               --body-file FILE (--sweep CMD | --no-sweep) [--check]\n'
+            printf '       post.sh --dir DIR --id ID --link N --parent P [--before M | --after M] [--repo OWNER/REPO] [--check]\n'
             printf 'Checks a stopped worker'\''s issue comment or new issue and, without --check, posts it.\n'
             exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 1 ;;
@@ -103,6 +124,64 @@ done
 fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 [ -n "$DIR" ] || fail "--dir is required"
 [ -n "$ID" ] || fail "--id is required"
+is_number() { case "$1" in '' | *[!0-9]*) return 1 ;; esac; }
+if [ -n "$LINK" ]; then
+    { [ -z "$COMMENT" ] && [ "$CREATE" = 0 ]; } || fail "give one of --comment N, --create or --link N"
+    [ -n "$PARENT" ] || fail "--link needs --parent P"
+    is_number "$LINK" || fail "--link needs an issue number, not '$LINK'"
+    is_number "$PARENT" || fail "--parent needs an issue number, not '$PARENT'"
+    { [ -z "$BEFORE" ] || [ -z "$AFTER" ]; } || fail "give --before or --after, not both"
+    [ -z "$BEFORE$AFTER" ] || is_number "$BEFORE$AFTER" || fail "--before and --after need an issue number, not '$BEFORE$AFTER'"
+    [ -z "$BODY$SWEEP" ] && [ "$NO_SWEEP" = 0 ] || fail "--body-file goes with --comment or --create, not --link"
+    [ -z "$TITLE$LABELS$FOLDER" ] || fail "--title, --label and --folder go with --create, not --link"
+    [ -d "$DIR" ] || fail "not a directory: $DIR"
+    if [ "$CHECK" = 0 ] && [ "${CLAUDE_CODE_SESSION_ATTENDED:-1}" = 0 ]; then
+        fail "post.sh posts for the maintainer's attended session; a background session posts only on a standing grant"
+    fi
+    DIR=$(CDPATH= cd -- "$DIR" && pwd -P)
+    git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git checkout: $DIR"
+    [ "$(ticket_backend_of "$DIR")" != local ] ||
+        fail "--link links a GitHub sub-issue, and this tracker is Local Markdown, where a ticket names its parent on its Part of: line"
+    if [ -n "$BEFORE" ]; then place="before #$BEFORE"; elif [ -n "$AFTER" ]; then place="after #$AFTER"; else place="at the end"; fi
+    echo "post sub-issue: #$LINK under #$PARENT, $place"
+    marker=$(marker_path "$DIR")
+    if [ -f "$marker" ]; then
+        printf 'fail marker: worker %s still holds the checkout; stop it and release its marker first\n' "$(head -n 1 "$marker")"
+        exit 2
+    fi
+    echo "ok marker: no worker marker in the checkout"
+    [ "$CHECK" = 0 ] || exit 0
+    repo=${REPO:-'{owner}/{repo}'}
+    err=$(mktemp)
+    gh_fail() { command cat "$err" >&2; command rm -f "$err"; printf 'Error: %s\n' "$1" >&2; exit 3; }
+    # issue_json <n>: issue n as gh api prints it.
+    issue_json() { (cd "$DIR" && gh api "repos/$repo/issues/$1" </dev/null 2>"$err"); }
+    json=$(issue_json "$LINK") || gh_fail "could not read #$LINK"
+    id=$(printf '%s' "$json" | jq -r '.id // empty' 2>/dev/null)
+    [ -n "$id" ] || gh_fail "could not read #$LINK's id"
+    url=$(printf '%s' "$json" | jq -r '.html_url // empty' 2>/dev/null)
+    [ -n "$url" ] || url=no-url
+    other=""
+    if [ -n "$BEFORE$AFTER" ]; then
+        json=$(issue_json "$BEFORE$AFTER") || gh_fail "could not read #$BEFORE$AFTER"
+        other=$(printf '%s' "$json" | jq -r '.id // empty' 2>/dev/null)
+        [ -n "$other" ] || gh_fail "could not read #$BEFORE$AFTER's id"
+    fi
+    (cd "$DIR" && gh api --method POST "repos/$repo/issues/$PARENT/sub_issues" -F "sub_issue_id=$id" </dev/null >/dev/null 2>"$err") ||
+        gh_fail "the link of #$LINK under #$PARENT failed"
+    echo "posted sub-issue $url"
+    record=$(records_path "$DIR" mp-supervise-posted)
+    printf '%s %s sub-issue %s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$url" >>"$record" ||
+        echo "note the link was not recorded in $record, so record.sh will count the worker's wait for it as a human's"
+    if [ -n "$other" ]; then
+        if [ -n "$BEFORE" ]; then key=before_id; else key=after_id; fi
+        (cd "$DIR" && gh api --method PATCH "repos/$repo/issues/$PARENT/sub_issues/priority" -F "sub_issue_id=$id" -F "$key=$other" </dev/null >/dev/null 2>"$err") ||
+            gh_fail "#$LINK is linked under #$PARENT, but its move $place failed; move it by hand"
+    fi
+    command rm -f "$err"
+    exit 0
+fi
+[ -z "$PARENT$BEFORE$AFTER" ] || fail "--parent, --before and --after go with --link"
 if [ -n "$COMMENT" ] && [ "$CREATE" = 1 ]; then
     fail "give --comment N or --create, not both"
 fi

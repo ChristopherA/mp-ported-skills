@@ -49,6 +49,14 @@ done
 case "\$1 \$2" in
     "issue comment") echo "https://github.com/o/r/issues/\$3#issuecomment-77" ;;
     "issue create") echo "Creating issue in o/r" >&2; echo "https://github.com/o/r/issues/150" ;;
+    "api "*)
+        # A link's reads and writes (#279), one call a line.
+        printf '%s\n' "\$*" >>"$work/gh-api-calls"
+        case "\$*" in
+            *--method\ POST*) [ -n "\${FAKE_LINK_FAIL:-}" ] && { echo "gh: HTTP 422: already a sub-issue" >&2; exit 1; }; echo '{}' ;;
+            *--method\ PATCH*) echo '{}' ;;
+            *) n=\${2##*/}; printf '{"id": %s, "html_url": "https://github.com/o/r/issues/%s"}\n' "\$((1000 + n))" "\$n" ;;
+        esac ;;
     *) echo "fake gh: unexpected \$*" >&2; exit 1 ;;
 esac
 EOF
@@ -349,6 +357,63 @@ echo 2da1baa1 >"$(git -C "$lm" rev-parse --path-format=absolute --git-path mp-su
 out=$(lmpost --comment 'api#02' --body-file "$body" --no-sweep); rc=$?
 check "local marker: refused" "2" "$rc"
 command rm -f "$(git -C "$lm" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
+
+# --- a sub-issue link (#279) -------------------------------------------------
+# The loop-end review links a ticket a capture filed under its parent, at
+# the place the capture named. No body and no sweep: a link has no text.
+reset; command rm -f "$work/gh-api-calls"
+out=$(post --link 290 --parent 40 --before 281 --check); rc=$?
+check "check link: exits 0" "0" "$rc"
+check "check link: the action and the checks" "post sub-issue: #290 under #40, before #281
+ok marker: no worker marker in the checkout" "$out"
+check "check link: no gh call" "" "$(command cat "$work/gh-api-calls" 2>/dev/null)"
+
+out=$(post --link 290 --parent 40 --before 281); rc=$?
+check "link: exits 0" "0" "$rc"
+check "link: reads both ids, links, then moves" "api repos/{owner}/{repo}/issues/290
+api repos/{owner}/{repo}/issues/281
+api --method POST repos/{owner}/{repo}/issues/40/sub_issues -F sub_issue_id=1290
+api --method PATCH repos/{owner}/{repo}/issues/40/sub_issues/priority -F sub_issue_id=1290 -F before_id=1281" \
+    "$(command cat "$work/gh-api-calls")"
+check "link: the last line names the link" "posted sub-issue https://github.com/o/r/issues/290" "$(printf '%s\n' "$out" | tail -n 1)"
+check "link: recorded" "2da1baa1 sub-issue https://github.com/o/r/issues/290" "$(awk '{ print $1, $3, $4 }' "$record")"
+
+reset; command rm -f "$work/gh-api-calls"
+out=$(post --link 290 --parent 40 --repo o/r); rc=$?
+check "link, no place: linked at the end" "0 api repos/o/r/issues/290
+api --method POST repos/o/r/issues/40/sub_issues -F sub_issue_id=1290" "$rc $(command cat "$work/gh-api-calls")"
+check "link, no place: shown" "post sub-issue: #290 under #40, at the end" "$(printf '%s\n' "$out" | head -n 1)"
+
+reset; command rm -f "$work/gh-api-calls"
+out=$(post --link 290 --parent 40 --after 281); rc=$?
+check "link after: moves after" "0 api --method PATCH repos/{owner}/{repo}/issues/40/sub_issues/priority -F sub_issue_id=1290 -F after_id=1281" \
+    "$rc $(tail -n 1 "$work/gh-api-calls")"
+
+reset; command rm -f "$work/gh-api-calls"
+out=$( (FAKE_LINK_FAIL=1 && export FAKE_LINK_FAIL && post --link 290 --parent 40 --before 281) ); rc=$?
+check "link fails: exits 3" "3" "$rc"
+check "link fails: no move" "api --method POST repos/{owner}/{repo}/issues/40/sub_issues -F sub_issue_id=1290" "$(tail -n 1 "$work/gh-api-calls")"
+check "link fails: nothing recorded" "no" "$([ -f "$record" ] && echo yes || echo no)"
+
+reset; command rm -f "$work/gh-api-calls"
+echo 3d2d302a >"$marker"
+out=$(post --link 290 --parent 40); rc=$?
+check "link, marker: refused" "2 no" "$rc $([ -f "$work/gh-api-calls" ] && echo yes || echo no)"
+reset
+
+linkusage() { name=$1; want=$2; shift 2
+    out=$(post "$@"); rc=$?
+    check "$name: refused" "1 Error: $want" "$rc $out"
+}
+linkusage "link, no parent" "--link needs --parent P" --link 290
+linkusage "link, both places" "give --before or --after, not both" --link 290 --parent 40 --before 1 --after 2
+linkusage "link and comment" "give one of --comment N, --create or --link N" --link 290 --parent 40 --comment 139 --body-file "$body" --no-sweep
+linkusage "link, a body" "--body-file goes with --comment or --create, not --link" --link 290 --parent 40 --body-file "$body"
+linkusage "link, not a number" "--link needs an issue number, not 'api#02'" --link 'api#02' --parent 40
+linkusage "parent, not a number" "--parent needs an issue number, not 'x'" --link 290 --parent x
+linkusage "place without link" "--parent, --before and --after go with --link" --comment 139 --parent 40 --body-file "$body" --no-sweep
+out=$(lmpost --link 2 --parent 1); rc=$?
+check "local link: refused" "1 Error: --link links a GitHub sub-issue, and this tracker is Local Markdown, where a ticket names its parent on its Part of: line" "$rc $out"
 
 echo "supervise-post: $pass passed, $fail failed"
 [ "$fail" = 0 ]
