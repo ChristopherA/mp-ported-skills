@@ -599,7 +599,7 @@ elif ! waits=$(jq -rs --argjson p "$(printf '%s' "$worker" | jq -c '.prompts // 
         # worker made no push of its own: the supervisor finishes that
         # worker and leaves the push to the continuation, asking nobody
         # (#131). A worker that pushed had landed its work, so its zone
-        # capture'"'"'s push goes to Push on approval, which asks.
+        # capture'"'"'s push goes to the loop-end review, which asks.
         # The transcript adds two waits the timeline may hold no blocked
         # entry for (#86), each counted once when one is stamped from 5
         # seconds before it: a turn end with a Waiting on: line, up to the

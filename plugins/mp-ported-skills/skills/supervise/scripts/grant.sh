@@ -20,9 +20,9 @@
 # sub-issue links an issue under a parent or reorders a parent's sub-issues
 # (#162), through gh api or with gh issue edit's --parent or
 # --add-sub-issue alone (#202), and never unlinks one; label adds or removes a label with gh issue edit, and changes no
-# other field (#184). checked-push lets the supervisor's Push on approval
-# push a settled worker's commits with no question when every push.sh check
-# passes and no file changed is prose (#188); it covers no push of the
+# other field (#184). checked-push lets the supervisor push the commits the
+# maintainer approved in the loop-end review (#279) with no second question
+# when every push.sh check passes and no file changed is prose (#188); it covers no push of the
 # worker's own, and no command maps to it. The first
 # match wins; its whole bullet text (action, and the note if any) is the citation.
 #

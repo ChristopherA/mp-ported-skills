@@ -364,7 +364,7 @@ repo_git "$dist" commit -q --allow-empty -m 'the ticket code'
 last_says 'Waiting on: gh issue close 90'
 run_as 'blocked input needed'
 not_routine "a granted close, Distribution ahead" \
-    "the issue-close grant waits: Distribution repo $dist_real holds 1 commit its upstream lacks; Push on approval closes the ticket after the push"
+    "the issue-close grant waits: Distribution repo $dist_real holds 1 commit its upstream lacks; the loop-end review closes the ticket after the push"
 repo_git "$dist" push -q origin main 2>/dev/null
 run_as 'blocked input needed'
 check "a granted close, Distribution pushed" "0 rule grant issue-close: the worker's own ticket, after its work is pushed" \

@@ -46,12 +46,19 @@ watching.md|## Watching
 report-states.md|- **`moved`**
 stop-refused.md|whether to run it again
 distribution.md|one path line, relative to the Project repo
-launch.md|which carries a line telling the worker to read each file once'
+launch.md|which carries a line telling the worker to read each file once
+review.md|## Review'
 
 printf '%s\n' "$moved" | while IFS='|' read -r file heading; do
     if [ -f "$dir/$file" ]; then e=yes; else e=no; fi
     echo "$file exists:$e"
-    echo "$file read from SKILL.md:$(contains "$skill" "read \`\${CLAUDE_SKILL_DIR}/$file\`")"
+    # Push on approval and Post on approval are read from the review
+    # (review.md, #279), which SKILL.md reads.
+    case $file in
+        push-on-approval.md | post-on-approval.md) reader="$dir/review.md" ;;
+        *) reader=$skill ;;
+    esac
+    echo "$file read from SKILL.md:$(contains "$reader" "read \`\${CLAUDE_SKILL_DIR}/$file\`")"
     echo "$file heading left SKILL.md:$(contains "$skill" "$heading")"
     # Each ${CLAUDE_...} the file uses is explained in it, since only
     # SKILL.md has them filled in; the shell does not set them.
@@ -129,7 +136,7 @@ loop_end=$(line_no "$loop" '## Loop end')
 check "loop.md captures between tickets before next.sh" yes "$(before "$between" "$next_cmd")"
 check "loop.md names the Report step's own capture" yes \
     "$(contains "$loop" "(Capturing this session, \`SKILL.md\`)")"
-final=$(line_no "$loop" '3. **Capture.** After the final report')
+final=$(line_no "$loop" '4. **Capture.** After the final report')
 check "loop.md keeps the final capture in Loop end" yes "$(before "$loop_end" "$final")"
 check "the final capture covers what changed since the last ticket's" yes \
     "$(contains "$loop" 'covering only what changed since the capture after the last ticket')"

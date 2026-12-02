@@ -4,10 +4,9 @@
 # supervisor route takes (anything but a push, a post or a live check),
 # #244.
 #
-# When the work is settled (the branch even with its upstream, and the
-# Distribution repo's, and the ticket closed or relabelled), the run ends
-# with finish.sh as for `done`, and the blocked command is listed for the
-# maintainer in the report and the loop summary. When it is not, the block
+# When the work is settled (committed, in the Project and any Distribution
+# repo), the run ends with finish.sh as for `done`, and the blocked command
+# goes to the loop-end review as a job (#279). When it is not, the block
 # is reported with `claude attach` as before. This checks the route in
 # SKILL.md's Capture step 3, report-states.md, zone-capture.md (per the
 # Capture routes rule) and loop.md. Reads only files in this checkout.
@@ -43,33 +42,30 @@ before() { # <a> <b> -- yes when both are set and a < b
 }
 
 head_unrouted="**\`blocked input needed\`** on any other shared action no grant covers"
-settled="the branch even with its upstream"
-dist="\`git -C \"<distribution repo>\" status -sb\`"
-closed="the ticket is closed or labelled \`ready-for-human\`"
-listed="list the blocked command among the actions waiting on the maintainer"
+# From #279 the work is settled when it is committed: the push and the
+# ticket's close wait for the loop-end review, so neither is read here.
+settled="\`git -C \"<project folder>\" status --porcelain\` prints nothing"
+dist="with a Distribution repo, that repo's too"
+to_review="carry the command, and any other"
 
 # SKILL.md's Capture step 3.
 cap=$(line "$skill" "   - $head_unrouted")
 check "Capture's step 3 has the unrouted route" yes "$(has_in "$cap" "$head_unrouted")"
-check "the route checks the branch is even" yes "$(has_in "$cap" "$settled")"
+check "the route checks the work is committed" yes "$(has_in "$cap" "$settled")"
 check "the route checks a Distribution repo too" yes "$(has_in "$cap" "$dist")"
-check "the route checks the ticket" yes "$(has_in "$cap" "$closed")"
-check "settled work ends with finish.sh as for done" yes \
-    "$(has_in "$cap" "end the run with \`finish.sh\` (Finishing, above) as for \`done\`")"
-check "the blocked command is listed for the maintainer" yes "$(has_in "$cap" "$listed")"
-check "the command is in the report and the loop summary" yes \
-    "$(has_in "$cap" "in this run's report and, with \`--loop\`, the loop summary")"
+check "the route no longer reads the ticket's state" no "$(has_in "$cap" "ready-for-human")"
+check "the route no longer needs the branch even" no "$(has_in "$cap" "even with its upstream")"
+check "settled work carries the command to the review" yes \
+    "$(has_in "$cap" "carry the command, and any other its message names, to the review as a job, and go on as for \`done\`")"
 check "unsettled work is still reported with claude attach" yes \
     "$(has_in "$cap" "Otherwise the work is not settled: report the block as the Report step says for \`blocked input needed\`, with \`claude attach ID\`, the worker left running")"
-check "another wait in the message goes first" yes \
-    "$(has_in "$cap" "When the capture's message also names a wait a bullet above takes")"
 check "Capture's route comes before Any other state" yes \
     "$(before "$(lineno "$skill" "   - $head_unrouted")" "$(lineno "$skill" "   - **Any other state**: the Report step for that state.")")"
 
-# Finishing names the new settled end.
+# Finishing names the settled end.
 fin=$(line "$skill" "A settled run (")
-check "Finishing counts the unrouted capture block as settled" yes \
-    "$(has_in "$fin" "a capture's block with no route and its work settled (Capture's step 3)")"
+check "Finishing counts a capture block with committed work as settled" yes \
+    "$(has_in "$fin" "a capture's block on a shared action with its work committed (Capture's step 3)")"
 
 # report-states.md leaves the settled case to Capture's step 3.
 blk=$(line "$states" "Leave the worker running, and its marker in place. Report any")
@@ -83,38 +79,25 @@ check "report-states still reports an unsettled one" yes \
 # zone-capture.md gets the same route.
 zcap=$(line "$zone" "   - $head_unrouted")
 check "zone capture has the unrouted route" yes "$(has_in "$zcap" "$head_unrouted")"
-check "zone route holds only when the work has landed" yes \
-    "$(has_in "$zcap" "the work has landed and is settled")"
-check "zone route checks the branch is even" yes "$(has_in "$zcap" "$settled")"
+check "zone route checks the work is committed" yes "$(has_in "$zcap" "$settled")"
 check "zone route checks a Distribution repo too" yes "$(has_in "$zcap" "$dist")"
-check "zone route checks the ticket" yes "$(has_in "$zcap" "and the ticket closed or labelled \`ready-for-human\`")"
-check "zone route refuses an open ticket the capture calls done" yes \
-    "$(has_in "$zcap" "A ticket still open with another label is not settled, whatever the capture's report says")"
-check "zone route carries a second wait to the run's report" yes \
-    "$(has_in "$zcap" "carry this command to the run's report")"
+check "zone route carries the command to the review" yes "$(has_in "$zcap" "$to_review")"
 check "zone route goes on to step 4" yes "$(has_in "$zcap" "go on to step 4")"
-check "zone route lists the blocked command" yes "$(has_in "$zcap" "$listed")"
 check "zone route reports an unsettled one with no continuation" yes \
     "$(has_in "$zcap" "Otherwise \`SKILL.md\`'s Report step for \`blocked input needed\`, with \`claude attach ID\` and no continuation")"
 check "zone route comes before Any other state" yes \
     "$(before "$(lineno "$zone" "   - $head_unrouted")" "$(lineno "$zone" "   - **Any other state**")")"
 
-# loop.md counts it as settled and lists the command in the summary.
+# loop.md counts it as settled, and the review's leftovers carry the command.
 settle=$(line "$loop" "A ticket's run goes on to the next only when")
-check "loop settles on an unrouted capture block with settled work" yes \
-    "$(has_in "$settle" "one ending on an action no route takes, with its work settled and the command listed for the maintainer, included")"
-summary=$(line "$loop" "each ticket the loop ran, built or parked, in order")
-check "loop summary lists the blocked command" yes \
-    "$(has_in "$summary" "any command its capture blocked on that no route takes, waiting on the maintainer")"
-
-waiting=$(line "$loop" "   - each push, merge or issue close waiting on the maintainer")
-check "loop summary's waiting list holds the blocked command" yes \
-    "$(has_in "$waiting" "and each command a capture blocked on that no route takes")"
-human=$(line "$loop" "**List what waits on the human.**")
-check "Loop end's waiting list holds the blocked command" yes \
-    "$(has_in "$human" "and each command a capture blocked on that no route takes, for a run finished with its work settled")"
-check "loop's stop list does not end on a settled unrouted block" yes \
-    "$(has_in "$settle" "(and other than a capture's unrouted block with its work settled, which settles as above)")"
+check "loop settles on a capture block with committed work" yes \
+    "$(has_in "$settle" "or to \`blocked input needed\` on a shared action with its work committed")"
+stops=$(line "$loop" "Any other outcome ends the loop at that ticket")
+check "loop's stop list ends only on uncommitted work" yes \
+    "$(has_in "$stops" "a block on a shared action with the work not committed")"
+waiting=$(line "$loop" "   - each push, close, post, link or job the review left waiting on the maintainer")
+check "loop summary's waiting list holds the review's leftovers" yes \
+    "$(has_in "$waiting" "with the command that takes it in a fenced code block")"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

@@ -5,10 +5,10 @@
 #
 # A worker's turn and its capture now end `done` with the work committed
 # and unpushed, and no `Waiting on:` line for the push or the close. So
-# Capture's step 3 sends a `done` whose branch is ahead of its upstream to
-# Push on approval, and the report names the findings file. Push on
-# approval closes the ticket after its push when the capture wrote the
-# close to the findings file, not only when a `needs` line named it. The
+# Capture's step 3 holds a `done` run's work for the loop-end review
+# (#279), and the report names the findings file. Push on approval, run
+# from the review, closes the ticket after its push when the capture wrote
+# the close to the findings file, not only when a `needs` line named it. The
 # texts that said a worker pushes or closes under a grant say it no
 # longer does, and an unattended capture's link job keeps its placeholder
 # and proposes no place. Reads only files in this checkout.
@@ -43,17 +43,17 @@ has_in() { if printf '%s\n' "$1" | grep -qF -- "$2"; then echo yes; else echo no
 # has <file> <fixed string> -- yes or no
 has() { if grep -qF -- "$2" "$1"; then echo yes; else echo no; fi; }
 
-# Capture's step 3: a `done` capture with the branch ahead goes to Push on
-# approval, in either repo; with both even, to the Report step.
+# Capture's step 3: a `done` capture's work is held for the review at the
+# run's end (#279): nothing is pushed now, and the Report step ends it.
 done_route=$(line "$skill" "   - **\`done\`**")
-check "capture done: reads the Project's branch" yes \
-    "$(has_in "$done_route" 'git -C "<project folder>" status -sb')"
-check "capture done: reads the Distribution repo's branch" yes \
-    "$(has_in "$done_route" 'git -C "<distribution repo>" status -sb')"
-check "capture done: ahead goes to Push on approval" yes \
-    "$(has_in "$done_route" 'read `${CLAUDE_SKILL_DIR}/push-on-approval.md` and follow it')"
-check "capture done: even goes to the Report step" yes \
-    "$(has_in "$done_route" "With both even, the Report step for \`done\`")"
+check "capture done: held for the review" yes \
+    "$(has_in "$done_route" 'wait for the review when the run ends (read `${CLAUDE_SKILL_DIR}/review.md` then)')"
+check "capture done: pushes nothing now" yes \
+    "$(has_in "$done_route" "Push nothing, close nothing and post nothing now")"
+check "capture done: no Push on approval" no \
+    "$(has_in "$done_route" 'push-on-approval.md')"
+check "capture done: the Report step" yes \
+    "$(has_in "$done_route" "the Report step for \`done\`, with no second capture")"
 check "capture done: no longer needs nothing waiting on a push" no \
     "$(has "$skill" "with nothing waiting on a push")"
 
@@ -69,9 +69,9 @@ check "push on approval: defines the close that waits" yes \
 check "push on approval: reads the findings file" yes \
     "$(has_in "$waits" 'capturing/scripts/findings.sh" --dir "<project folder>" path')"
 check "push on approval: the hold reads it" yes \
-    "$(has "$poa" "2. With a Distribution repo, when the ticket's close waits, hold")"
+    "$(has "$poa" "2. With a Distribution repo, for each ticket whose close waits, hold")"
 check "push on approval: the Distribution close reads it" yes \
-    "$(has "$poa" "and the ticket's close waits, close the ticket:")"
+    "$(has "$poa" "and the ticket's close waits and was approved, close the ticket")"
 check "push on approval: the Project close reads it" yes \
     "$(has "$poa" "When the push landed (its \`pushed\` line) and the ticket's close waits, close")"
 check "push on approval: no worker's granted push" no \
@@ -87,22 +87,25 @@ check "close.sh: no worker's granted push" no \
 check "loop: no worker's own push" no \
     "$(has "$loop" "by the worker's own push under a standing grant")"
 
-# Zone capture: a landed ticket's `done` with commits ahead goes to Push
-# on approval too (Capture routes), since no continuation will push it;
-# step 5 reads a branch still ahead as a declined or failed push.
+# Zone capture: a landed ticket's `done` is held for the review, as
+# Capture's is; step 5 launches no continuation and holds its commits.
 zdone=$(line "$zone" "   - **\`done\`**")
-check "zone capture done: landed and ahead goes to Push on approval" yes \
-    "$(has_in "$zdone" 'read `${CLAUDE_SKILL_DIR}/push-on-approval.md` and follow it')"
-check "zone capture done: reads the Distribution repo's branch" yes \
-    "$(has_in "$zdone" 'git -C "<distribution repo>" status -sb')"
+check "zone capture done: landed work is held for the review" yes \
+    "$(has_in "$zdone" 'Work that has landed is held for the review when the run ends (read `${CLAUDE_SKILL_DIR}/review.md` then)')"
+check "zone capture done: pushes nothing now" yes \
+    "$(has_in "$zdone" "push nothing now")"
 check "zone capture: landed means nothing left, pushed or not" yes \
     "$(has "$zone" "when nothing is left on it for an agent, pushed or not")"
-check "zone capture step 5: ahead is a declined or failed push" yes \
-    "$(has "$zone" "still shows the branch ahead of its upstream, Push on approval was declined or failed")"
+check "zone capture step 5: landed commits are held" yes \
+    "$(has "$zone" "its commits are held for the review, with the Project's HEAD now as the ticket's \`<end>\`")"
 
-# The loop goes on only when the ticket is closed or ready-for-human, since
-# a worker closes nothing.
-check "loop: the ticket is closed or ready-for-human" yes \
+# The loop goes on over held work, and reads a ticket whose close waits as
+# held, so it neither builds it again nor waits on it (#279).
+check "loop: work held, not landed" yes \
+    "$(has "$loop" "its work is settled and held (#279)")"
+check "loop: a held ticket is one whose capture wrote its close" yes \
+    "$(has "$loop" "The ticket is **held** when its capture wrote its close")"
+check "loop: no closed-or-ready-for-human condition" no \
     "$(has "$loop" "its ticket, unless parked, is closed or labelled \`ready-for-human\`")"
 
 # The close job is read from this worker's own lines only.

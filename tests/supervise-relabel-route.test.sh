@@ -8,10 +8,10 @@
 # the capture's live-check step already takes the relabel and the reorder
 # on one question, so the Report step sends the capture rather than leaving
 # the worker running. This checks that route in SKILL.md, that a capture
-# waiting on the live check and on a push or a post reaches the live-check
-# question in SKILL.md and zone-capture.md, that routine-answers.md leaves
-# the block to the Report step, and that loop.md counts a capture ending on
-# the live check as settled. Reads only files in this checkout.
+# waiting on the live check, a push or a post carries each to the loop-end
+# review in SKILL.md and zone-capture.md (#279), that routine-answers.md
+# leaves the block to the Report step, and that loop.md holds a ticket whose
+# capture wrote its live check. Reads only files in this checkout.
 #
 # Usage: sh tests/supervise-relabel-route.test.sh
 
@@ -67,39 +67,26 @@ when=$(line "$skill" "- **When:**")
 check "Capture runs after the relabel block" yes \
     "$(has_in "$when" "the post-push \`ready-for-human\` relabel of the worker's own ticket")"
 
-# A capture waiting on a push and the live check reaches the live check:
-# the needs line holds only the last Waiting on line.
-both="names \`live-check.sh --apply N\` as well"
-push=$(line "$skill" "   - **\`blocked input needed\`** on a \`git push\` no grant covers")
-check "Capture's push route names the second wait" yes "$(has_in "$push" "$both")"
-check "Capture's push route defers to the live check" yes \
-    "$(has_in "$push" "take the \`live-check.sh\` bullet below instead")"
-live=$(line "$skill" "   - **\`blocked input needed\`** on \`live-check.sh --apply N\`")
-check "Capture's live-check route says how a push is seen" yes \
-    "$(has_in "$live" "When a \`git push\` also waits (the capture's message names one, or")"
-check "Capture's live check comes before finish.sh" yes \
-    "$(has_in "$live" "Push on approval first, up to its step 6")"
-check "Capture's live-check route sees a Distribution push" yes \
-    "$(has_in "$live" "with a Distribution repo \`git -C \"<distribution repo>\" status -sb\` shows that one ahead")"
-check "Capture's live-check route ends with step 6, a post, or done" yes \
-    "$(has_in "$live" "Then Push on approval's step 6 when it ran; or else, when the capture's message names a \`gh issue comment\` or \`gh issue create\` no grant covers, Post on approval")"
-post=$(line "$skill" "   - **\`blocked input needed\`** on a \`gh issue comment\` or \`gh issue create\`")
-check "Capture's post route names the second wait" yes "$(has_in "$post" "$both")"
-check "Capture's post route defers to the live check" yes \
-    "$(has_in "$post" "take the \`live-check.sh\` bullet below instead, which posts after the live check")"
-zpush=$(line "$zone" "   - **\`blocked input needed\`** on a \`git push\`")
-check "the zone capture's push route names the second wait" yes "$(has_in "$zpush" "$both")"
-check "the zone capture's push route defers to the live check" yes \
-    "$(has_in "$zpush" "take the \`live-check.sh\` bullet below")"
-zlive=$(line "$zone" "   - **\`blocked input needed\`** on \`live-check.sh --apply N\`")
-check "the zone capture's live check comes before finish.sh" yes \
-    "$(has_in "$zlive" "up to its step 6")"
-check "the zone capture's live-check route posts before step 4" yes \
-    "$(has_in "$zlive" "Post on approval (read \`\${CLAUDE_SKILL_DIR}/post-on-approval.md\` and follow it), whose last step runs \`finish.sh\` in place of step 4")"
-zpost=$(line "$zone" "   - **\`blocked input needed\`** on a \`gh issue comment\` or \`gh issue create\`")
-check "the zone capture's post route names the second wait" yes "$(has_in "$zpost" "$both")"
-check "the zone capture's post route defers to the live check" yes \
-    "$(has_in "$zpost" "take the \`live-check.sh\` bullet above, which posts after the live check")"
+# From #279, a capture waiting on a push, a post or the live check, from a
+# worker launched before #278, is settled: one bullet carries every command
+# its message names to the loop-end review, since the needs line holds only
+# the last Waiting on line, and nothing is pushed, posted or relabelled
+# before the review asks.
+waits=$(line "$skill" "   - **\`blocked input needed\`** on a \`git push\`, a \`gh issue comment\` or \`gh issue create\`, or \`live-check.sh --apply N\`")
+check "Capture has one route for a push, a post and the live check" yes \
+    "$(has_in "$waits" "from a worker launched before #278")"
+check "Capture's route carries every named command to the review" yes \
+    "$(has_in "$waits" "Carry every command its message names (the \`needs\` line holds only the last \`Waiting on:\` line) to the review as a job")"
+check "Capture's route goes on as for done" yes "$(has_in "$waits" "go on as for \`done\`")"
+check "Capture's route runs live-check.sh from this plugin" yes \
+    "$(has_in "$waits" "A \`live-check.sh\` command runs from this plugin with \`--dir \"<project folder>\"\`")"
+check "Capture has no separate live-check route" no \
+    "$(has_in "$(line "$skill" "   - **\`blocked input needed\`** on \`live-check.sh --apply N\`")" "live-check")"
+zwaits=$(line "$zone" "   - **\`blocked input needed\`** on a \`git push\`, a \`gh issue comment\` or \`gh issue create\`, or \`live-check.sh --apply N\`")
+check "the zone capture carries every named command to the review" yes \
+    "$(has_in "$zwaits" "carry every command the capture's message names to the review as a job waiting on the maintainer")"
+check "the zone capture reads a live check as landed work" yes \
+    "$(has_in "$zwaits" "A capture that names \`live-check.sh --apply N\` has landed the work.")"
 
 # Routine answers' not-routine exit leaves a settled route to the Report step.
 exit2=$(line "$routine" "- **Exit 2**")
@@ -108,15 +95,13 @@ check "a not-routine block goes on by the Report step" yes \
 check "claude attach only for a block reported to the maintainer" yes \
     "$(has_in "$exit2" "for one they report to the maintainer, add \`claude attach ID\`")"
 
-# loop.md counts an ordinary capture ending on the live check as settled.
-settle=$(line "$loop" "A ticket's run goes on to the next only when")
-check "loop settles on the relabel block" yes \
-    "$(has_in "$settle" "the post-push \`ready-for-human\` relabel of its own ticket")"
-check "loop settles on a capture ending on the live check" yes \
-    "$(has_in "$settle" "its capture ran (Capture, in \`SKILL.md\`; a parked worker's own, before its park comment), one ending on \`live-check.sh --apply N\` included")"
-
-check "loop goes on past the relabel and the live check" yes \
-    "$(has_in "$settle" "other than that push, that relabel, or a capture's issue comment, new issue or live check")"
+# loop.md holds a ticket whose capture wrote its close or its live check,
+# so the next ticket neither rebuilds it nor waits on it (#279).
+held=$(line "$loop" "The ticket is **held** when")
+check "loop holds a ticket whose capture wrote its live check" yes \
+    "$(has_in "$held" "its capture wrote its close (\`gh issue close N\`) or its \`live-check.sh --apply N\` to the findings file")"
+check "loop holds a pre-#278 worker's named wait too" yes \
+    "$(has_in "$held" "named one on a \`Waiting on:\` line")"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

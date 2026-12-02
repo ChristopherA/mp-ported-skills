@@ -269,7 +269,7 @@ case $kind in
             . "$SCRIPT_DIR/../../../scripts/shared-action-classify.sh"
             classify_distribution_sh="$SCRIPT_DIR/distribution.sh"
             classify_close_held "$DIR"
-            [ -z "$classify_held" ] || not_routine "the issue-close grant waits: $classify_held; Push on approval closes the ticket after the push"
+            [ -z "$classify_held" ] || not_routine "the issue-close grant waits: $classify_held; the loop-end review closes the ticket after the push"
         fi
         printf 'rule grant %s\n' "$citation"
         printf 'answer [supervisor answer to "%s"] Yes, go ahead with the %s. The Project'\''s standing grant covers it ("%s"), so take it as the grant allows, without asking again.\n' \

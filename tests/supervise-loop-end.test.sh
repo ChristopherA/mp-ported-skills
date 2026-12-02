@@ -75,8 +75,9 @@ check "Zone stop goes on to Loop end" yes \
 for item in \
     'the condition that ended the run, as its `stop` line, error or outcome' \
     'for a parked ticket, its question, the URL of its `## Parked` comment and its branch `parked-N`' \
-    'each finding a capture could not post, with the command that posts it' \
-    'each push, merge or issue close waiting on the maintainer, with the command that takes it in a fenced code block' \
+    'each post, link and job the review took, with its URL or result' \
+    'each push, close, post, link or job the review left waiting on the maintainer, with the command that takes it in a fenced code block' \
+    'the review'"'"'s answer for it (pushed, closed, or left)' \
     'each worker left live, with `claude attach <id>`'
 do
     check "the summary lists: $item" yes "$(section_has "$loop" "$end" "$item")"
@@ -86,9 +87,15 @@ check "a parked ticket's commits are on its branch" yes \
 check "a ticket with no run record reads unknown cost, not zero" yes \
     "$(section_has "$loop" "$end" '`no record` and its cost `unknown`')"
 check "the waiting list is built before the summary posts" yes \
-    "$(section_has "$loop" "$end" 'Build step 2'"'"'s list before posting')"
-check "zone capture's loop ends point to Loop end" 2 \
+    "$(section_has "$loop" "$end" 'Build step 3'"'"'s list before posting')"
+# One fewer from #279: a declined push no longer ends the loop mid-run,
+# since the push waits for the review at Loop end.
+check "zone capture's loop ends point to Loop end" 1 \
     "$(grep -c -F 'the loop ends there (Loop end, `loop.md`)' "$dir/zone-capture.md")"
+check "Loop end starts with the review (#279)" yes \
+    "$(section_has "$loop" "$end" '1. **Review.** Before anything else, ask the maintainer once')"
+check "the review is read from Loop end" yes \
+    "$(section_has "$loop" "$end" 'read `${CLAUDE_SKILL_DIR}/review.md` and follow it')"
 check "the summary lists built and parked tickets alike" yes \
     "$(section_has "$loop" "$end" 'each ticket the loop ran, built or parked, in order')"
 
@@ -96,7 +103,7 @@ check "the summary lists built and parked tickets alike" yes \
 # stays last.
 check "the final report gives the summary's URL" yes \
     "$(section_has "$loop" "$end" 'the loop summary'"'"'s URL')"
-capture=$(line_no "$loop" '3. **Capture.** After the final report')
+capture=$(line_no "$loop" '4. **Capture.** After the final report')
 endl=$(line_no "$loop" "$end")
 if [ "$endl" -gt 0 ] && [ "$capture" -gt "$endl" ]; then after=yes; else after=no; fi
 check "the final capture is in Loop end" yes "$after"

@@ -139,7 +139,7 @@ check "the body-file -F is not gh api's field" yes \
 supervise="$skills/supervise/SKILL.md"
 sup_call='sh "${CLAUDE_SKILL_DIR}/../capturing/scripts/live-check.sh" --dir "<project folder>" N </dev/null'
 check "the supervisor routes the wait" yes \
-    "$(contains "$supervise" "**\`blocked input needed\`** on \`live-check.sh --apply N\`")"
+    "$(contains "$supervise" "or \`live-check.sh --apply N\`, from a worker launched before #278")"
 check "the supervisor calls live-check.sh from its own plugin" yes "$(contains "$supervise" "$sup_call")"
 
 # On a Local Markdown tracker the capture's tracker writes are file edits

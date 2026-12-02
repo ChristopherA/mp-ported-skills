@@ -19,7 +19,6 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 skills="$root/plugins/mp-ported-skills/skills"
 supervise="$skills/supervise/SKILL.md"
 # Sections only some runs reach live beside SKILL.md (#135).
-push="$skills/supervise/push-on-approval.md"
 loop="$skills/supervise/loop.md"
 
 pass=0 fail=0
@@ -53,8 +52,10 @@ check "the reading goes in the worker's report" yes \
     "$(contains "$supervise" "put the line it prints in that worker's report")"
 check "a session with no reading reports the reason" yes \
     "$(contains "$supervise" "report that line as it reads, never a number in its place")"
-check "Push on approval's report carries the glance" yes \
-    "$(contains "$push" "for the shared actions, the glance and the run record")"
+# A settled run's glance is finish.sh's, after the capture: the push waits
+# for the review at the run's end (#279).
+check "a settled run's report carries the glance" yes \
+    "$(contains "$supervise" "(for a settled run, \`finish.sh\` runs it, after the capture)")"
 # The Loop's final report lists the reading for each ticket.
 check "the final report lists each ticket's reading" yes \
     "$(contains "$loop" "its outcome, the supervisor's glance line at its end, its commits")"
