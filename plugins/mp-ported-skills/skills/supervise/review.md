@@ -38,14 +38,14 @@ The run's tickets are every ticket a worker of this run settled, built or parked
    sh "${CLAUDE_SKILL_DIR}/scripts/push.sh" --dir "<project folder>" --id "<ID> ..." --start <first start> [--to <end>] --sweep "<sweep command>" --test "<test command>" [--checked | --accept-failed] </dev/null
    ```
 
-   Pass only the approved tickets' ids. The exits, a refusal, and a Distribution repo's hold, push and decline are as Push on approval says. When the push did not land, close nothing and link nothing that depends on it; go on to the posts.
+   Pass only the approved tickets' ids. With a Distribution repo, first hold each approved ticket whose close waits (Push on approval's step 2), after the answer and before the push, and mark each declined one with `close.sh --declined` (its step 3). The exits and a refusal are as Push on approval says. When the push did not land, close nothing and link nothing that depends on it; go on to the posts.
 5. **Close.** For each approved ticket whose close its capture wrote, after its commits landed, run with its `<end>`:
 
    ```sh
    sh "${CLAUDE_SKILL_DIR}/scripts/close.sh" --dir "<project folder>" --id <ID> --ticket <N> --pushed --at <end> --approved </dev/null
    ```
 
-   `--at` checks that the upstream holds the ticket's last commit, since after a partial push the branch is ahead of its upstream; with a Distribution repo, `close.sh` reads that repo, so pass `--at <dist end>`. `--approved` stands for the maintainer's answer in step 3. A close the review listed for a ticket the run did not build goes the same way, with the id of the worker whose capture wrote it and no `--at`. The exits are Push on approval's step 4.
+   `--at` checks that the upstream holds the ticket's last commit, since after a partial push the branch is ahead of its upstream; with a Distribution repo, `close.sh` reads that repo, so pass `--at <dist end>`. `--approved` stands for the maintainer's answer in step 3. A close the review listed for a ticket the run did not build goes the same way, with the id of the worker whose capture wrote it and `--at <first start>` (with a Distribution repo, `--at <first dist start>`), a commit the upstream already holds, since after a partial push the branch is never even with its upstream. The exits are Push on approval's step 4.
 6. **Post.** Each approved post, in its order, with its body file, as Post on approval says (read `${CLAUDE_SKILL_DIR}/post-on-approval.md`), with no question of its own: step 3 asked it. Note each new ticket's number from its `posted issue-create <url>` line.
 7. **Link.** Each approved link, once its ticket exists, with that number:
 

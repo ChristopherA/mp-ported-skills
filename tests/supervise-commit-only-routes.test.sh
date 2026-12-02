@@ -69,7 +69,9 @@ check "push on approval: defines the close that waits" yes \
 check "push on approval: reads the findings file" yes \
     "$(has_in "$waits" 'capturing/scripts/findings.sh" --dir "<project folder>" path')"
 check "push on approval: the hold reads it" yes \
-    "$(has "$poa" "2. With a Distribution repo, for each ticket whose close waits, hold")"
+    "$(has "$poa" "2. With a Distribution repo, for each ticket whose close waits and was approved in the review, hold #N first, after the answer and before the push")"
+check "push on approval: nothing is held before the review's question (#279)" yes \
+    "$(has "$poa" "Nothing is held before the review's question, since nothing is posted before it is answered (#279)")"
 check "push on approval: the Distribution close reads it" yes \
     "$(has "$poa" "and the ticket's close waits and was approved, close the ticket")"
 check "push on approval: the Project close reads it" yes \
