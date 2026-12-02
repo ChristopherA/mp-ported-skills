@@ -176,6 +176,8 @@ A script that makes a commit for the session, as `capturing`'s `local-tracker.sh
 
 Build a JSON value from a shell string with `jq -n --arg`, as `fixed_nums` in `resuming`'s `state.sh` does. `jq -R` on empty stdin prints nothing, so a later `--argjson` of that value fails, and a script that goes on after the failure reports empty results as if they were real.
 
+Inside a jq filter, `.` is rebound by every pipe and by the argument of `startswith`, `contains` and `select`, so `$ids[] | select($e.session | startswith(.))` compares the session with itself and matches every line. Bind the outer value first (`$ids[] as $id | select($e.session | startswith($id))`). And `capture(...)?` on no match yields nothing, not `null`, so `select(f == null)` drops the row instead of keeping it: wrap it, `first(... | capture(...) | .n) // null`. In #279 both slips in `review.sh` passed jq without an error and showed only as wrong lists in its test.
+
 A jq regex that must match at the start of any line of a multi-line string, such as a heading inside an issue comment, puts `(?m)` inline: `test("(?m)^## Agent Brief")`. A `"m"` flag does not make `^` match after a newline, in jq or in the gojq that `gh --jq` runs, so a heading below a comment's first line is missed with exit 0. Give the fixture a line before the heading: #228's first filter passed checks whose fixtures all put it first.
 
 ## Walking command_segments
@@ -218,7 +220,7 @@ A session's cost is its transcript's last `cost-state` row: `totalCostUSD` and, 
 
 `supervise`'s `zone-capture.md` step 3 routes a zone capture's watch by the same blocks as Capture's step 3 in `SKILL.md`. A route added to one goes into the other in the same change, or a supervisor that reaches the other file finds the block unrouted: #194 gave Capture its `live-check.sh --apply N` route, and a zone capture that ended on it in the #133 run fell to "any other state" until #197.
 
-The watch's `needs` line holds only a capture's last `Waiting on:` line, and a capture can wait on several actions. So each route for a block says what to do when the capture's message also names another wait, and a route whose last step runs `finish.sh` (Push on approval, Post on approval) is entered only after every other wait has been asked. In #204, the push route and then the post route each dropped a live check that waited beside them.
+The watch's `needs` line holds only a capture's last `Waiting on:` line, and a capture can wait on several actions. So each route for a block says what to do when the capture's message also names another wait. From #279 every route carries each command the message names to the loop-end review as a job, so none is taken mid-run and none is dropped; before it, in #204, the push route and then the post route each dropped a live check that waited beside them.
 
 A route that tells the supervisor to watch again while the worker waits on something outside the session (a signing prompt, a maintainer's answer) gets a test of that second watch while the wait still holds, not only after it clears. The second watch's stall check reads a transcript held steady by the wait as a hang: #196's first build ran `watch.sh --after` again for a pending signature, and the spec review found that watch would have returned `hang`, routed to `claude attach`, after 30 minutes of an unanswered prompt.
 
