@@ -174,7 +174,7 @@ check "record: the whole record" "## Supervised run of #56
 - turn ended: 2026-09-29T06:14:24Z, 13 min after launch
 - reported: 2026-09-29T06:15:24Z, 1 min after the turn ended
 - watch: unknown, no watch return recorded at or after the turn ended
-- approval waits: none
+- approval waits: none in this record; the review at the run's end gives its own wait on its review: line
 - API calls: 5, 3 by the worker and 2 by its subagents
 - tokens and cost: claude-haiku-4-5-20251001 20k tokens \$0.02; claude-sonnet-5 28.0M tokens \$8.43; \$8.45 in all
 - turns:
@@ -514,7 +514,7 @@ check "record: a recorded job" "## Supervised run of #56
 - turn ended: 2026-09-30T05:46:26Z, under a minute after launch
 - reported: 2026-09-30T05:47:26Z, 1 min after the turn ended
 - watch: unknown, no watch return recorded at or after the turn ended
-- approval waits: none
+- approval waits: none in this record; the review at the run's end gives its own wait on its review: line
 - API calls: 2, 2 by the worker and 0 by its subagents
 - tokens and cost: claude-sonnet-5 147k tokens \$0.31; \$0.31 in all
 - turns:
@@ -831,7 +831,7 @@ out=$(record --now 2026-09-29T06:41:00Z)
 check "transcript waits: a Waiting on: line with no block is a wait" \
     "2 waits on a human (AskUserQuestion: Next step; Waiting on: git push origin main), 1 question answered in the worker" \
     "$(field 'human interventions' "$out")"
-check "approval waits: none" "none" "$(field 'approval waits' "$out")"
+check "approval waits: none points at the review" "none in this record; the review at the run's end gives its own wait on its review: line" "$(field 'approval waits' "$out")"
 pushed=$(git -C "$repo" rev-parse --path-format=absolute --git-path mp-supervise-pushed)
 printf '%s\n' "c2a368ee origin/main $start $start 2026-09-29T06:40:00Z" >"$pushed"
 out=$(record --now 2026-09-29T06:41:00Z)

@@ -26,9 +26,9 @@
 #                            maintainer's answer, which waits on a human
 #                            leaves out (#86). A run's loop-end review
 #                            (review.md) comes after its records are
-#                            posted, so a record lists none of its wait;
-#                            the review's own `review:` line gives it, once
-#                            for the run (#276)
+#                            posted, so a record lists none of its wait,
+#                            and with no approval says so; the review's own
+#                            `review:` line gives it, once for the run (#276)
 #   API calls                distinct requests in the worker's transcript
 #                            and its subagents'
 #   tokens and cost          by model, from the worker transcript's last
@@ -590,6 +590,8 @@ if [ -n "$ID" ]; then
             print $2, kind
         }' "$posted"
         push_approvals
+    # granted-close is kept for the waits it clears; only the approval
+    # waits field and the reported line leave it out.
     } | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z (post|link|close|granted-close|push|checked-push)$')
 fi
 approvals_json=$(jq -cn --arg t "$approvals" '[$t | splits("\n") | select(. != "") | split(" ") | {at: .[0], kind: .[1]}]')
@@ -810,7 +812,9 @@ jq -rn --arg id "$ID" --arg session "$SESSION" --arg model "$model" --arg launch
                      else "returned \($wret.epoch - $e | span) after the turn ended, at \($wret.at) (\($wret.state)); reported \(($now | epoch) - $wret.epoch | span) after the watch returned" end)"),
       (select($hand | not)
        | "- approval waits: \(if $w.calls == null then "unknown"
-                              elif ($ap | length) == 0 then "none"
+                              # The record is posted before the review (#279),
+                              # so say where its wait is (#276).
+                              elif ($ap | length) == 0 then "none in this record; the review at the run'"'"'s end gives its own wait on its review: line"
                               else [$ap[] | "\(if .span == null then "unknown time" else .span | span end) before the \(if .kind == "checked-push" then "checked push" else "\(.kind) on approval" end) at \(.at)"]
                                    | join("; ") end)"),
       "- API calls: \(if $w.calls == null then "unknown"

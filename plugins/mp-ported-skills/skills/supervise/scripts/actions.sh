@@ -130,8 +130,10 @@
 # Distribution push (#186) is listed as
 #   issue-close by the supervisor after the Distribution push landed: <url>
 # and one closed after a push of the Project's own repo, in a Project with
-# no Distribution repo (its record line ends `project`, #261), as
+# no Distribution repo (its record line's fifth field is `project`, #261), as
 #   issue-close by the supervisor after the push landed: <url>
+# A close the maintainer approved (close.sh --approved) has ` approved`
+# after those, which record.sh reads and this listing does not (#276).
 #
 # On a Local Markdown tracker (#235), where a tracker write is a commit of a
 # ticket file and no shared action (docs/adr/0008), each commit in
