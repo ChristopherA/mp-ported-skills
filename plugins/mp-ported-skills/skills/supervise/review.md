@@ -28,6 +28,8 @@ The run's tickets are every ticket a worker of this run settled, built or parked
    - **None**: take nothing. Every commit stays local and every item waits; list them in the report and the loop summary, with the command that takes each.
 
    Take only an explicit answer given in this session. With no answer, take nothing.
+
+   Time the review: read `date -u +%Y-%m-%dT%H:%M:%SZ` just before this question, as its `asked`, and again once the maintainer has answered, as its `answered`, and count the questions it puts, this one with each of Pick's and step 4's second one. This is the run's one wait on the maintainer for its shared actions, counted once for the run, not per ticket (#276): each ticket's run record was posted by its `finish.sh` before the review, so its approval waits hold none of it. The final report, and Loop end's summary, give it as `review: asked <asked>, answered <answered>, <span between them> waiting on the maintainer, <K> question(s), <All, Pick or None>`, or `review: not answered, asked <asked>`.
 4. **Push.** Push the approved tickets' commits: up to the last approved ticket's `<end>`, which is HEAD when every ticket was approved. Below HEAD add `--to <end>` (with a Distribution repo, `--dist-to <dist end>`): `push.sh` prints an `ok to:` line naming how many commits stay local, and a test line that fails, since the suite would run on the commits that stay. Check again with the push's options:
    - Every check line `ok` and the Project grants `checked-push`: push with `--checked`, with no second question.
    - Every check line `ok` without the grant: push, on the maintainer's answer in step 3.
@@ -56,4 +58,4 @@ The run's tickets are every ticket a worker of this run settled, built or parked
    It links the ticket at the end of the parent's order and prints `posted sub-issue <url>`. Placing it elsewhere is #124's. Exit 3: report gh's error.
 8. **Jobs.** Each approved job, in the Project folder, as its command is written, one Bash call each, after the last one's result. A job that is a push or a close is the push or close above: do not run it again. A plugin update runs after the push that bumped the version (Push on approval's step 5). A job the permission check refuses is reported, not routed around.
 
-Report each item's outcome: pushed with its range, closed with its URL, posted or linked with its URL, run, declined, or left with the command that takes it. Loop end's summary (`loop.md`) and the final report carry the same list.
+Report the `review:` line from step 3, then each item's outcome: pushed with its range, closed with its URL, posted or linked with its URL, run, declined, or left with the command that takes it. Loop end's summary (`loop.md`) and the final report carry the same line and list.

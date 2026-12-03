@@ -24,7 +24,11 @@
 #                            it came after the worker's last turn end before
 #                            it with no background agents pending: the
 #                            maintainer's answer, which waits on a human
-#                            leaves out (#86)
+#                            leaves out (#86). A run's loop-end review
+#                            (review.md) comes after its records are
+#                            posted, so a record lists none of its wait;
+#                            the review's own `review:` line gives it, once
+#                            for the run (#276)
 #   API calls                distinct requests in the worker's transcript
 #                            and its subagents'
 #   tokens and cost          by model, from the worker transcript's last
