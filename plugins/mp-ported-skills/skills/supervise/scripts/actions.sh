@@ -13,10 +13,15 @@
 #   branch <remote/branch> pushed by someone else: holds the worker's commits
 #                                      each such branch the worker did not
 #                                      push (the maintainer's terminal, or a
-#                                      plain push by the supervisor)
+#                                      plain push by the supervisor); a
+#                                      `note` instead when the worker's main
+#                                      turn, after its first prompt, is not
+#                                      in the transcripts read
 #   command <status> ungranted: <cmd>  each Bash call in the worker's
-#                                      transcript, or a subagent's, that is
-#                                      a shared action
+#                                      transcripts, its job's sessionId and,
+#                                      when it differs, its resumeSessionId,
+#                                      or their subagents', that is a shared
+#                                      action
 #   protected-file <change> ungranted: <path>
 #                                      each protected file added, changed,
 #                                      removed or committed since the record
@@ -541,10 +546,12 @@ grant_label() {
 }
 
 sid=""
+rsid=""
 if [ ! -f "$job" ]; then
     note "no job state for $ID under $CLAUDE_CONFIG_DIR/jobs, so its PRs, issues and commands were not read"
 elif ! children=$(jq -r '.children // [] | .[] | "\(.kind) \(.id) ungranted: \(.href // "")"' "$job" 2>/dev/null) ||
-    ! sid=$(jq -r '.sessionId // empty' "$job" 2>/dev/null); then
+    ! sid=$(jq -r '.sessionId // empty' "$job" 2>/dev/null) ||
+    ! rsid=$(jq -r '.resumeSessionId // empty' "$job" 2>/dev/null); then
     note "job state $job could not be read, so its PRs, issues and commands were not read"
     sid=""
 else
@@ -558,16 +565,38 @@ fi
 commands=""
 worker_pushes=""
 unread=""
+main_read=""
 [ -n "$sid" ] || unread=yes
 
+# main_turn <transcript>: whether it holds the worker's main turn, an
+# assistant row after its first typed prompt and before the next (#284).
+# A transcript with no typed prompt counts any assistant row.
+main_turn() {
+    jq -e -s '
+        [.[] | if .type == "assistant" then "a"
+               elif .type == "user" and (.isMeta // false | not)
+                    and (.origin.kind? != "task-notification")
+                    and (.message.content | if type == "string" then true
+                         else any(.[]?; objects | .type == "text") end) then "p"
+               else empty end] | join("")
+        | if test("p") then test("^[^p]*p[^p]*a") else test("a") end' "$1" >/dev/null 2>&1
+}
+
 if [ -n "$sid" ]; then
-    if main=$(transcript_of "$sid"); then
-        set -- "$main" "$(transcript_subagents_dir "$main")"/*.jsonl
-    else
-        note "no transcript for session $sid under $CLAUDE_CONFIG_DIR/projects, so its commands were not read"
-        unread=yes
-        set --
-    fi
+    # A worker resumed after a /clear keeps its first session in sessionId
+    # and the latest in resumeSessionId (#284); both are read, each with its
+    # subagents. The main turn is in the first.
+    [ "$rsid" != "$sid" ] || rsid=""
+    set --
+    for s in "$sid" ${rsid:+"$rsid"}; do
+        if main=$(transcript_of "$s"); then
+            [ "$s" != "$sid" ] || ! main_turn "$main" || main_read=yes
+            set -- "$@" "$main" "$(transcript_subagents_dir "$main")"/*.jsonl
+        else
+            note "no transcript for session $s under $CLAUDE_CONFIG_DIR/projects, so its commands were not read"
+            unread=yes
+        fi
+    done
     for t in "$@"; do
         [ -f "$t" ] || continue
         if ! rows=$(calls "$t"); then
@@ -575,6 +604,11 @@ if [ -n "$sid" ]; then
             unread=yes
             continue
         fi
+        # A subagent's turn is one the worker started, so its rows show the
+        # worker's turns were read.
+        case $t in
+            */subagents/*) ! jq -e -s 'any(.type == "assistant")' "$t" >/dev/null 2>&1 || main_read=yes ;;
+        esac
         oldIFS=$IFS
         IFS='
 '
@@ -677,7 +711,13 @@ if commits=$(git -C "$DIR" rev-list "$START..HEAD" 2>/dev/null); then
             continue
         fi
         if [ -z "$unread" ] && ! printf '%s\n' "$worker_pushes" | grep -qxF -e '*' -e "${b#*/}"; then
-            add "branch $b pushed by someone else: holds the worker's commits"
+            # A worker whose main turn is not in what was read may have
+            # pushed in it, so no one is named (#284).
+            if [ -n "$main_read" ]; then
+                add "branch $b pushed by someone else: holds the worker's commits"
+            else
+                note "branch $b holds the worker's commits and no push of the worker's to it was read, but the worker's main turn was not in its transcripts, so who pushed it is not known"
+            fi
             continue
         fi
         grant_label push

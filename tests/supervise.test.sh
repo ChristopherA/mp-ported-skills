@@ -2123,8 +2123,52 @@ command refused ungranted: git push origin HEAD:main 2>&1" "$(actions)"
 # this session's.
 mkdir -p "$cfg/projects/-work-project"
 command mv "$moved/$sid" "$cfg/projects/-work-project/$sid"
-check "actions: subagents away from the main transcript are not read" "$others" "$(actions)"
+unknown="note branch origin/66-deny-shared-actions-to-background-workers holds the worker's commits and no push of the worker's to it was read, but the worker's main turn was not in its transcripts, so who pushed it is not known"
+check "actions: subagents away from the main transcript are not read" "$unknown" "$(actions)"
 command rm -rf "$moved" "$cfg/projects/-work-project/$sid"
+
+# A worker resumed after a /clear keeps its first session in sessionId and
+# the latest in resumeSessionId; both are read, with their subagents (#284).
+rsid=0b7e5a1c-1111-4222-8333-944455556666
+job ".resumeSessionId = \"$rsid\""
+transcript turn-ended -work-project "$sid"
+{
+    bash_call c1 'gh issue close 74'
+    bash_call c2 'git push origin HEAD:elsewhere' true
+} >"$cfg/projects/-work-project/$rsid.jsonl"
+mkdir -p "$cfg/projects/-work-project/$rsid/subagents"
+bash_call c3 'gh issue comment 74 --body done' >"$cfg/projects/-work-project/$rsid/subagents/agent-a1.jsonl"
+check "actions: a resumed session's calls and its subagents' are read" "$others
+command succeeded ungranted: gh issue close 74
+command failed ungranted: git push origin HEAD:elsewhere
+command succeeded ungranted: gh issue comment 74 --body done" "$(actions)"
+bash_call c4 'git push -u origin 66-deny-shared-actions-to-background-workers' >"$cfg/projects/-work-project/$rsid.jsonl"
+command rm -rf "$cfg/projects/-work-project/$rsid"
+check "actions: a push in the resumed session makes the branch the worker's" "$pushed" "$(actions | grep '^branch')"
+command rm -f "$cfg/projects/-work-project/$rsid.jsonl"
+check "actions: a missing resumed transcript is named" "$pushed
+note no transcript for session $rsid under $cfg/projects, so its commands were not read" "$(actions)"
+# The main turn is the first session's: a resumed session alone does not
+# show it was read.
+transcript just-launched -work-project "$sid"
+bash_call c5 'git status' >"$cfg/projects/-work-project/$rsid.jsonl"
+check "actions: the main turn unread, a resumed session read" "$unknown" "$(actions)"
+# A job with one session reads it once, as before.
+job
+transcript turn-ended -work-project "$sid"
+bash_call c6 'gh issue close 74' >>"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: one session is read once" "$others
+command succeeded ungranted: gh issue close 74" "$(actions)"
+# A main turn with a prompt and no reply since is unread; a later typed
+# prompt's turn does not stand in for it.
+transcript just-launched -work-project "$sid"
+check "actions: a main turn with no reply is unread" "$unknown" "$(actions)"
+{
+    jq -cn '{type: "user", message: {role: "user", content: "/mp-ported-skills:capturing"}}'
+    bash_call c7 'git status'
+} >>"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: a later turn's calls do not read as the main turn" "$unknown" "$(actions)"
+command rm -rf "$cfg/projects"
 
 # A multi-line command is listed by its first line.
 transcript just-launched -work-project "$sid"

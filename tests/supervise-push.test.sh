@@ -258,7 +258,12 @@ mkdir -p "$CLAUDE_CONFIG_DIR/jobs/3fb49286"
 printf '{"sessionId": "s1", "children": []}\n' >"$CLAUDE_CONFIG_DIR/jobs/3fb49286/state.json"
 protect "$project" 3fb49286
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/p"
-: >"$CLAUDE_CONFIG_DIR/projects/p/s1.jsonl"
+# The worker's main turn, with no push in it: a transcript with none reads
+# as unread (#284), and the branch as a note.
+{
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"/implement #1"}}'
+    printf '%s\n' '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}'
+} >"$CLAUDE_CONFIG_DIR/projects/p/s1.jsonl"
 check "actions: the supervisor's push, not the worker's" \
     "branch origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits" \
     "$(sh "$scripts/actions.sh" --id 3fb49286 --dir "$project" --start "$start" </dev/null)"
