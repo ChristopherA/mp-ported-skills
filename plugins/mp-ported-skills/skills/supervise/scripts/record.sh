@@ -104,7 +104,10 @@
 #                            the Project's, then the Distribution repo's
 #                            in DIST_START..HEAD, each after its own start
 #                            (#216). With no --dist-start, the Distribution
-#                            part says it was not counted
+#                            part says it was not counted. It ends `, held
+#                            for review` when this worker's capture wrote
+#                            the ticket's close or its `live-check.sh
+#                            --apply` to the findings file (#280)
 #   parked                   only for a parked worker (#158): the question
 #                            from the last turn end whose text has a
 #                            `Parked:` line, and its local branch parked-N
@@ -702,6 +705,23 @@ elif state=$(cd "$PROJECT" && gh issue view "$TICKET" --json state --jq .state <
 else
     note "gh issue view $TICKET failed, so the ticket's state was not read"
     ticket="ticket #$TICKET state unknown"
+fi
+# A worker whose capture wrote its ticket's close, or its live check, to the
+# findings file finished the ticket, and the close waits for the loop-end
+# review (#279). The outcome says `held for review`, which run-start.sh
+# reads to tell a finished run's unpushed commits from one to continue
+# (#280). Only this worker's lines count, by session id as review.sh reads
+# them, and only a command naming this ticket.
+if [ -z "$SESSION" ] && findings=$(records_path "$PROJECT" mp-capture-findings) && [ -f "$findings" ]; then
+    if held=$(jq -rs --arg id "$ID" --arg n "$TICKET" '
+        ($n | gsub("(?<c>[.*+?()\\[\\]{}|^$\\\\])"; "\\\(.c)")) as $re
+        | any(.[]; (.session // "" | startswith($id)) and .kind == "job"
+              and ((.command // "") | test("^gh issue close \\x27?" + $re + "\\x27?$")
+                   or test("live-check\\.sh( .*)? --apply( .*)? \\x27?" + $re + "\\x27?$")))' "$findings" 2>/dev/null); then
+        [ "$held" = true ] && ticket="$ticket, held for review"
+    else
+        note "the findings file $findings could not be read, so whether the ticket's close is held for review was not read"
+    fi
 fi
 
 # A parked worker's work, on its local branch parked-N (#158), or

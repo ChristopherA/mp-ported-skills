@@ -314,6 +314,36 @@ check "record: no timeline, waits unknown" "unknown waits, 1 message typed into 
 check "record: no timeline, named" "- note: no timeline for c2a368ee under $cfg/jobs, so its waits on a human were not read" \
     "$(printf '%s\n' "$out" | grep '^- note: no timeline')"
 
+# A ticket whose capture wrote its close, or its live check, to the findings
+# file is finished and held for the loop-end review (#280): the outcome says
+# so, for run-start.sh to tell it from a run left to continue. Only this
+# worker's lines and this ticket's commands count.
+findings=$(git -C "$repo" rev-parse --path-format=absolute --git-path mp-capture-findings)
+finding() { # <session> <command> -- one job line
+    jq -nc --arg s "$1" --arg c "$2" '{time: 1, session: $s, kind: "job", command: $c, note: "n"}'
+}
+setup
+finding c2a368ee-full-id 'gh issue close 56' >"$findings"
+check "held: the worker's close" "2 commits after $short, PR #72, ticket #56 CLOSED, held for review" "$(field outcome "$(record)")"
+finding c2a368ee-full-id "gh issue close '56'" >"$findings"
+check "held: a quoted close" "2 commits after $short, PR #72, ticket #56 CLOSED, held for review" "$(field outcome "$(record)")"
+finding c2a368ee-full-id 'sh /p/skills/capturing/scripts/live-check.sh --apply 56' >"$findings"
+check "held: the worker's live check" "2 commits after $short, PR #72, ticket #56 CLOSED, held for review" "$(field outcome "$(record)")"
+finding c2a368ee-full-id 'sh /p/live-check.sh --apply --dir /p 56' >"$findings"
+check "held: a live check with --dir" "2 commits after $short, PR #72, ticket #56 CLOSED, held for review" "$(field outcome "$(record)")"
+{ finding 0ther000 'gh issue close 56'; finding c2a368ee 'gh issue close 57'; finding c2a368ee 'sh /p/live-check.sh 56'
+  finding c2a368ee 'gh issue close 560'; finding c2a368ee 'sh /p/live-check.sh --apply 156'
+  jq -nc '{time: 1, session: "c2a368ee", kind: "comment", ticket: 56, body: "gh issue close 56"}'; } >"$findings"
+check "held: another worker's close, another ticket's, a check without --apply, a comment" \
+    "2 commits after $short, PR #72, ticket #56 CLOSED" "$(field outcome "$(record)")"
+printf 'not json\n' >"$findings"
+out=$(record)
+check "held: a findings file that is not JSON, not held" "2 commits after $short, PR #72, ticket #56 CLOSED" "$(field outcome "$out")"
+check "held: a findings file that is not JSON, named" \
+    "- note: the findings file $findings could not be read, so whether the ticket's close is held for review was not read" \
+    "$(printf '%s\n' "$out" | grep '^- note: the findings')"
+command rm -f "$findings"
+
 setup
 out=$( (export FAKE_GH_FAIL=1; record) )
 check "record: ticket state unread" "2 commits after $short, PR #72, ticket #56 state unknown" "$(field outcome "$out")"
