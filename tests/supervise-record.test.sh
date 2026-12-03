@@ -1006,6 +1006,7 @@ check "dist: commits only in the Distribution repo" \
     "no commits after $pshort in the Project repo, 2 commits after $dshort in the Distribution repo, PR #72, ticket #56 CLOSED" \
     "$(field outcome "$out")"
 check "dist: no note when both repos are counted" "" "$(printf '%s\n' "$out" | grep '^- note: .*Distribution')"
+check "dist: --dist-start reaches actions.sh (#166)" "" "$(printf '%s\n' "$out" | grep 'branches of Distribution repo')"
 repo_git "$dproj" commit -q --allow-empty -m "worker's project commit"
 check "dist: commits in both repos" \
     "1 commit after $pshort in the Project repo, 2 commits after $dshort in the Distribution repo, PR #72, ticket #56 CLOSED" \
@@ -1028,13 +1029,15 @@ out=$(drecord)
 check "dist: no --dist-start, outcome says not counted" \
     "1 commit after $pshort in the Project repo, Distribution repo commits not counted (no --dist-start), PR #72, ticket #56 CLOSED" \
     "$(field outcome "$out")"
-check "dist: no --dist-start, a note" "1" "$(printf '%s\n' "$out" | grep -c '^- note: .*--dist-start')"
+check "dist: no --dist-start, a note" "1" "$(printf '%s\n' "$out" | grep -c '^- note: .*--dist-start.*commits')"
+check "dist: no --dist-start, actions.sh's note on its branches" "1" "$(printf '%s\n' "$out" | grep -c '^- note: no --dist-start, so the branches')"
 # A --dist-start that is not a commit there: unknown, with a note.
 out=$(drecord --dist-start "$pstart")
 check "dist: a bad --dist-start, outcome unknown" \
     "1 commit after $pshort in the Project repo, commits unknown in the Distribution repo, PR #72, ticket #56 CLOSED" \
     "$(field outcome "$out")"
-check "dist: a bad --dist-start, a note" "1" "$(printf '%s\n' "$out" | grep -c '^- note: .*Distribution repo')"
+check "dist: a bad --dist-start, a note" "1" "$(printf '%s\n' "$out" | grep -c '^- note: .*Distribution repo.*commits were not counted')"
+check "dist: a bad --dist-start, actions.sh's note on its branches" "1" "$(printf '%s\n' "$out" | grep -c '^- note: .*Distribution repo.*branches were not read')"
 # A Distribution repo path that is a plain folder inside another repo is
 # not counted as that repo: unknown, with a note.
 echo plain >"$dproj/docs/agents/distribution-repo.md"

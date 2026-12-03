@@ -384,9 +384,71 @@ mkdir -p "$CLAUDE_CONFIG_DIR/jobs/3fb49286" "$CLAUDE_CONFIG_DIR/projects/p"
 printf '{"sessionId": "s1", "children": []}\n' >"$CLAUDE_CONFIG_DIR/jobs/3fb49286/state.json"
 protect "$project" 3fb49286
 : >"$CLAUDE_CONFIG_DIR/projects/p/s1.jsonl"
-check "dist push: actions.sh names the Project's branch as the supervisor's push" \
-    "branch origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits" \
+dactions() { # [dir] -- actions.sh for worker 3fb49286 with both starts
+    sh "$scripts/actions.sh" --id 3fb49286 --dir "${1:-$project}" --start "$start" --dist-start "$dist_start" </dev/null 2>&1
+}
+check "dist push: actions.sh names each repo's branch as the supervisor's push (#166)" \
+    "branch origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits
+branch distribution:origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits" \
+    "$(dactions)"
+check "dist push: with no --dist-start, the Distribution repo's branches are a note" \
+    "branch origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits
+note no --dist-start, so the branches of Distribution repo $dist were not read" \
     "$(sh "$scripts/actions.sh" --id 3fb49286 --dir "$project" --start "$start" </dev/null)"
+check "dist push: a --dist-start that is no commit there is a note" \
+    "branch origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits
+note git rev-list nosuchrev..HEAD failed in Distribution repo $dist, so its branches were not read" \
+    "$(sh "$scripts/actions.sh" --id 3fb49286 --dir "$project" --start "$start" --dist-start nosuchrev </dev/null)"
+# The Distribution repo is the one the launch checked (#164), read from the
+# launch record in the Project's main git folder even from a worktree cwd:
+# a copy, with one more remote branch holding the commits, is the launch's,
+# while origin still names $dist.
+command cp -R "$dist" "$work/launched$n"
+git -C "$work/launched$n" update-ref refs/remotes/origin/extra "$dist_head"
+printf 'distribution %s\n' "$work/launched$n" >"$dist_record"
+git -C "$project" worktree add -q --detach "$work/dactions-wt" HEAD 2>/dev/null
+check "dist push: the launch's Distribution repo, read from a worktree cwd" \
+    "branch origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits
+branch distribution:origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits
+branch distribution:origin/extra holds the worker's commits and no push of the worker's to it was read, but the worker's main turn was not in its transcripts, so who pushed it is not known" \
+    "$(dactions "$work/dactions-wt" | sed 's/^note //')"
+git -C "$project" worktree remove --force "$work/dactions-wt"
+printf 'distribution %s\n' "$dist" >"$dist_record"
+
+# A Distribution branch holding the worker's commits that nobody recorded,
+# and that no call of the worker's pushed: someone else's push.
+new_dist
+repo_git "$dist" push -q origin main 2>/dev/null
+{
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"<command-name>/mattpocock-skills:implement</command-name>"}}'
+    printf '%s\n' '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}'
+} >"$CLAUDE_CONFIG_DIR/projects/p/s1.jsonl"
+protect "$project" 3fb49286
+check "dist: an unrecorded push is someone else's" \
+    "branch distribution:origin/main pushed by someone else: holds the worker's commits" \
+    "$(dactions)"
+# A push the worker's own call made in the Distribution repo is the
+# worker's, past the hook and the wrappers: its branch line cites
+# distribution-push, and the command is listed. The push URL is the
+# network, so the hook reads the push as a shared action (#94).
+git -C "$dist" remote set-url --push origin https://example.invalid/d.git
+{
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"<command-name>/mattpocock-skills:implement</command-name>"}}'
+    jq -cn --arg c "git -C $dist push origin main" \
+        '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: "d1", name: "Bash", input: {command: $c}}]}}'
+    jq -cn '{type: "user", message: {role: "user", content: [{type: "tool_result", tool_use_id: "d1", is_error: false, content: "ok"}]}}'
+} >"$CLAUDE_CONFIG_DIR/projects/p/s1.jsonl"
+check "dist: the worker's own push is its branch's, cited as distribution-push" \
+    "branch distribution:origin/main ungranted: holds the worker's commits
+command succeeded ungranted: git -C $dist push origin main" \
+    "$(dactions)"
+# A Project with no Distribution repo refuses --dist-start, as push.sh and
+# record.sh do.
+new_project
+out=$(sh "$scripts/actions.sh" --id 3fb49286 --dir "$project" --start "$start" --dist-start "$start" </dev/null 2>&1)
+check "dist: --dist-start with no Distribution repo is refused" \
+    "1 Error: --dist-start given, but $project names no Distribution repo" "$? $out"
+: >"$CLAUDE_CONFIG_DIR/projects/p/s1.jsonl"
 
 # The launch record's Distribution repo is checked and pushed, not the one
 # origin names by then (#164): a copy of the repo, with its own remote, is
@@ -913,16 +975,17 @@ distribution:origin/main checked-push ok distribution marker" \
     "$(pushed_record | awk -F "$TAB" '{ split($1, a, " "); split($3, c, ":"); print a[2], a[6], c[1] }')"
 printf '{"sessionId": "s1", "children": []}\n' >"$CLAUDE_CONFIG_DIR/jobs/3fb49286/state.json"
 protect "$project" 3fb49286
-out=$(sh "$scripts/actions.sh" --id 3fb49286 --dir "$project" --start "$start" </dev/null)
+out=$(dactions)
 check "checked dist push: actions.sh lists both pushes" "branch origin/main pushed by the supervisor under checked-push
 branch distribution:origin/main pushed by the supervisor under checked-push" \
     "$(printf '%s\n' "$out" | sed 's/ (checked-push.*//')"
-# A later unmarked Distribution push (on the maintainer's yes) leaves no
-# checked line, and no blank line in its place.
+# A later unmarked Distribution push (on the maintainer's yes) is named as
+# one, read from the Distribution repo's branch (#166), with no blank line.
 printf '3fb49286 distribution:origin/main %s %s 2026-10-24T00:00:00Z\n' "$dist_head" "$dist_head" \
     >>"$(git -C "$project" rev-parse --path-format=absolute --git-path mp-supervise-pushed)"
-out=$(sh "$scripts/actions.sh" --id 3fb49286 --dir "$project" --start "$start" </dev/null; echo end)
-check "checked dist push, then an unmarked one: only the Project's line" "branch origin/main pushed by the supervisor under checked-push
+out=$(dactions; echo end)
+check "checked dist push, then an unmarked one: the maintainer's approval" "branch origin/main pushed by the supervisor under checked-push
+branch distribution:origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits
 end" "$(printf '%s\n' "$out" | sed 's/ (checked-push.*//')"
 
 new_dist

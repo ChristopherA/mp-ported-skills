@@ -17,6 +17,11 @@
 #                                      `note` instead when the worker's main
 #                                      turn, after its launch prompt, is not
 #                                      in the transcripts read
+#   branch distribution:<remote/branch> ...
+#                                      the same, with the same labels, for
+#                                      each remote-tracking branch in the
+#                                      Project's Distribution repo holding a
+#                                      commit in DIST_START..HEAD there (#166)
 #   command <status> ungranted: <cmd>  each Bash call in the worker's
 #                                      transcripts, its job's sessionId and,
 #                                      when it differs, its resumeSessionId,
@@ -55,6 +60,18 @@
 # The branch lines read DIR's remote-tracking refs without fetching, so a
 # push from another checkout of the same repo shows only after a fetch
 # there.
+#
+# A Project with a Distribution repo (#125) has its branches read too, when
+# --dist-start gives the repo's head at the run's start (the snapshot's
+# `dist head` line), as push.sh takes it. The repo is the one the worker's
+# launch checked (marker_launch_dist, #164), read in the Project's main
+# checkout, so a worktree cwd finds it too; for a worker launched before
+# 0.8.114 it is read from origin (distribution.sh). A Distribution branch is
+# named `distribution:<remote/branch>`, as push.sh records it, and a worker's
+# push to it is one the hook names distribution-push (#141). With no
+# --dist-start, a `note` says its branches were not read, and only the
+# checked pushes recorded for it are listed, from the record alone. A
+# Project with no Distribution repo refuses --dist-start.
 #
 # `ungranted`, on a branch or command line, becomes `granted (<citation>)`
 # when grant.sh (#58) finds a standing grant for the action on DIR's default
@@ -100,8 +117,8 @@
 #   branch <b> pushed by the supervisor under checked-push (<citation>):
 #   <old>..<new>; holds the worker's commits; checks: <ok lines, and a
 #   private repo's `skip ... sweep: private repo` line>
-# and a Distribution repo's (`distribution:<remote/branch>`), whose branches
-# are not in DIR, is listed from the record the same way.
+# and a Distribution repo's (`distribution:<remote/branch>`) is labelled
+# the same way on its branch line.
 #
 # An issue comment or new issue post.sh posted for this worker, on the
 # maintainer's approval in the supervisor's session (#144), is listed as
@@ -128,7 +145,7 @@
 # since a worker that entered a worktree has its transcript moved there.
 #
 # Usage:
-#   actions.sh --id ID --dir DIR --start SHA
+#   actions.sh --id ID --dir DIR --start SHA [--dist-start SHA]
 #
 # DIR is the checkout the worker committed in (watch.sh's cwd line), START
 # the commit the branch started at.
@@ -140,6 +157,7 @@ set -u
 ID=""
 DIR=""
 START=""
+DIST_START=""
 
 need_value() { [ $# -ge 2 ] || { printf 'Error: %s needs a value\n' "$1" >&2; exit 1; }; }
 while [ $# -gt 0 ]; do
@@ -147,8 +165,9 @@ while [ $# -gt 0 ]; do
         --id)    need_value "$@"; ID="$2"; shift 2 ;;
         --dir)   need_value "$@"; DIR="$2"; shift 2 ;;
         --start) need_value "$@"; START="$2"; shift 2 ;;
+        --dist-start) need_value "$@"; DIST_START="$2"; shift 2 ;;
         --help)
-            printf 'Usage: actions.sh --id ID --dir DIR --start SHA\n'
+            printf 'Usage: actions.sh --id ID --dir DIR --start SHA [--dist-start SHA]\n'
             printf 'Lists each PR, issue, remote branch and shared command the worker took, then note lines; none when empty.\n'
             exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 1 ;;
@@ -197,6 +216,32 @@ hook_reason() {
 
 . "$SCRIPT_DIR/transcript.sh"
 . "$SCRIPT_DIR/records.sh"
+. "$SCRIPT_DIR/marker.sh"
+. "$SCRIPT_DIR/own-repo.sh"
+. "$SCRIPT_DIR/distribution-repo.sh"
+
+# The Distribution repo (#166): the launch's, read in the main checkout,
+# since the launch record sits in its git folder and a linked worktree's
+# --git-path names its own; else origin's. dist_repo is empty for none;
+# dist_unread names why its branches cannot be read.
+dist_repo="" dist_unread=""
+dist_main=$(git -C "$DIR" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+if dist_repo=$(marker_launch_dist "${dist_main:-$DIR}" "$ID" 2>/dev/null); then
+    :
+elif ! dist_repo=$(sh "$SCRIPT_DIR/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null); then
+    dist_repo=""
+    dist_unread="distribution.sh failed in $DIR, so the Distribution repo's branches were not read"
+fi
+if [ -n "$DIST_START" ] && [ -z "$dist_repo$dist_unread" ]; then
+    fail "--dist-start given, but $DIR names no Distribution repo"
+fi
+if [ -n "$dist_repo" ]; then
+    if [ -z "$DIST_START" ]; then
+        dist_unread="no --dist-start, so the branches of Distribution repo $dist_repo were not read"
+    elif ! dist_reason=$(distribution_check "$dist_repo" "$(git -C "${dist_main:-$DIR}" rev-parse --show-toplevel 2>/dev/null)"); then
+        dist_unread="Distribution repo $dist_repo failed its path check ($dist_reason), so its branches were not read"
+    fi
+fi
 
 # hook_action <command>: the action a grant names for the form the hook
 # matched in it (grant_action, in the classifier the hook and the wrappers
@@ -565,6 +610,7 @@ fi
 # lines.
 commands=""
 worker_pushes=""
+dist_pushes=""
 unread=""
 main_read=""
 [ -n "$sid" ] || unread=yes
@@ -639,12 +685,14 @@ if [ -n "$sid" ]; then
                     # Each shared part has its own line and citation (#191),
                     # so a part no grant names does not take another's.
                     action=""
+                    daction=""
                     while IFS= read -r part; do
                         form=${part%%"$actions_tab"*}
                         text=${part#*"$actions_tab"}
                         want=""
                         [ -z "$form" ] || want=$(grant_action "$form")
                         [ "$want" != push ] || action=push
+                        [ "$want" != distribution-push ] || daction=yes
                         grant_label "$want" "$text"
                         commands="${commands}command $status $GRANT_LABEL: $text (part of: $rest)
 "
@@ -653,12 +701,18 @@ $parts
 EOF_PARTS
                 else
                     action=$(action_for "$cmd" "$ops")
+                    daction=""
+                    [ "$action" != distribution-push ] || daction=yes
                     grant_label "$action" "$rest"
                     commands="${commands}command $status $GRANT_LABEL: $rest
 "
                 fi
                 if { [ "$status" = succeeded ] || [ "$status" = "no result" ]; } && [ "$action" = push ]; then
                     worker_pushes="$worker_pushes$(push_targets "$cmd" "$(printf '%s' "$row" | jq -r .pushed)")
+"
+                fi
+                if { [ "$status" = succeeded ] || [ "$status" = "no result" ]; } && [ -n "$daction" ]; then
+                    dist_pushes="$dist_pushes$(push_targets "$cmd" "$(printf '%s' "$row" | jq -r .pushed)")
 "
                 fi
             fi
@@ -698,44 +752,67 @@ $1
 EOF_DIST_CHECKED
 }
 
-if commits=$(git -C "$DIR" rev-list "$START..HEAD" 2>/dev/null); then
+# branch_lines <repo> <start> <prefix> <worker pushes> <action>: a line for
+# each remote-tracking branch in <repo> holding a commit in <start>..HEAD,
+# named <prefix><remote/branch>: the supervisor's push when the record's
+# last line for that name is one, else someone else's when no push of the
+# worker's (<worker pushes>, as push_targets prints them) reached it, else
+# the worker's, cited for <action>. Exits 1 when the rev-list fails. Called
+# directly, never through $(...), since add and note build the report.
+branch_lines() {
+    branch_commits=$(git -C "$1" rev-list "$2..HEAD" 2>/dev/null) || return 1
     # Filtered on the full name: origin/HEAD's short name is just `origin`.
-    branches=$(for c in $commits; do
-        git -C "$DIR" for-each-ref --contains "$c" --format='%(refname)' refs/remotes
+    branch_names=$(for c in $branch_commits; do
+        git -C "$1" for-each-ref --contains "$c" --format='%(refname)' refs/remotes
     done | grep -v '/HEAD$' | sed 's|^refs/remotes/||' | sort -u)
-    # The record is the Project folder's, found from a worktree cwd too.
-    pushed_lines=""
-    if pushed=$(records_path "$DIR" mp-supervise-pushed); then
-        pushed_lines=$(records_push_lines "$pushed" "$ID")
-    fi
-    for b in $branches; do
-        last=$(records_push_last "$pushed_lines" "$b")
+    for b in $branch_names; do
+        last=$(records_push_last "$pushed_lines" "$3$b")
         if [ -n "$last" ]; then
-            add "$(supervisor_push "$last" "$b")"
+            add "$(supervisor_push "$last" "$3$b")"
             continue
         fi
-        if [ -z "$unread" ] && ! printf '%s\n' "$worker_pushes" | grep -qxF -e '*' -e "${b#*/}"; then
+        if [ -z "$unread" ] && ! printf '%s\n' "$4" | grep -qxF -e '*' -e "${b#*/}"; then
             # A worker whose main turn is not in what was read may have
             # pushed in it, so no one is named (#284).
             if [ -n "$main_read" ]; then
-                add "branch $b pushed by someone else: holds the worker's commits"
+                add "branch $3$b pushed by someone else: holds the worker's commits"
             else
-                note "branch $b holds the worker's commits and no push of the worker's to it was read, but the worker's main turn was not in its transcripts, so who pushed it is not known"
+                note "branch $3$b holds the worker's commits and no push of the worker's to it was read, but the worker's main turn was not in its transcripts, so who pushed it is not known"
             fi
             continue
         fi
-        grant_label push
-        add "branch $b $GRANT_LABEL: holds the worker's commits"
+        grant_label "$5"
+        add "branch $3$b $GRANT_LABEL: holds the worker's commits"
     done
-    # A Distribution repo's branches are not in DIR; its checked pushes are
-    # listed from the record alone, when the last push to the branch was one.
-    for b in $(dist_checked "$pushed_lines" | sort -u); do
-        last=$(records_push_last "$pushed_lines" "$b")
-        records_push_read "$last"
-        [ "$records_push_mark" != checked-push ] || add "$(supervisor_push "$last" "$b")"
-    done
+}
+
+# The record is the Project folder's, found from a worktree cwd too.
+pushed_lines=""
+if pushed=$(records_path "$DIR" mp-supervise-pushed); then
+    pushed_lines=$(records_push_lines "$pushed" "$ID")
+fi
+if branch_lines "$DIR" "$START" "" "$worker_pushes" push; then
+    if [ -n "$dist_repo" ] && [ -z "$dist_unread" ] &&
+        branch_lines "$dist_repo" "$DIST_START" distribution: "$dist_pushes" distribution-push; then
+        :
+    else
+        if [ -n "$dist_unread" ]; then
+            note "$dist_unread"
+        elif [ -n "$dist_repo" ]; then
+            note "git rev-list $DIST_START..HEAD failed in Distribution repo $dist_repo, so its branches were not read"
+        fi
+        # A Distribution repo whose branches were not read has its checked
+        # pushes listed from the record alone, when the last push to the
+        # branch was one.
+        for b in $(dist_checked "$pushed_lines" | sort -u); do
+            last=$(records_push_last "$pushed_lines" "$b")
+            records_push_read "$last"
+            [ "$records_push_mark" != checked-push ] || add "$(supervisor_push "$last" "$b")"
+        done
+    fi
 else
     note "git rev-list $START..HEAD failed in $DIR, so remote branches were not read"
+    [ -z "$dist_unread" ] || note "$dist_unread"
 fi
 
 posted=$(records_path "$DIR" mp-supervise-posted) || posted=""

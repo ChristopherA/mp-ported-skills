@@ -56,8 +56,9 @@
 # marker. CWD is the checkout the worker committed in (watch.sh's cwd line),
 # read by actions.sh and record.sh; it defaults to DIR. DIST_SHA is the
 # Distribution repo's head when the run started (the snapshot's `dist head`
-# line), which record.sh counts the Distribution repo's commits after; it
-# names that repo from DIR (#216). SESSION_ID and SDIR
+# line), which record.sh counts the Distribution repo's commits after, and
+# actions.sh reads that repo's branches from (#166); it names that repo from
+# DIR (#216). SESSION_ID and SDIR
 # name the supervisor's session and its own folder, as for glance.sh; they
 # default to $CLAUDE_CODE_SESSION_ID and the working directory. PATH defaults
 # to finish-ID.txt beside RECORD. --settle, --interval and --timeout go to
@@ -179,7 +180,7 @@ fi
 # 3. Shared actions. Those a grant or the maintainer's yes covered are in the
 # record, and counted here; the rest are printed.
 actions=0
-if run actions.sh sh "$here/actions.sh" --id "$ID" --dir "$CWD" --start "$START"; then
+if run actions.sh sh "$here/actions.sh" --id "$ID" --dir "$CWD" --start "$START" ${DIST_START:+--dist-start "$DIST_START"}; then
     while IFS= read -r line; do
         case $line in
             '' | none) continue ;;

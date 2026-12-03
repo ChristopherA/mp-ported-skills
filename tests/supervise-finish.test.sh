@@ -217,7 +217,11 @@ repo_git "$work/distp" add docs
 repo_git "$work/distp" commit -q -m "name the Distribution repo"
 repo_git "$work/distp" push -q origin main 2>/dev/null
 worker distp
-finish distp --start "$pstart" --dist-start "$dstart" >/dev/null 2>&1
+out=$(finish distp --start "$pstart" --dist-start "$dstart" 2>&1)
+# It reaches actions.sh too, which reads the Distribution repo's branches
+# from it (#166), so no note says they were not read.
+check "finish: --dist-start reaches actions.sh" "" \
+    "$(printf '%s\n' "$out" | grep -e 'dist-start' -e 'actions not read')"
 check "finish: --dist-start reaches the record" "1" \
     "$(grep -c "^- outcome: 2 commits after $(git -C "$work/distp" rev-parse --short "$pstart") in the Project repo, 1 commit after $(git -C "$work/distp-dist" rev-parse --short "$dstart") in the Distribution repo, " "$work/out/run-record-56.md")"
 

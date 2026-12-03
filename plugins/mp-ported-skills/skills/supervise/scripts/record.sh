@@ -648,7 +648,7 @@ fi
 actions=""
 if [ -n "$SESSION" ]; then
     :
-elif ! actions=$(sh "$SCRIPT_DIR/actions.sh" --id "$ID" --dir "$DIR" --start "$START" </dev/null 2>"$errors"); then
+elif ! actions=$(sh "$SCRIPT_DIR/actions.sh" --id "$ID" --dir "$DIR" --start "$START" ${DIST_START:+--dist-start "$DIST_START"} </dev/null 2>"$errors"); then
     note "actions.sh failed, so the shared actions were not read: $(head -n 1 "$errors")"
     actions="unknown"
 fi
