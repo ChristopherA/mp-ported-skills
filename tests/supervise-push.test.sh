@@ -261,7 +261,7 @@ mkdir -p "$CLAUDE_CONFIG_DIR/projects/p"
 # The worker's main turn, with no push in it: a transcript with none reads
 # as unread (#284), and the branch as a note.
 {
-    printf '%s\n' '{"type":"user","message":{"role":"user","content":"/implement #1"}}'
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"<command-name>/mattpocock-skills:implement</command-name>"}}'
     printf '%s\n' '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}'
 } >"$CLAUDE_CONFIG_DIR/projects/p/s1.jsonl"
 check "actions: the supervisor's push, not the worker's" \

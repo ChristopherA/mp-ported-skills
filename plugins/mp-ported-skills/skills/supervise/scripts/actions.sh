@@ -15,7 +15,7 @@
 #                                      push (the maintainer's terminal, or a
 #                                      plain push by the supervisor); a
 #                                      `note` instead when the worker's main
-#                                      turn, after its first prompt, is not
+#                                      turn, after its launch prompt, is not
 #                                      in the transcripts read
 #   command <status> ungranted: <cmd>  each Bash call in the worker's
 #                                      transcripts, its job's sessionId and,
@@ -554,6 +554,7 @@ elif ! children=$(jq -r '.children // [] | .[] | "\(.kind) \(.id) ungranted: \(.
     ! rsid=$(jq -r '.resumeSessionId // empty' "$job" 2>/dev/null); then
     note "job state $job could not be read, so its PRs, issues and commands were not read"
     sid=""
+    rsid=""
 else
     [ -z "$children" ] || add "$children"
     [ -n "$sid" ] || note "job state $job names no session, so its commands were not read"
@@ -568,29 +569,37 @@ unread=""
 main_read=""
 [ -n "$sid" ] || unread=yes
 
-# main_turn <transcript>: whether it holds the worker's main turn, an
-# assistant row after its first typed prompt and before the next (#284).
-# A transcript with no typed prompt counts any assistant row.
+# main_turn <transcript> [bare]: whether it holds the worker's main turn
+# (#284): an assistant row after the launch prompt launch.sh sends,
+# `/mattpocock-skills:implement`, and before the next typed prompt. A
+# capture's or an answer's turn is not it. With `bare`, a transcript with no
+# typed prompt at all counts any assistant row, since it records no prompt
+# to tell the turns apart.
 main_turn() {
-    jq -e -s '
+    jq -e -s --arg bare "${2:-}" '
         [.[] | if .type == "assistant" then "a"
                elif .type == "user" and (.isMeta // false | not)
                     and (.origin.kind? != "task-notification")
                     and (.message.content | if type == "string" then true
-                         else any(.[]?; objects | .type == "text") end) then "p"
+                         else any(.[]?; objects | .type == "text") end) then
+                   ([.message.content | if type == "string" then . else (.[]? | objects | .text? // empty) end]
+                    | join("\n") | if test("mattpocock-skills:implement\\b") then "m" else "p" end)
                else empty end] | join("")
-        | if test("p") then test("^[^p]*p[^p]*a") else test("a") end' "$1" >/dev/null 2>&1
+        | test("m[^mp]*a") or ($bare != "" and (test("[mp]") | not) and test("a"))' "$1" >/dev/null 2>&1
 }
 
 if [ -n "$sid" ]; then
     # A worker resumed after a /clear keeps its first session in sessionId
     # and the latest in resumeSessionId (#284); both are read, each with its
-    # subagents. The main turn is in the first.
+    # subagents. The main turn is looked for in both main transcripts; a
+    # subagent's is never it, since a later turn may start one.
     [ "$rsid" != "$sid" ] || rsid=""
     set --
     for s in "$sid" ${rsid:+"$rsid"}; do
         if main=$(transcript_of "$s"); then
-            [ "$s" != "$sid" ] || ! main_turn "$main" || main_read=yes
+            bare=""
+            [ "$s" != "$sid" ] || bare=yes
+            ! main_turn "$main" "$bare" || main_read=yes
             set -- "$@" "$main" "$(transcript_subagents_dir "$main")"/*.jsonl
         else
             note "no transcript for session $s under $CLAUDE_CONFIG_DIR/projects, so its commands were not read"
@@ -604,11 +613,6 @@ if [ -n "$sid" ]; then
             unread=yes
             continue
         fi
-        # A subagent's turn is one the worker started, so its rows show the
-        # worker's turns were read.
-        case $t in
-            */subagents/*) ! jq -e -s 'any(.type == "assistant")' "$t" >/dev/null 2>&1 || main_read=yes ;;
-        esac
         oldIFS=$IFS
         IFS='
 '

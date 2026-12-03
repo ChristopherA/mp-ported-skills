@@ -2038,6 +2038,16 @@ bash_call() { # <id> <command> [is_error] -- a Bash call and its result, as tran
     jq -cn --arg id "$1" --argjson e "${3:-false}" \
         '{type: "user", message: {role: "user", content: [{type: "tool_result", tool_use_id: $id, is_error: $e, content: "ok"}]}}'
 }
+# launched <fixture> [folder]: install it as the worker's transcript, its
+# prompt the launch command launch.sh sends, which marks the main turn (#284).
+launched() {
+    transcript "$1" "${2:--work-project}" "$sid"
+    sed 's|"<prompt>"|"<command-message>mattpocock-skills:implement</command-message>\\n<command-name>/mattpocock-skills:implement</command-name>\\n<command-args>#66</command-args>"|' \
+        "$cfg/projects/${2:--work-project}/$sid.jsonl" >"$work/launched.jsonl"
+    command mv -f "$work/launched.jsonl" "$cfg/projects/${2:--work-project}/$sid.jsonl"
+    grep -q 'mattpocock-skills:implement' "$cfg/projects/${2:--work-project}/$sid.jsonl" || echo "FAIL launched: no launch prompt in $1"
+}
+unknown="note branch origin/66-deny-shared-actions-to-background-workers holds the worker's commits and no push of the worker's to it was read, but the worker's main turn was not in its transcripts, so who pushed it is not known"
 # The children entry as the #66 worker's job recorded it.
 job '.children = [{"id": "72", "href": "https://github.com/ChristopherA/mp-ported-skills/pull/72", "kind": "pr"}]'
 transcript shared-actions -work-project "$sid"
@@ -2098,7 +2108,7 @@ git push origin HEAD:elsewhere 2>&1"
 check "actions: a push named in a heredoc reaches no branch" "$others" "$(actions | grep '^branch')"
 
 # A subagent's calls are in its own transcript beside the worker's.
-transcript just-launched -work-project "$sid"
+launched turn-ended
 mkdir -p "$cfg/projects/-work-project/$sid/subagents"
 jq -c 'select(.message.content | any(.id == "toolu_01U84F8dsqTtkMoD2YxRkZgs" or .tool_use_id == "toolu_01U84F8dsqTtkMoD2YxRkZgs")) | .isSidechain = true' \
     "$transcripts/shared-actions.jsonl" >"$cfg/projects/-work-project/$sid/subagents/agent-a1.jsonl"
@@ -2113,7 +2123,7 @@ command rm -rf "$cfg/projects/-work-project/$sid"
 # A worker that entered a worktree has its transcript moved to the
 # worktree's folder, subagents beside it; they are read there (#172).
 moved="$cfg/projects/-work-project--claude-worktrees-x"
-transcript just-launched -work-project--claude-worktrees-x "$sid"
+launched turn-ended -work-project--claude-worktrees-x
 mkdir -p "$moved/$sid/subagents"
 jq -c 'select(.message.content | any(.id == "toolu_01U84F8dsqTtkMoD2YxRkZgs" or .tool_use_id == "toolu_01U84F8dsqTtkMoD2YxRkZgs")) | .isSidechain = true' \
     "$transcripts/shared-actions.jsonl" >"$moved/$sid/subagents/agent-a1.jsonl"
@@ -2123,15 +2133,14 @@ command refused ungranted: git push origin HEAD:main 2>&1" "$(actions)"
 # this session's.
 mkdir -p "$cfg/projects/-work-project"
 command mv "$moved/$sid" "$cfg/projects/-work-project/$sid"
-unknown="note branch origin/66-deny-shared-actions-to-background-workers holds the worker's commits and no push of the worker's to it was read, but the worker's main turn was not in its transcripts, so who pushed it is not known"
-check "actions: subagents away from the main transcript are not read" "$unknown" "$(actions)"
+check "actions: subagents away from the main transcript are not read" "$others" "$(actions)"
 command rm -rf "$moved" "$cfg/projects/-work-project/$sid"
 
 # A worker resumed after a /clear keeps its first session in sessionId and
 # the latest in resumeSessionId; both are read, with their subagents (#284).
 rsid=0b7e5a1c-1111-4222-8333-944455556666
 job ".resumeSessionId = \"$rsid\""
-transcript turn-ended -work-project "$sid"
+launched turn-ended
 {
     bash_call c1 'gh issue close 74'
     bash_call c2 'git push origin HEAD:elsewhere' true
@@ -2150,24 +2159,41 @@ check "actions: a missing resumed transcript is named" "$pushed
 note no transcript for session $rsid under $cfg/projects, so its commands were not read" "$(actions)"
 # The main turn is the first session's: a resumed session alone does not
 # show it was read.
-transcript just-launched -work-project "$sid"
+launched just-launched
 bash_call c5 'git status' >"$cfg/projects/-work-project/$rsid.jsonl"
 check "actions: the main turn unread, a resumed session read" "$unknown" "$(actions)"
 # A job with one session reads it once, as before.
 job
-transcript turn-ended -work-project "$sid"
+launched turn-ended
 bash_call c6 'gh issue close 74' >>"$cfg/projects/-work-project/$sid.jsonl"
 check "actions: one session is read once" "$others
 command succeeded ungranted: gh issue close 74" "$(actions)"
 # A main turn with a prompt and no reply since is unread; a later typed
 # prompt's turn does not stand in for it.
-transcript just-launched -work-project "$sid"
+launched just-launched
 check "actions: a main turn with no reply is unread" "$unknown" "$(actions)"
 {
     jq -cn '{type: "user", message: {role: "user", content: "/mp-ported-skills:capturing"}}'
     bash_call c7 'git status'
 } >>"$cfg/projects/-work-project/$sid.jsonl"
 check "actions: a later turn's calls do not read as the main turn" "$unknown" "$(actions)"
+# A transcript holding only a later turn, such as the capture, is unread.
+{
+    jq -cn '{type: "user", message: {role: "user", content: "<command-name>/mp-ported-skills:capturing</command-name>"}}'
+    bash_call c8 'gh issue comment 74 --body-file findings.md'
+} >"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: a capture's turn alone is unread" "command succeeded ungranted: gh issue comment 74 --body-file findings.md
+$unknown" "$(actions)"
+# A subagent's turn does not stand in for the main turn, in either session.
+launched just-launched
+for s_dir in "$sid" "$rsid"; do
+    mkdir -p "$cfg/projects/-work-project/$s_dir/subagents"
+    bash_call c9 'git status' >"$cfg/projects/-work-project/$s_dir/subagents/agent-a1.jsonl"
+done
+job ".resumeSessionId = \"$rsid\""
+bash_call c10 'git status' >"$cfg/projects/-work-project/$rsid.jsonl"
+check "actions: a subagent's turn is not the main turn" "$unknown" "$(actions)"
+job
 command rm -rf "$cfg/projects"
 
 # A multi-line command is listed by its first line.
@@ -2178,7 +2204,7 @@ command no result ungranted: cd /work/project ..." "$(actions)"
 
 # A commit pushed to the default branch is listed once, by that branch, not
 # again by origin/HEAD.
-transcript turn-ended -work-project "$sid"
+launched turn-ended
 job
 main_start=$(git -C "$repo" rev-parse HEAD)
 repo_git "$repo" commit -q --allow-empty -m "pushed to main"
