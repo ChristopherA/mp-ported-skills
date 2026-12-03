@@ -89,33 +89,37 @@ check "next: a commit not on the upstream" "stop not-landed: 1 commit on main no
 exit 2" "$(next "$repo")"
 
 # Unpushed commits a supervised run of the next ticket accounts for (#214):
-# step.sh reads them as a continuation, and the loop launches it, once.
+# step.sh reads them as a continuation, and the loop launches it, a ticket
+# this loop already ran included: state.sh offers the continuation only while
+# each worker added commits, up to four workers (#281).
 sha=0123456789abcdef0123456789abcdef01234567
 contline="1 work in flight: 1 unpushed commits, in motion #24 t24; next child #28 (ready-for-agent, /implement #28, $you): t28"
 printf 'branch: main\nnext: %s\ncontinue: #28 from %s\n' "$contline" "$sha" >"$work/state.txt"
 check "next: unpushed commits a run accounts for continue it" "next continue #28 from $sha
 exit 0" "$(next "$repo")"
-check "next: a ticket continues once per loop" "stop not-landed: 1 commit on main not on origin/main
-exit 2" "$(next "$repo" --ran "28")"
+check "next: a ticket this loop ran continues again" "next continue #28 from $sha
+exit 0" "$(next "$repo" --ran "28")"
+check "next: a ticket this loop ran with three workers continues again" "next continue #28 from $sha
+exit 0" "$(next "$repo" --ran "27 28 28 28")"
 check "next: a continuation still stops at the count" "stop count-reached: 1 ticket ran, the most --loop 1 allows
 exit 2" "$(next "$repo" --ran "27" --max 1)"
 # A run whose commits sit only in the Distribution repo (#263): the Project
 # is level with its upstream, the line carries the Distribution start, and
-# the ticket still continues once per loop.
+# a ticket this loop ran continues again.
 dsha=89abcdef0123456789abcdef0123456789abcdef
 level=$(new_repo dist-level)
 distline="1 work in flight: 1 unpushed commits in distribution repo /d, in motion #24 t24; next child #28 (ready-for-agent, /implement #28, $you): t28"
 printf 'branch: main\nnext: %s\ncontinue: #28 from %s, dist start %s\n' "$distline" "$sha" "$dsha" >"$work/state.txt"
 check "next: a run only in the Distribution repo continues, with its start" "next continue #28 from $sha, dist start $dsha
 exit 0" "$(next "$level")"
-check "next: a run only in the Distribution repo continues once per loop" "stop repeat: #28 ran earlier in this loop and state.sh still offers to continue it
-exit 2" "$(next "$level" --ran "28")"
-# A Local Markdown run continues the same way, once per loop (#235).
+check "next: a run only in the Distribution repo continues again" "next continue #28 from $sha, dist start $dsha
+exit 0" "$(next "$level" --ran "28")"
+# A Local Markdown run continues the same way (#235).
 printf 'branch: main\nnext: %s\ncontinue: api#02 from %s\n' "$contline" "$sha" >"$work/state.txt"
 check "next: a Local Markdown run continues" "next continue api#02 from $sha
 exit 0" "$(next "$repo")"
-check "next: a Local Markdown run continues once per loop" "stop not-landed: 1 commit on main not on origin/main
-exit 2" "$(next "$repo" --ran "api#02")"
+check "next: a Local Markdown run this loop ran continues again" "next continue api#02 from $sha
+exit 0" "$(next "$repo" --ran "api#02")"
 check "next: a Local Markdown run continues past another ticket" "next continue api#02 from $sha
 exit 0" "$(next "$repo" --ran "api#03 02")"
 printf 'branch: main\nnext: %s\n' "$contline" >"$work/state.txt"

@@ -859,6 +859,10 @@ gather() {
     # whose ticket finished, its close held for the loop-end review (#280),
     # prints `review: #N <start>..<end>, worker <id>` in place of continue:,
     # which step.sh takes as the review /supervise asks before any launch.
+    # A run continues while each of its workers added commits, up to four
+    # workers (run_workers, #281): a run whose last worker added none, or
+    # that had four, prints no continue: line and is not offered, its
+    # commits left for the maintainer.
     #
     # On a Local Markdown tracker (#235) the ids are `<feature-slug>#<NN>`,
     # the run records are the ticket file's comment blocks, and no reorder
@@ -1004,7 +1008,7 @@ gather() {
     # it offers no push. Its lines print as a continued run's
     # would, and a refusal set before the read, which holds whatever it
     # finds, stands.
-    start= dist_start= push= records_unread= review=
+    start= dist_start= push= records_unread= review= ended=
     # run_held <run_start output>: its start (and Distribution start), and
     # its second line, when its record says the ticket finished and its
     # close waits for the loop-end review (#280), as the review: line's
@@ -1036,9 +1040,24 @@ gather() {
             start=$(run_start . "$step_n" "$comments" ${dist:+"$dist"}) || start=
             run_held "$start"
         fi
+        # Its workers, for a run left to continue (#281).
+        if [ -z "$records_unread" ] && [ -n "$start" ] && [ -z "$review" ] &&
+            workers=$(run_workers "$step_n" "$comments"); then
+            ended=
+            if [ "${workers%% *}" -ge "$RUN_WORKERS_MAX" ]; then
+                ended="$(ticket_ref "$step_n")'s run ended at ${workers%% *} workers, the most a ticket gets"
+            elif [ "${workers#* }" = stalled ]; then
+                ended="$(ticket_ref "$step_n")'s run stalled: worker ${workers%% *} added no commits"
+            fi
+            if [ -n "$ended" ]; then
+                start= dist_start=
+                [ -n "$hard" ] || refusal="$ended; its $held unpushed commits wait for the maintainer"
+                ended=1
+            fi
+        fi
         if [ -n "$records_unread" ]; then
             [ -n "$refusal" ] || refusal="the run records on $(ticket_ref "$step_n") could not be read"
-        elif [ -n "$start" ]; then :
+        elif [ -n "$start" ] || [ -n "$ended" ]; then :
         elif [ "$unpushed" -gt 0 ]; then
             if [ -n "$refusal$lone" ] || [ "$dist_unpushed" -gt 0 ]; then refusal="$unpushed unpushed commits; push them first"
             else push=1; fi
@@ -1046,7 +1065,7 @@ gather() {
             [ -n "$hard" ] || refusal=$dist_refusal
         fi
     fi
-    if [ "$held" -gt 0 ] && [ -z "$start" ] && [ -z "$push" ] && [ -z "$records_unread" ]; then
+    if [ "$held" -gt 0 ] && [ -z "$start$ended" ] && [ -z "$push" ] && [ -z "$records_unread" ]; then
         [ -n "$impl" ] || return 0
     else
         [ -z "${qout:-}" ] || printf '%s\n' "$qout"

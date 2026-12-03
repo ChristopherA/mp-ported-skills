@@ -908,6 +908,59 @@ check "held, a later ticket's commits after it: no push line" "" "$(pushl "$out"
 record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")"
 check "not held, a later commit after it: no continue line" "" "$(cont "$(run)")"
 g reset -q --soft HEAD~1
+# A ticket continues while each worker adds commits, up to four workers
+# (#281). Each worker's record counts the commits since the run's first
+# start, so a worker added commits when its count is above the one before.
+# The workers are the newest records on the ticket with the run's start, back
+# to a hand run's record or another start.
+records() { # <ticket> <outcome or "hand">... -- the ticket's records, oldest first
+    rt=$1; shift; rj='[]'
+    for o in "$@"; do
+        if [ "$o" = hand ]; then rb="## Hand run of #$rt
+
+- outcome: 1 commit"
+        else rb="## Supervised run of #$rt
+
+- worker: aa11, claude-opus-5-5
+- outcome: $o, ticket #$rt OPEN"; fi
+        rj=$(printf '%s' "$rj" | jq -c --arg b "$rb" '. + [{user: {login: "me"}, body: $b}]')
+    done
+    printf '%s\n' "$rj" >"$FAKE_GH/comments-$rt.json"
+}
+g commit -q --allow-empty -m wip3
+g commit -q --allow-empty -m wip4
+ps=$(g rev-parse --short "$pushed")
+step_of() { printf '%s\n' "$1" >"$work/state-out"; sh "$root/plugins/mp-ported-skills/skills/supervise/scripts/step.sh" --from "$work/state-out" </dev/null; }
+records 52 "1 commit after $ps" "3 commits after $ps"
+out=$(run)
+check "workers: two that each added commits, a third continues" "#52 from $pushed" "$(cont "$out")"
+check "workers: two that each added commits, step.sh reads it" "continue #52 from $pushed" "$(step_of "$out")"
+records 52 "1 commit after $ps" "2 commits after $ps" "3 commits after $ps"
+out=$(run)
+check "workers: three that each added commits, a fourth continues" "#52 from $pushed" "$(cont "$out")"
+check "workers: three that each added commits, step.sh reads it" "continue #52 from $pushed" "$(step_of "$out")"
+check "workers: three that each added commits, the loop offered" "$offer" "$(sup "$out")"
+capped52="not offered: #52's run ended at 4 workers, the most a ticket gets; its 3 unpushed commits wait for the maintainer"
+records 52 "1 commit after $ps" "2 commits after $ps" "2 commits after $ps" "3 commits after $ps"
+out=$(run)
+check "workers: four ran, no fifth" "" "$(cont "$out")"
+check "workers: four ran, refused" "$capped52" "$(sup "$out")"
+check "workers: four ran, no push line" "" "$(pushl "$out")"
+check "workers: four ran, step.sh stops" "stop: next: 1 work in flight: 3 unpushed commits, in motion #24 t24; next child #52 (ready-for-agent, /implement #52, you type it; user-invoked): t52" "$(step_of "$out")"
+stalled52="not offered: #52's run stalled: worker 3 added no commits; its 3 unpushed commits wait for the maintainer"
+records 52 "1 commit after $ps" "3 commits after $ps" "3 commits after $ps"
+out=$(run)
+check "workers: the last added no commits, no continue line" "" "$(cont "$out")"
+check "workers: the last added no commits, stalled" "$stalled52" "$(sup "$out")"
+check "workers: the last added no commits, no push line" "" "$(pushl "$out")"
+# Records before a hand run, or with another start, are another run's.
+records 52 "1 commit after $ps" "2 commits after $ps" hand "2 commits after $ps" "3 commits after $ps"
+check "workers: a hand run ends the count" "#52 from $pushed" "$(cont "$(run)")"
+records 52 "1 commit after abc1234" "2 commits after abc1234" "3 commits after abc1234" "2 commits after $ps" "3 commits after $ps"
+check "workers: another start ends the count" "#52 from $pushed" "$(cont "$(run)")"
+records 52 "3 commits after $ps"
+check "workers: one worker continues" "#52 from $pushed" "$(cont "$(run)")"
+g reset -q --soft HEAD~2
 record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")"
 # A queue of one is offered the loop when a run is there to continue (#221).
 kids "$(issue 52 ready-for-agent)"

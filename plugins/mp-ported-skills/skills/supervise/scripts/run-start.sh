@@ -1,7 +1,8 @@
 #!/bin/sh
-# run-start.sh -- sourced by resuming's state.sh: whether the unpushed
-# commits on a checkout's branch are a supervised run of one ticket, and
-# that run's start (#214).
+# run-start.sh -- sourced by resuming's state.sh and supervise's workers.sh:
+# whether the unpushed commits on a checkout's branch are a supervised run
+# of one ticket, that run's start (#214), and how many workers it had
+# (run_workers, #281).
 #
 # A supervisor can end between a ticket's zone capture and its continuation,
 # or after a continuation that was captured too, leaving the run's commits
@@ -145,4 +146,42 @@ run_start_exact() {
         done
     fi
     printf '%s\n' "$run_start_full"
+}
+
+# The most workers a ticket's run gets (#281): a ticket continues while each
+# worker adds commits, and the fourth worker's capture ends its run.
+RUN_WORKERS_MAX=4
+
+# run_workers <ticket> <comments json>: the newest run on the ticket as
+# `<workers> <added|stalled>` (#281). Its workers are the newest supervised
+# run records on the ticket (comments json, oldest first) whose outcome line
+# names the newest one's start, back to a hand run's record, a record with
+# another start or none. Each record counts the commits since that start, the
+# Distribution repo's added in, so the newest worker `added` commits when its
+# count is above the record's before it (the first worker: above none), and
+# `stalled` otherwise. Prints nothing and exits 1 when the newest record on
+# the ticket is no supervised run with a start.
+run_workers() {
+    case $1 in
+        (*'#'*) run_workers_local=1 ;;
+        (*) run_workers_local= ;;
+    esac
+    run_workers_out=$(printf '%s' "$2" | jq -r --arg n "$1" --arg local "$run_workers_local" '
+        ($n | gsub("\\."; "\\.")) as $id
+        | (if $local == "" then "^\\s*## " else "^\\s*\\*\\*[0-9]{4}-[0-9]{2}-[0-9]{2}\\.\\*\\* +\\*\\*" end) as $lead
+        | (if $local == "" then "#" + $id + "(\\D|$)" else $id + "\\.\\*\\*" end) as $tail
+        | def count: if . == null or . == "no" then 0 else tonumber end;
+          [.[] | (.body // "") | select(test($lead + "(Supervised|Hand) run of " + $tail))
+           | if test($lead + "Supervised run of ") then
+                 (first([splits("\r?\n")][] | select(startswith("- outcome: "))
+                   | capture("^- outcome: (?<k>no|[0-9]+) commits? after (?<s>[0-9a-f]{7,40})( in the Project repo(, (?<dk>no|[0-9]+) commits? after [0-9a-f]{7,40} in the Distribution repo)?)?(,|$)")
+                   | {s: .s, t: ((.k | count) + (.dk | count))}) // {s: null})
+             else {s: null} end]
+        | reverse
+        | select(length > 0 and .[0].s != null)
+        | .[0].s as $s
+        | (first(range(length) as $i | select(.[$i].s != $s) | $i) // length) as $w
+        | "\($w) \(if .[0].t > (if $w > 1 then .[1].t else 0 end) then "added" else "stalled" end)"' 2>/dev/null) || return 1
+    [ -n "$run_workers_out" ] || return 1
+    printf '%s\n' "$run_workers_out"
 }
