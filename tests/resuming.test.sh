@@ -898,6 +898,16 @@ record 52 'Supervised run of #52' "2 commits after $(g rev-parse --short "$pushe
 out=$(run)
 check "held, a count that does not match: no review line" "" "$(review "$out")"
 check "held, a count that does not match: a push line" "$push52" "$(pushl "$out")"
+# A loop holds every ticket's commits for one review: a later held ticket's
+# commit after #52's is not #52's, and the review ends at #52's last commit.
+g commit -q --allow-empty -m 'held53'
+record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")" ', held for review'
+out=$(run)
+check "held, a later ticket's commits after it: review to its own end" "#52 $pushed..$held_head, worker aa11" "$(review "$out")"
+check "held, a later ticket's commits after it: no push line" "" "$(pushl "$out")"
+record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")"
+check "not held, a later commit after it: no continue line" "" "$(cont "$(run)")"
+g reset -q --soft HEAD~1
 record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")"
 # A queue of one is offered the loop when a run is there to continue (#221).
 kids "$(issue 52 ready-for-agent)"

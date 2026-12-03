@@ -26,8 +26,11 @@
 # loop-end review. Its commits are held for that review, not left to
 # continue, so a second line follows the start: `review <worker> <end>`,
 # the worker id from the record's `- worker:` line (`-` when it has none)
-# and the full sha of <dir>'s HEAD; with a Distribution repo, that repo's
-# HEAD after it.
+# and the full sha of the run's last commit; with a Distribution repo, that
+# repo's after it. A loop holds every ticket's commits for one review, so a
+# held run's K commits may be only the first of the unpushed ones, with a
+# later held ticket's after them: its end is then the K-th commit after its
+# start, not HEAD (run_start_repo).
 #
 # With a Distribution repo, prints `<start> <distribution start>`, both full
 # shas, and the record must account for the unpushed commits in both repos,
@@ -66,24 +69,60 @@ run_start() {
     [ "$5" = no ] && run_start_k=0 || run_start_k=$5
     if [ -z "$4" ]; then
         [ "$run_start_k" -gt 0 ] || return 1
-        run_start_sha=$(run_start_exact "$1" "$6" "$run_start_k" "$run_start_local") || return 1
-        printf '%s\n' "$run_start_sha"
-        [ "$run_start_held" = - ] ||
-            printf 'review %s %s\n' "$run_start_worker" "$(git -C "$1" rev-parse HEAD)"
+        run_start_repo "$1" "$6" "$run_start_k" "$run_start_local" || return 1
+        if [ "$run_start_held" = - ]; then
+            printf '%s\n' "$run_start_sha"
+        else
+            printf '%s\nreview %s %s\n' "$run_start_sha" "$run_start_worker" "$run_start_end"
+        fi
         return 0
     fi
-    run_start_sha=$(run_start_exact "$1" "$6" "$run_start_k" "$run_start_local") || return 1
+    run_start_repo "$1" "$6" "$run_start_k" "$run_start_local" || return 1
+    run_start_psha=$run_start_sha run_start_pend=$run_start_end
     if [ "$8" = - ]; then
         run_start_dk=0
-        run_start_dsha=$(run_start_exact "$4" HEAD 0) || return 1
+        run_start_repo "$4" HEAD 0 || return 1
     else
         [ "$7" = no ] && run_start_dk=0 || run_start_dk=$7
-        run_start_dsha=$(run_start_exact "$4" "$8" "$run_start_dk") || return 1
+        run_start_repo "$4" "$8" "$run_start_dk" || return 1
     fi
     [ $((run_start_k + run_start_dk)) -gt 0 ] || return 1
-    printf '%s %s\n' "$run_start_sha" "$run_start_dsha"
+    printf '%s %s\n' "$run_start_psha" "$run_start_sha"
     [ "$run_start_held" = - ] ||
-        printf 'review %s %s %s\n' "$run_start_worker" "$(git -C "$1" rev-parse HEAD)" "$(git -C "$4" rev-parse HEAD)"
+        printf 'review %s %s %s\n' "$run_start_worker" "$run_start_pend" "$run_start_end"
+}
+
+# run_start_repo <dir> <start> <count> [local]: sets run_start_sha, the full
+# sha of <start>, and run_start_end, the run's last commit, for one repo.
+# Unheld, the run's <count> commits must be all the unpushed ones
+# (run_start_exact), and the end is HEAD. Held (run_start_held), they may be
+# only the first <count> of them (run_start_prefix): a loop holds every
+# ticket's commits for one review, so a later held ticket's may follow (#280).
+run_start_repo() {
+    if run_start_sha=$(run_start_exact "$@"); then
+        run_start_end=$(git -C "$1" rev-parse HEAD) || return 1
+    elif [ "$run_start_held" != - ] && run_start_sha=$(run_start_prefix "$1" "$2" "$3"); then
+        run_start_end=$(git -C "$1" rev-list --reverse --first-parent "$run_start_sha..HEAD" | sed -n "${3}p")
+        [ "$3" -gt 0 ] || run_start_end=$run_start_sha
+        [ -n "$run_start_end" ] || return 1
+    else
+        return 1
+    fi
+}
+
+# run_start_prefix <dir> <start> <count>: the full sha of <start> in <dir>
+# when the commits after it on HEAD are exactly the ones no remote holds,
+# more than <count> of them, in one line of first parents; exits 1
+# otherwise.
+run_start_prefix() {
+    run_start_full=$(git -C "$1" rev-parse -q --verify "$2^{commit}" 2>/dev/null) || return 1
+    run_start_range=$(git -C "$1" rev-list "$run_start_full..HEAD" 2>/dev/null | sort) || return 1
+    run_start_unpushed=$(git -C "$1" rev-list HEAD --not --remotes 2>/dev/null | sort) || return 1
+    [ "$run_start_range" = "$run_start_unpushed" ] || return 1
+    run_start_line=$(git -C "$1" rev-list --first-parent "$run_start_full..HEAD" 2>/dev/null | sort) || return 1
+    [ "$run_start_range" = "$run_start_line" ] || return 1
+    [ "$(printf '%s' "$run_start_range" | grep -c '^')" -gt "$3" ] || return 1
+    printf '%s\n' "$run_start_full"
 }
 
 # run_start_exact <dir> <start> <count> [local]: the full sha of <start> in

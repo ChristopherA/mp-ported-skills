@@ -143,10 +143,14 @@ check "step: a Local Markdown held review" "review api#02 $sha..$sha2, worker w1
 printf 'branch: main\n%s\nreview: #28 %s..%s\n' "$line" "$sha" "$sha2" >"$work/state.txt"
 check "step: a review line with no worker stops" "stop: $line" \
     "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+printf 'branch: main\n%s\nreview: #28 %s..%s, worker -\n' "$line" "$sha" "$sha2" >"$work/state.txt"
+check "step: a review line whose record named no worker stops" "stop: $line" \
+    "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
 # SKILL.md's route for it: the review, before any launch, over that ticket.
 for phrase in "Ask that review before any launch: read \`\${CLAUDE_SKILL_DIR}/review.md\` and run its steps over this one ticket" \
     "passing \`--ticket \"<N>:<ID>:<start>:<end>\"\` to \`review.sh\`" \
-    "On a no, no answer, a refused or failed push, launch nothing"; do
+    "push with \`--to <end>\` (with a Distribution repo, \`--dist-to <dist end>\` too)" \
+    "or a close the maintainer declined, launch nothing"; do
     check "skill: held review: $phrase" yes \
         "$(if grep -qF -- "$phrase" "$scripts/../SKILL.md"; then echo yes; else echo no; fi)"
 done

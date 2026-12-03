@@ -70,10 +70,12 @@ fi
 n=$(accept_step "$line")
 # The id in continue: and push: lines is `#N`, or `<feature-slug>#<NN>` on
 # Local Markdown (#235).
-cont=$(printf '%s\n' "$report" | sed -n "s/^continue: \($accept_id_re from [0-9a-f]\{40\}\(, dist start [0-9a-f]\{40\}\)\{0,1\}\)\$/\1/p" | head -n 1)
 push=$(printf '%s\n' "$report" | sed -n "s/^push: \($accept_id_re\) after [0-9][0-9]* unpushed commits; .*/\1/p" | head -n 1)
-sha='[0-9a-f]\{40\}'
-review=$(printf '%s\n' "$report" | sed -n "s/^review: \($accept_id_re $sha\.\.$sha\(, dist $sha\.\.$sha\)\{0,1\}, worker [^ ,][^ ,]*\)\$/\1/p" | head -n 1)
+# A review: line whose record named no worker (`worker -`) is not taken: the
+# review reads the findings file by that id.
+sha40='[0-9a-f]\{40\}'
+review=$(printf '%s\n' "$report" | sed -n "s/^review: \($accept_id_re $sha40\.\.$sha40\(, dist $sha40\.\.$sha40\)\{0,1\}, worker [^ ,-][^ ,]*\)\$/\1/p" | head -n 1)
+cont=$(printf '%s\n' "$report" | sed -n "s/^continue: \($accept_id_re from $sha40\(, dist start $sha40\)\{0,1\}\)\$/\1/p" | head -n 1)
 if [ -n "$n" ]; then
     echo "implement $(ticket_ref "$n")"
 elif [ -n "$review" ]; then
