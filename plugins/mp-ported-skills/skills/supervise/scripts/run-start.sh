@@ -21,6 +21,14 @@
 # ticket, a start not in the repo, or a commit made after the record or
 # outside its range.
 #
+# A record whose outcome line ends `, held for review` (record.sh, #280) is
+# of a ticket that finished: its capture wrote the close, which waits for the
+# loop-end review. Its commits are held for that review, not left to
+# continue, so a second line follows the start: `review <worker> <end>`,
+# the worker id from the record's `- worker:` line (`-` when it has none)
+# and the full sha of <dir>'s HEAD; with a Distribution repo, that repo's
+# HEAD after it.
+#
 # With a Distribution repo, prints `<start> <distribution start>`, both full
 # shas, and the record must account for the unpushed commits in both repos,
 # each by its own range, with commits in at least one: the Project's count
@@ -45,15 +53,23 @@ run_start() {
         | (if $local == "" then "#" + $id + "(\\D|$)" else $id + "\\.\\*\\*" end) as $tail
         | [.[] | (.body // "") | select(test($lead + "(Supervised|Hand) run of " + $tail))]
         | last // "" | select(test($lead + "Supervised run of "))
-        | [splits("\r?\n") | capture("^- outcome: (?<k>no|[0-9]+) commits? after (?<s>[0-9a-f]{7,40})( in the Project repo(, (?<dk>no|[0-9]+) commits? after (?<ds>[0-9a-f]{7,40}) in the Distribution repo)?)?(,|$)")]
-        | first // empty | "\(.k) \(.s) \(.dk // "-") \(.ds // "-")"' 2>/dev/null) || return 1
+        | [splits("\r?\n")] as $lines
+        | (first($lines[] | capture("^- worker: (?<w>[^ ,]+)") | .w) // "-") as $worker
+        | [$lines[] | select(startswith("- outcome: "))
+           | (test(", held for review$")) as $held
+           | capture("^- outcome: (?<k>no|[0-9]+) commits? after (?<s>[0-9a-f]{7,40})( in the Project repo(, (?<dk>no|[0-9]+) commits? after (?<ds>[0-9a-f]{7,40}) in the Distribution repo)?)?(,|$)")
+           | . + {held: $held}]
+        | first // empty | "\(.k) \(.s) \(.dk // "-") \(.ds // "-") \(if .held then "held" else "-" end) \($worker)"' 2>/dev/null) || return 1
     [ -n "$run_start_out" ] || return 1
     set -- "$1" "$2" "$3" "${4:-}" $run_start_out
+    run_start_held=$9 run_start_worker=${10}
     [ "$5" = no ] && run_start_k=0 || run_start_k=$5
     if [ -z "$4" ]; then
         [ "$run_start_k" -gt 0 ] || return 1
         run_start_sha=$(run_start_exact "$1" "$6" "$run_start_k" "$run_start_local") || return 1
         printf '%s\n' "$run_start_sha"
+        [ "$run_start_held" = - ] ||
+            printf 'review %s %s\n' "$run_start_worker" "$(git -C "$1" rev-parse HEAD)"
         return 0
     fi
     run_start_sha=$(run_start_exact "$1" "$6" "$run_start_k" "$run_start_local") || return 1
@@ -66,6 +82,8 @@ run_start() {
     fi
     [ $((run_start_k + run_start_dk)) -gt 0 ] || return 1
     printf '%s %s\n' "$run_start_sha" "$run_start_dsha"
+    [ "$run_start_held" = - ] ||
+        printf 'review %s %s %s\n' "$run_start_worker" "$(git -C "$1" rev-parse HEAD)" "$(git -C "$4" rev-parse HEAD)"
 }
 
 # run_start_exact <dir> <start> <count> [local]: the full sha of <start> in

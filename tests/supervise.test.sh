@@ -126,6 +126,30 @@ for phrase in "run its steps 2 to 5 over \`origin/<default>..HEAD\`, its checked
     check "skill: push then implement: $phrase" yes \
         "$(if grep -qF -- "$phrase" "$scripts/../SKILL.md"; then echo yes; else echo no; fi)"
 done
+# A finished run's held work (#280): state.sh's review: line, which step.sh
+# hands on as the review to ask before any launch, ahead of continue: and
+# push:. A line of another shape stops.
+sha2=89abcdef0123456789abcdef0123456789abcdef
+rline="review: #28 $sha..$sha2, worker aa11"
+printf 'branch: main\n%s\nsupervise: x\n%s\n%s\n' "$line" "$rline" "$pushl" >"$work/state.txt"
+check "step: a finished run's held commits: review" "review #28 $sha..$sha2, worker aa11" \
+    "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+printf 'branch: main\n%s\nsupervise: x\nreview: #28 %s..%s, dist %s..%s, worker aa11\n' "$line" "$sha" "$sha2" "$sha2" "$sha" >"$work/state.txt"
+check "step: a held review with a Distribution range" "review #28 $sha..$sha2, dist $sha2..$sha, worker aa11" \
+    "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+printf 'branch: main\n%s\nsupervise: x\nreview: api#02 %s..%s, worker w1\n' "$lline" "$sha" "$sha2" >"$work/state.txt"
+check "step: a Local Markdown held review" "review api#02 $sha..$sha2, worker w1" \
+    "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+printf 'branch: main\n%s\nreview: #28 %s..%s\n' "$line" "$sha" "$sha2" >"$work/state.txt"
+check "step: a review line with no worker stops" "stop: $line" \
+    "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+# SKILL.md's route for it: the review, before any launch, over that ticket.
+for phrase in "Ask that review before any launch: read \`\${CLAUDE_SKILL_DIR}/review.md\` and run its steps over this one ticket" \
+    "passing \`--ticket \"<N>:<ID>:<start>:<end>\"\` to \`review.sh\`" \
+    "On a no, no answer, a refused or failed push, launch nothing"; do
+    check "skill: held review: $phrase" yes \
+        "$(if grep -qF -- "$phrase" "$scripts/../SKILL.md"; then echo yes; else echo no; fi)"
+done
 # Step 1's ticket read keeps only what the launch summary uses: the title and
 # the latest Agent Brief comment, or the body when there is none (#228).
 brief_jq=$(sed -n "s/.*gh issue view N --json title,body,comments --jq '\([^']*\)'.*/\1/p" "$scripts/../SKILL.md" | head -n 1)

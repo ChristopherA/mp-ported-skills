@@ -855,7 +855,10 @@ gather() {
     # commits in the Distribution repo are weighed with the Project's (held):
     # a run record that accounts for both continues the run, and its
     # continue: line names the Distribution start too (#263); with none,
-    # they refuse as that repo's work in flight, with no push: line.
+    # they refuse as that repo's work in flight, with no push: line. A record
+    # whose ticket finished, its close held for the loop-end review (#280),
+    # prints `review: #N <start>..<end>, worker <id>` in place of continue:,
+    # which step.sh takes as the review /supervise asks before any launch.
     #
     # On a Local Markdown tracker (#235) the ids are `<feature-slug>#<NN>`,
     # the run records are the ticket file's comment blocks, and no reorder
@@ -1001,7 +1004,19 @@ gather() {
     # it offers no push. Its lines print as a continued run's
     # would, and a refusal set before the read, which holds whatever it
     # finds, stands.
-    start= dist_start= push= records_unread=
+    start= dist_start= push= records_unread= review=
+    # run_held <run_start output>: its start (and Distribution start), and
+    # its second line, when its record says the ticket finished and its
+    # close waits for the loop-end review (#280), as the review: line's
+    # ranges, worker last: `#N <start>..<end>[, dist <start>..<end>], worker <id>`.
+    run_held() {
+        rh_review=$(printf '%s\n' "$1" | sed -n 's/^review //p')
+        start=$(printf '%s\n' "$1" | sed -n 1p)
+        [ -z "$dist" ] || [ -z "$start" ] || dist_start=${start#* } start=${start%% *}
+        [ -n "$rh_review" ] || return 0
+        set -- $rh_review
+        review="$(ticket_ref "$step_n") $start..$2${dist:+, dist $dist_start..$3}, worker $1"
+    }
     if [ "$held" -gt 0 ] && [ -z "$early" ]; then
         if [ -n "$hard" ]; then :
         elif [ "$tracker" = local ]; then
@@ -1012,14 +1027,14 @@ gather() {
                 records_unread=1
             else
                 start=$(run_start . "$step_n" "$comments" ${dist:+"$dist"}) || start=
-                [ -z "$dist" ] || [ -z "$start" ] || dist_start=${start#* } start=${start%% *}
+                run_held "$start"
             fi
         elif ! comments=$(gh api "repos/{owner}/{repo}/issues/$step_n/comments?per_page=100" --paginate 2>/dev/null) ||
             ! comments=$(printf '%s' "$comments" | jq -cs 'add // []' 2>/dev/null); then
             records_unread=1
         else
             start=$(run_start . "$step_n" "$comments" ${dist:+"$dist"}) || start=
-            [ -z "$dist" ] || [ -z "$start" ] || dist_start=${start#* } start=${start%% *}
+            run_held "$start"
         fi
         if [ -n "$records_unread" ]; then
             [ -n "$refusal" ] || refusal="the run records on $(ticket_ref "$step_n") could not be read"
@@ -1038,7 +1053,8 @@ gather() {
     fi
     if [ -n "$refusal" ]; then echo "supervise: not offered: $refusal"
     else echo "supervise: $loop $you_type"; fi
-    [ -z "$start" ] || echo "continue: $(ticket_ref "$step_n") from $start${dist_start:+, dist start $dist_start}"
+    if [ -n "$review" ]; then echo "review: $review"
+    elif [ -n "$start" ]; then echo "continue: $(ticket_ref "$step_n") from $start${dist_start:+, dist start $dist_start}"; fi
     [ -z "$push" ] ||
         echo "push: $(ticket_ref "$step_n") after $unpushed unpushed commits; /supervise asks to push them with git push origin $default before its first launch"
 }

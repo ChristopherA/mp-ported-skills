@@ -824,11 +824,11 @@ pushl() { line_of "$1" push; }
 push52="#52 after 1 unpushed commits; /supervise asks to push them with git push origin main before its first launch"
 unpushed1="not offered: 1 unpushed commits; push them first"
 pushed=$(g rev-parse origin/main)
-record() { # <ticket> <heading> <outcome>
+record() { # <ticket> <heading> <outcome> [<after the ticket state>]
     jq -nc --arg b "## $2
 
 - worker: aa11, claude-opus-5-5
-- outcome: $3, ticket #$1 OPEN" '[{user: {login: "me"}, body: "## Zone capture\nleft to build"}, {user: {login: "me"}, body: $b}]' \
+- outcome: $3, ticket #$1 OPEN${4:-}" '[{user: {login: "me"}, body: "## Zone capture\nleft to build"}, {user: {login: "me"}, body: $b}]' \
         >"$FAKE_GH/comments-$1.json"
 }
 out=$(run)
@@ -870,6 +870,35 @@ command rm -f "$FAKE_GH/comments-52.page2.json"
 # apart (#216); the Project's count still gives the start.
 record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed") in the Project repo, no commits after abc1234 in the Distribution repo"
 check "run accounts for the commits: a record naming the Distribution repo" "#52 from $pushed" "$(cont "$(run)")"
+# A record whose ticket finished, its close held for the loop-end review
+# (#280): the commits are held for review, not a run to continue, and
+# step.sh reads a review line, with the worker whose findings hold the rest.
+review() { line_of "$1" review; }
+held_head=$(g rev-parse HEAD)
+record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")" ', held for review'
+out=$(run)
+check "held for review: a review line" "#52 $pushed..$held_head, worker aa11" "$(review "$out")"
+check "held for review: no continue line" "" "$(cont "$out")"
+check "held for review: no push line" "" "$(pushl "$out")"
+check "held for review: the loop offered" "$offer" "$(sup "$out")"
+check "held for review: next line unchanged" "1 work in flight: 1 unpushed commits, in motion #24 t24; next child #52 (ready-for-agent, /implement #52, you type it; user-invoked): t52" "$(next "$out")"
+printf '%s\n' "$out" >"$work/state-out"
+check "held for review: step.sh reads it" "review #52 $pushed..$held_head, worker aa11" \
+    "$(sh "$root/plugins/mp-ported-skills/skills/supervise/scripts/step.sh" --from "$work/state-out" </dev/null)"
+record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed") in the Project repo, no commits after abc1234 in the Distribution repo" ', held for review'
+check "held for review: a record naming the Distribution repo" "#52 $pushed..$held_head, worker aa11" "$(review "$(run)")"
+# A ticket that did not finish still continues; a record from before #280,
+# with no such part, reads as one.
+record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")" ', PR #9'
+out=$(run)
+check "not held: no review line" "" "$(review "$out")"
+check "not held: continue line" "#52 from $pushed" "$(cont "$out")"
+# Held work the record does not account for exactly is not reviewed as it.
+record 52 'Supervised run of #52' "2 commits after $(g rev-parse --short "$pushed")" ', held for review'
+out=$(run)
+check "held, a count that does not match: no review line" "" "$(review "$out")"
+check "held, a count that does not match: a push line" "$push52" "$(pushl "$out")"
+record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")"
 # A queue of one is offered the loop when a run is there to continue (#221).
 kids "$(issue 52 ready-for-agent)"
 record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")"
@@ -1147,6 +1176,15 @@ check "dist only, run accounts: continue from both starts" "#52 from $pstart, di
 check "dist only, run accounts: no push line" "" "$(pushl "$out")"
 printf '%s\n' "$out" >"$work/state-out"
 check "dist only, run accounts: step.sh continues it" "continue #52 from $pstart, dist start $dstart" "$(sh "$step_sh" --from "$work/state-out")"
+# A finished run's held work names both ranges (#280).
+record 52 'Supervised run of #52' "no commits after $pshort in the Project repo, 1 commit after $dshort in the Distribution repo" ', held for review'
+out=$(run)
+dhead=$(dg rev-parse HEAD)
+check "dist only, held for review: both ranges" "#52 $pstart..$pstart, dist $dstart..$dhead, worker aa11" "$(review "$out")"
+check "dist only, held for review: no continue line" "" "$(cont "$out")"
+printf '%s\n' "$out" >"$work/state-out"
+check "dist only, held for review: step.sh reads it" "review #52 $pstart..$pstart, dist $dstart..$dhead, worker aa11" "$(sh "$step_sh" --from "$work/state-out")"
+record 52 'Supervised run of #52' "no commits after $pshort in the Project repo, 1 commit after $dshort in the Distribution repo"
 # Commits in either repo that the record does not account for stop as work
 # in flight.
 record 52 'Supervised run of #52' "no commits after $pshort in the Project repo, 2 commits after $dshort in the Distribution repo"
@@ -1625,6 +1663,19 @@ printf '\n## Comments\n\n**2026-11-28.** A summary.\n' >>"$lproj/.scratch/cr/iss
 lg commit -qam 'Post a loop summary'
 out=$(lrun)
 check "local continue: a later .scratch/ commit is allowed" "cr#01 from $cstart" "$(line_of "$out" continue)"
+# A finished run's record (#280): held for review, to HEAD, the later
+# .scratch/ commits included.
+lg reset -q --hard HEAD~2
+crec 'Supervised run of cr#01' "2 commits after $cshort, ticket cr#01 open, held for review"
+out=$(lrun)
+check "local held: a review line" "cr#01 $cstart..$(lg rev-parse HEAD), worker w1" "$(line_of "$out" review)"
+check "local held: no continue line" "" "$(line_of "$out" continue)"
+check "local held: step.sh reads it" "review cr#01 $cstart..$(lg rev-parse HEAD), worker w1" \
+    "$(printf '%s\n' "$out" >"$work/lstate.txt"; sh "$root/plugins/mp-ported-skills/skills/supervise/scripts/step.sh" --from "$work/lstate.txt" </dev/null)"
+lg reset -q --hard HEAD~1
+crec 'Supervised run of cr#01' "2 commits after $cshort, ticket cr#01 open"
+printf '\n## Comments\n\n**2026-11-28.** A summary.\n' >>"$lproj/.scratch/cr/issues/02-t.md"
+lg commit -qam 'Post a loop summary'
 # A commit outside .scratch/ after the record is no part of the run.
 printf 'c\n' >"$lproj/c"; lg add c; lg commit -qm 'Hand work'
 out=$(lrun)

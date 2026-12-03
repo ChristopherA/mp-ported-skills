@@ -11,7 +11,12 @@
 # the ticket accounts for, state.sh prints `continue: #N from <sha>`, and
 # step.sh prints `continue #N from <sha>`: the supervisor launches a
 # continuation from that start (#214). With a Distribution repo both lines
-# end `, dist start <sha>`, that repo's start (#263). When unpushed commits no run accounts
+# end `, dist start <sha>`, that repo's start (#263). When that record says
+# the ticket finished, its close held for the loop-end review, state.sh
+# prints `review: #N <start>..<end>, worker <id>` and step.sh prints
+# `review #N <start>..<end>, worker <id>`: the supervisor asks that review
+# before any launch (#280); with a Distribution repo, `, dist
+# <start>..<end>` comes before the worker. When unpushed commits no run accounts
 # for are all that refuses it, state.sh prints `push: #N after ...`, and
 # step.sh prints `push then implement #N`: the supervisor asks the
 # maintainer to push them before it launches #N (#223). Otherwise prints
@@ -38,7 +43,8 @@ case "${1:-}" in
         report=$(command cat "$2") ;;
     --help)
         printf 'Usage: step.sh DIR | step.sh --from FILE\n'
-        printf 'Prints "implement #N", "continue #N from SHA", "push then implement #N",\n'
+        printf 'Prints "implement #N", "review #N A..B, worker ID", "continue #N from SHA",\n'
+        printf '"push then implement #N",\n'
         printf 'or "stop: " and state.sh'\''s next: line.\n'
         exit 0 ;;
     '')
@@ -66,8 +72,12 @@ n=$(accept_step "$line")
 # Local Markdown (#235).
 cont=$(printf '%s\n' "$report" | sed -n "s/^continue: \($accept_id_re from [0-9a-f]\{40\}\(, dist start [0-9a-f]\{40\}\)\{0,1\}\)\$/\1/p" | head -n 1)
 push=$(printf '%s\n' "$report" | sed -n "s/^push: \($accept_id_re\) after [0-9][0-9]* unpushed commits; .*/\1/p" | head -n 1)
+sha='[0-9a-f]\{40\}'
+review=$(printf '%s\n' "$report" | sed -n "s/^review: \($accept_id_re $sha\.\.$sha\(, dist $sha\.\.$sha\)\{0,1\}, worker [^ ,][^ ,]*\)\$/\1/p" | head -n 1)
 if [ -n "$n" ]; then
     echo "implement $(ticket_ref "$n")"
+elif [ -n "$review" ]; then
+    echo "review $review"
 elif [ -n "$cont" ]; then
     echo "continue $cont"
 elif [ -n "$push" ]; then
