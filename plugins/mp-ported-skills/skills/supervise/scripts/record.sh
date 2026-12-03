@@ -71,6 +71,8 @@
 #   human interventions      the job timeline's blocked entries, each with
 #                            its detail (*), plain prompts typed into the
 #                            worker after its first (by `claude attach`),
+#                            those typed mid-turn included, which join the
+#                            running turn and open no new one (#275),
 #                            and AskUserQuestion calls answered there, which
 #                            come back as a tool_result, not a prompt. The
 #                            transcript adds waits the timeline has no
@@ -345,7 +347,13 @@ read_worker() {
            compacts: ([$rows[] | select(.type == "system" and .subtype == "compact_boundary")] | length),
            # The first prompt is the launch prompt, a slash command or plain text.
            typed: ([$rows[] | select(.type == "user" and (.isMeta // false | not)) | text // empty] | .[1:]
-                   | map(select(test("^\\s*[<\\[]") | not)) | length),
+                   | map(select(test("^\\s*[<\\[]") | not)) | length)
+                  # A prompt typed through claude attach mid-turn writes no
+                  # user row, only a queued_command attachment; an agent'"'"'s
+                  # report absorbed mid-turn has another origin (#275).
+                  + ([$rows[] | select(.type == "attachment") | .attachment | objects
+                      | select(.type == "queued_command" and .origin.kind? == "human")
+                      | .prompt | select(type != "string" or (test("^\\s*[<\\[]") | not))] | length),
            # Prompts that answer a wait, typed or the supervisor'"'"'s, by time:
            # its answers and its capture follow-up, which resume.sh sends (#131).
            # The transcript does not say who sent a prompt, so a capture the

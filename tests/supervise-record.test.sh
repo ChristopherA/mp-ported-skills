@@ -924,6 +924,33 @@ check "record: the peak matches glance for another zone" "$glance" \
     "$(field 'peak zone' "$( (export MP_SMART_ZONE_K=40; PATH="$work/bin:$PATH" sh "$scripts/record.sh" \
         --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null) )" | sed 's/,.*//') of zone"
 
+# A prompt typed through claude attach while the session is mid-turn writes
+# no user row: two queue-operation rows and a queued_command attachment whose
+# origin is the human (#275). A background agent's report that arrives
+# mid-turn writes the same attachment with origin task-notification.
+absorbed() { # <origin kind> <prompt> -- hand-run.jsonl with that prompt absorbed mid turn 3
+    jq -c --arg k "$1" --arg p "$2" '
+        ., (select(.timestamp == "2026-09-25T20:20:44.098Z")
+            | {type: "queue-operation", operation: "enqueue", timestamp: "2026-09-25T20:20:45.000Z", content: $p},
+              {type: "queue-operation", operation: "remove", reason: "absorbed_mid_turn", timestamp: "2026-09-25T20:20:46.000Z"},
+              {type: "attachment", timestamp: "2026-09-25T20:20:46.100Z",
+               attachment: {type: "queued_command", prompt: $p, commandMode: "prompt", origin: {kind: $k}}})' \
+        "$root/tests/fixtures/transcripts/hand-run.jsonl" >"$cfg/projects/-work-project/$hand.jsonl"
+}
+turns_of() { printf '%s\n' "$1" | sed -n '/^  - turn /p'; }
+absorbed human "carry on"
+mid=$(PATH="$work/bin:$PATH" sh "$scripts/record.sh" --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null)
+check "absorbed: a prompt typed mid-turn is typed" "6 messages typed into the session" \
+    "$(field 'human interventions' "$mid")"
+check "absorbed: it opens no turn" "$(turns_of "$out")" "$(turns_of "$mid")"
+# Plain text, so the origin, not a leading `<`, is what keeps it out.
+absorbed task-notification "agent a1 finished"
+mid=$(PATH="$work/bin:$PATH" sh "$scripts/record.sh" --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null)
+check "absorbed: an agent's report mid-turn is not typed" "5 messages typed into the session" \
+    "$(field 'human interventions' "$mid")"
+check "absorbed: an agent's report opens no turn" "$(turns_of "$out")" "$(turns_of "$mid")"
+command cp "$root/tests/fixtures/transcripts/hand-run.jsonl" "$cfg/projects/-work-project/$hand.jsonl"
+
 sh "$scripts/record.sh" --id c2a368ee --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null >/dev/null 2>&1
 check "record: --id and --session are exclusive" "1" "$?"
 
