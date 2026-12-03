@@ -43,6 +43,7 @@
 
 set -u
 . "$(dirname -- "$0")/records.sh"
+. "$(dirname -- "$0")/findings-match.sh"
 . "$(dirname -- "$0")/tracker.sh"
 . "$(dirname -- "$0")/ticket.sh"
 . "$(dirname -- "$0")/own-repo.sh"
@@ -126,11 +127,11 @@ IFS=$oldIFS
 # The findings, this run's only, as one JSON array.
 file=$(records_path "$DIR" mp-capture-findings)
 if [ -f "$file" ]; then
-    entries=$(jq -c -s --arg ids "$ids" '
+    entries=$(jq -c -s --arg ids "$ids" "$findings_defs"'
         ($ids | split(" ") | map(select(. != ""))) as $ids
         | [to_entries[] | .value + {index: .key}
            | . as $e
-           | (first($ids[] as $id | select(($e.session // "") | startswith($id)) | $id) // null) as $w
+           | (first($ids[] as $id | select($e | findings_of_worker($id)) | $id) // null) as $w
            | select($w != null) | . + {worker: $w}]' "$file" 2>/dev/null) ||
         fail "the findings file $file holds a line that is not JSON"
 else
@@ -140,10 +141,9 @@ fi
 printf '%s' "$ranges"
 
 # The list, built in jq: closes, posts, superseded comments, links, jobs.
-list=$(printf '%s' "$entries" | jq -c --arg nums "$nums" '
+list=$(printf '%s' "$entries" | jq -c --arg nums "$nums" "$findings_defs"'
     ($nums | split(" ") | map(select(. != ""))) as $nums
-    | def close_of: first((.command // "") | capture("^gh issue close \\x27?(?<n>[^ \\x27]+)\\x27?$") | .n) // null;
-    def link_of: first((.command // "") | capture("issues/(?<p>[0-9]+)/sub_issues\\x27? +-F +sub_issue_id=<new ticket id>") | .p) // null;
+    | def link_of: first((.command // "") | capture("issues/(?<p>[0-9]+)/sub_issues\\x27? +-F +sub_issue_id=<new ticket id>") | .p) // null;
     . as $all
     # Comments: per ticket, the last writing worker wins.
     | ([.[] | select(.kind == "comment")] | group_by(.ticket)
@@ -153,14 +153,14 @@ list=$(printf '%s' "$entries" | jq -c --arg nums "$nums" '
     | ([$comments[] | select(.superseded | not)] + $tickets | sort_by(.index)
        | to_entries | map(.value + {post: (.key + 1)})) as $posts
     | ([.[] | select(.kind == "job")] | unique_by(.command) | sort_by(.index)) as $jobs
-    | [$jobs[] | select(close_of != null) | {n: close_of}] as $closes
+    | [$jobs[] | select(findings_close_of != null) | {n: findings_close_of}] as $closes
     | ([$nums[] as $n | {kind: "close", n: $n, written: any($closes[]; .n == $n)}]
        + [$closes[] | select(.n as $c | $nums | index($c) | not) | {kind: "close", n: .n, written: true}]
       ) as $closelist
     | $closelist
       + [$posts[] | {kind: "post", post, type: .kind, ticket, title, labels, worker, index}]
       + [$comments[] | select(.superseded) | {kind: "superseded", ticket, worker}]
-      + [$jobs[] | select(close_of == null)
+      + [$jobs[] | select(findings_close_of == null)
          | . as $j | (link_of) as $p
          | (if $p == null then null else
               (first($posts[] | select(.kind == "ticket" and .worker == $j.worker

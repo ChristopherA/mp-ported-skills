@@ -562,5 +562,20 @@ check "ticket_number_file: no number" "not a ticket number: none" "$(tk_run tick
 check "ticket_number_file: two files, one number" "2 ticket files in .scratch/api/issues/ are number 2" \
     "$(tk_run ticket_number_file "$tk" api 2)"
 
+# --- findings-match.sh ---------------------------------------------------------
+# The findings lines review.sh and record.sh read the same way (#280).
+. "$scripts/findings-match.sh"
+fm() { # <filter> <findings line json>
+    printf '%s' "$2" | jq -c "$findings_defs$1"
+}
+check "findings: a close" '"56"' "$(fm findings_close_of '{"command": "gh issue close 56"}')"
+check "findings: a quoted close" '"api#02"' "$(fm findings_close_of '{"command": "gh issue close '"'"'api#02'"'"'"}')"
+check "findings: a close with a comment is no close" null "$(fm findings_close_of '{"command": "gh issue close 56 --comment x"}')"
+check "findings: a live check" '"56"' "$(fm findings_live_check_of '{"command": "sh /p/live-check.sh --apply --dir /p 56"}')"
+check "findings: a live check without --apply" null "$(fm findings_live_check_of '{"command": "sh /p/live-check.sh 56"}')"
+check "findings: the worker, by its id's start" true "$(fm 'findings_of_worker("c2a3")' '{"session": "c2a368ee-1"}')"
+check "findings: another worker" false "$(fm 'findings_of_worker("0th")' '{"session": "c2a368ee-1"}')"
+check "findings: no session" false "$(fm 'findings_of_worker("c2a3")' '{"session": null}')"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

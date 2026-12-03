@@ -243,6 +243,7 @@ note() { notes="${notes}- note: $1
 
 . "$SCRIPT_DIR/transcript.sh"
 . "$SCRIPT_DIR/records.sh"
+. "$SCRIPT_DIR/findings-match.sh"
 
 # Shared jq definitions: time, size and money as the record prints them, a
 # transcript's API calls, one per request in the order first written, and
@@ -710,14 +711,12 @@ fi
 # findings file finished the ticket, and the close waits for the loop-end
 # review (#279). The outcome says `held for review`, which run-start.sh
 # reads to tell a finished run's unpushed commits from one to continue
-# (#280). Only this worker's lines count, by session id as review.sh reads
-# them, and only a command naming this ticket.
+# (#280). Only this worker's lines count, and only a command naming this
+# ticket, read as review.sh reads them (findings-match.sh).
 if [ -z "$SESSION" ] && findings=$(records_path "$PROJECT" mp-capture-findings) && [ -f "$findings" ]; then
-    if held=$(jq -rs --arg id "$ID" --arg n "$TICKET" '
-        ($n | gsub("(?<c>[.*+?()\\[\\]{}|^$\\\\])"; "\\\(.c)")) as $re
-        | any(.[]; (.session // "" | startswith($id)) and .kind == "job"
-              and ((.command // "") | test("^gh issue close \\x27?" + $re + "\\x27?$")
-                   or test("live-check\\.sh( .*)? --apply( .*)? \\x27?" + $re + "\\x27?$")))' "$findings" 2>/dev/null); then
+    if held=$(jq -rs --arg id "$ID" --arg n "$TICKET" "$findings_defs"'
+        any(.[]; findings_of_worker($id) and .kind == "job"
+              and (findings_close_of == $n or findings_live_check_of == $n))' "$findings" 2>/dev/null); then
         [ "$held" = true ] && ticket="$ticket, held for review"
     else
         note "the findings file $findings could not be read, so whether the ticket's close is held for review was not read"
