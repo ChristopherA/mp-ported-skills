@@ -351,6 +351,9 @@ read_worker() {
                   # A prompt typed through claude attach mid-turn writes no
                   # user row, only a queued_command attachment; an agent'"'"'s
                   # report absorbed mid-turn has another origin (#275).
+                  # prompts, asked, marks and turns read user rows only: a
+                  # prompt absorbed mid-turn answers no turn end'"'"'s wait and
+                  # joins the running turn.
                   + ([$rows[] | select(.type == "attachment") | .attachment | objects
                       | select(.type == "queued_command" and .origin.kind? == "human")
                       | .prompt | select(type != "string" or (test("^\\s*[<\\[]") | not))] | length),
