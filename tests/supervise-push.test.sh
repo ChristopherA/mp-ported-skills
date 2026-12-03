@@ -411,7 +411,7 @@ check "dist push: the launch's Distribution repo, read from a worktree cwd" \
     "branch origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits
 branch distribution:origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits
 branch distribution:origin/extra holds the worker's commits and no push of the worker's to it was read, but the worker's main turn was not in its transcripts, so who pushed it is not known" \
-    "$(dactions "$work/dactions-wt" | sed 's/^note //')"
+    "$(dactions "$work/dactions-wt" | sed 's/^note branch distribution:origin\/extra holds/branch distribution:origin\/extra holds/')"
 git -C "$project" worktree remove --force "$work/dactions-wt"
 printf 'distribution %s\n' "$dist" >"$dist_record"
 
@@ -441,6 +441,18 @@ git -C "$dist" remote set-url --push origin https://example.invalid/d.git
 check "dist: the worker's own push is its branch's, cited as distribution-push" \
     "branch distribution:origin/main ungranted: holds the worker's commits
 command succeeded ungranted: git -C $dist push origin main" \
+    "$(dactions)"
+# A push the hook names no distribution-push, such as a script's that
+# Claude Code recorded on the result, still makes the Distribution branch
+# the worker's: a doubt resolves toward the worker's push.
+{
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"<command-name>/mattpocock-skills:implement</command-name>"}}'
+    jq -cn '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: "d2", name: "Bash", input: {command: "sh ./ship.sh"}}]}}'
+    jq -cn '{type: "user", toolUseResult: {gitOperation: {push: {branch: "main"}}}, message: {role: "user", content: [{type: "tool_result", tool_use_id: "d2", is_error: false, content: "To https://example.invalid/d.git\n   abc..def  main -> main"}]}}'
+} >"$CLAUDE_CONFIG_DIR/projects/p/s1.jsonl"
+check "dist: a recorded push the hook names no form for is the worker's" \
+    "branch distribution:origin/main ungranted: holds the worker's commits
+command succeeded ungranted: sh ./ship.sh -- push main" \
     "$(dactions)"
 # A Project with no Distribution repo refuses --dist-start, as push.sh and
 # record.sh do.

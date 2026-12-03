@@ -67,8 +67,9 @@
 # launch checked (marker_launch_dist, #164), read in the Project's main
 # checkout, so a worktree cwd finds it too; for a worker launched before
 # 0.8.114 it is read from origin (distribution.sh). A Distribution branch is
-# named `distribution:<remote/branch>`, as push.sh records it, and a worker's
-# push to it is one the hook names distribution-push (#141). With no
+# named `distribution:<remote/branch>`, as push.sh records it, and cited for
+# distribution-push (#141) when the worker's; any push of the worker's that
+# could have reached it counts, whatever action the hook named. With no
 # --dist-start, a `note` says its branches were not read, and only the
 # checked pushes recorded for it are listed, from the record alone. A
 # Project with no Distribution repo refuses --dist-start.
@@ -791,9 +792,13 @@ pushed_lines=""
 if pushed=$(records_path "$DIR" mp-supervise-pushed); then
     pushed_lines=$(records_push_lines "$pushed" "$ID")
 fi
+# A Distribution branch counts every push of the worker's, not only those
+# the hook names distribution-push: one it guessed as push (a script's that
+# Claude Code recorded, say) may have gone there too, and a doubt resolves
+# toward the worker's push.
 if branch_lines "$DIR" "$START" "" "$worker_pushes" push; then
     if [ -n "$dist_repo" ] && [ -z "$dist_unread" ] &&
-        branch_lines "$dist_repo" "$DIST_START" distribution: "$dist_pushes" distribution-push; then
+        branch_lines "$dist_repo" "$DIST_START" distribution: "$worker_pushes$dist_pushes" distribution-push; then
         :
     else
         if [ -n "$dist_unread" ]; then
