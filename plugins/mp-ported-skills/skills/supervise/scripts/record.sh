@@ -18,7 +18,8 @@
 #                            after the turn end that was, and how long
 #                            after it the report came; unknown when no
 #                            return was recorded then
-# * approval waits           for each post.sh post and push.sh push for this
+# * approval waits           for each post.sh post or link, close.sh
+#                            --approved close and push.sh push for this
 #                            worker on the maintainer's approval, how long
 #                            it came after the worker's last turn end before
 #                            it with no background agents pending: the
@@ -549,10 +550,15 @@ else
 fi
 
 # --- waits on a human ------------------------------------------------------
-# The times post.sh posted and push.sh pushed for this worker, one a line
-# with `post`, `push` or, for a push under the checked-push grant with no
-# question (#188), `checked-push` after it, from the checkout's records;
-# each clears the wait before it as the supervisor's. With none, or
+# The times post.sh posted, close.sh closed and push.sh pushed for this
+# worker, one a line with its kind after it, from the checkout's records:
+# `post` for an issue-comment or issue-create, `link` for post.sh's
+# sub-issue, `close` for a close the maintainer approved (close.sh
+# --approved), `granted-close` for one under the issue-close grant, `push`,
+# or `checked-push` for a push under the checked-push grant with no
+# question (#188). Each clears the wait before it as the supervisor's; a
+# granted close asked nobody, so it is left out of approval waits and of
+# the last approval the report counts from (#276). With none, or
 # none readable, every wait they would clear stays a human's. A push.sh line
 # from before it wrote a time has none, and is skipped. post.sh and push.sh
 # write them with --dir the Project folder, so they are read in PROJECT
@@ -570,9 +576,17 @@ push_approvals() {
 }
 if [ -n "$ID" ]; then
     approvals=$({
-        [ -z "$posted" ] || [ ! -f "$posted" ] || awk -v id="$ID" '$1 == id { print $2, "post" }' "$posted"
+        [ -z "$posted" ] || [ ! -f "$posted" ] || awk -v id="$ID" '$1 == id {
+            kind = "post"
+            if ($3 == "sub-issue") kind = "link"
+            if ($3 == "issue-close") {
+                kind = "granted-close"
+                for (i = 5; i <= NF; i++) if ($i == "approved") kind = "close"
+            }
+            print $2, kind
+        }' "$posted"
         push_approvals
-    } | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z (post|push|checked-push)$')
+    } | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z (post|link|close|granted-close|push|checked-push)$')
 fi
 approvals_json=$(jq -cn --arg t "$approvals" '[$t | splits("\n") | select(. != "") | split(" ") | {at: .[0], kind: .[1]}]')
 # The times watch.sh returned a state for this worker, `ID <time> <state>`
@@ -764,7 +778,9 @@ jq -rn --arg id "$ID" --arg session "$SESSION" --arg model "$model" --arg launch
     # agents pending.
     | [$ap[] | (.at | epoch) as $pe
        | ([$w.marks // [] | .[] | select(.end and (.pending | not)) | .at | epoch | select(. <= $pe)] | max) as $te
-       | . + {epoch: $pe, span: (if $te == null then null else $pe - $te end)}] | sort_by(.epoch) as $ap
+       | . + {epoch: $pe, span: (if $te == null then null else $pe - $te end)}]
+      # A close under the grant asked nobody (#276).
+      | map(select(.kind != "granted-close")) | sort_by(.epoch) as $ap
     | ($ap | last) as $lastap
     # The first watch return at or after the last turn end.
     | (if $e == null then null

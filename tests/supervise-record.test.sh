@@ -848,6 +848,32 @@ printf '%s\n' "c2a368ee 2026-09-29T06:20:00Z issue-comment https://github.com/o/
 check "approval waits: a post and a push, in time order" \
     "10 min before the post on approval at 2026-09-29T06:20:00Z; 30 min before the push on approval at 2026-09-29T06:40:00Z" \
     "$(field 'approval waits' "$(record --now 2026-09-29T06:41:00Z)")"
+# A close close.sh made under the issue-close grant, after the push, asked
+# nobody: it is no approval wait, nor the last approval the report counts
+# from (#276). One the maintainer approved (--approved) is named as a close
+# on approval, and a link post.sh made as a link on approval.
+printf '%s\n' "c2a368ee 2026-09-29T06:40:30Z issue-close https://github.com/o/r/issues/56 project" >"$posted"
+out=$(record --now 2026-09-29T06:41:00Z)
+check "approval waits: a granted close after the push is no post" \
+    "30 min before the push on approval at 2026-09-29T06:40:00Z" "$(field 'approval waits' "$out")"
+check "approval waits: a granted close is not the last approval" \
+    "2026-09-29T06:41:00Z, 31 min after the turn ended, 1 min after the last approval" "$(field reported "$out")"
+check "approval waits: a granted close changes no wait" \
+    "1 wait on a human (AskUserQuestion: Next step), 1 question answered in the worker" \
+    "$(field 'human interventions' "$out")"
+printf '%s\n' "c2a368ee 2026-09-29T06:41:00Z issue-close https://github.com/o/r/issues/56 project approved" >"$posted"
+check "approval waits: an approved close is a close on approval" \
+    "30 min before the push on approval at 2026-09-29T06:40:00Z; 31 min before the close on approval at 2026-09-29T06:41:00Z" \
+    "$(field 'approval waits' "$(record --now 2026-09-29T06:42:00Z)")"
+printf '%s\n' "c2a368ee 2026-09-29T06:41:00Z issue-close https://github.com/o/r/issues/56 approved" >"$posted"
+check "approval waits: an approved close after a Distribution push" \
+    "30 min before the push on approval at 2026-09-29T06:40:00Z; 31 min before the close on approval at 2026-09-29T06:41:00Z" \
+    "$(field 'approval waits' "$(record --now 2026-09-29T06:42:00Z)")"
+printf '%s\n' "c2a368ee 2026-09-29T06:41:00Z sub-issue https://github.com/o/r/issues/60" \
+    "c2a368ee 2026-09-29T06:41:00Z issue-create https://github.com/o/r/issues/60" >"$posted"
+check "approval waits: a link is a link on approval, a new ticket a post" \
+    "30 min before the push on approval at 2026-09-29T06:40:00Z; 31 min before the link on approval at 2026-09-29T06:41:00Z; 31 min before the post on approval at 2026-09-29T06:41:00Z" \
+    "$(field 'approval waits' "$(record --now 2026-09-29T06:42:00Z)")"
 command rm -f "$posted"
 # A push under the checked-push grant went with no question (#188): it
 # clears the wait as the supervisor's, and is named as a checked push.

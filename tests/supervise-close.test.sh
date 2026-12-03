@@ -272,6 +272,9 @@ issue close 7 --comment Closed after the Distribution push landed: $dist is even
 check "pushed: prints the url" "closed https://github.com/o/r/issues/7" "$(printf '%s\n' "$out" | grep '^closed ')"
 check "pushed: recorded for actions.sh" "2da1baa1 issue-close https://github.com/o/r/issues/7" \
     "$(awk '{ print $1, $3, $4 }' "$record")"
+# A close under the grant is no wait on the maintainer, so record.sh
+# lists none for it; only --approved marks the row (#276).
+check "pushed: a granted close is not marked approved" "4" "$(awk '{ print NF }' "$record")"
 
 mkdir -p "$CLAUDE_CONFIG_DIR/jobs/2da1baa1"
 echo '{}' >"$CLAUDE_CONFIG_DIR/jobs/2da1baa1/state.json"
@@ -301,6 +304,9 @@ check "pushed, no grant: says to ask" "fail grant: the Project grants no issue-c
     "$(printf '%s\n' "$out" | grep '^fail grant')"
 out=$(close --pushed --approved)
 check "pushed --approved: closes" "exit=0" "$(last "$out")"
+check "pushed --approved: recorded as a close on approval" \
+    "2da1baa1 issue-close https://github.com/o/r/issues/7 approved" \
+    "$(awk '{ print $1, $3, $4, $5 }' "$record")"
 
 # A Distribution path that is a plain folder inside the Project's repo is
 # no repo of its own: its upstream count would be the Project's.
@@ -389,6 +395,9 @@ out=$(close --pushed --approved)
 check "no Distribution repo, --approved: closes" "exit=0" "$(last "$out")"
 check "no Distribution repo, --approved: closed" "closed https://github.com/o/r/issues/7" \
     "$(printf '%s\n' "$out" | grep '^closed ')"
+check "no Distribution repo, --approved: recorded as a close on approval" \
+    "2da1baa1 issue-close https://github.com/o/r/issues/7 project approved" \
+    "$(awk '{ print $1, $3, $4, $5, $6 }' "$record")"
 
 # The loop-end review's push of the tickets before a declined one (#279):
 # --at closes a ticket whose last commit is on the upstream, while the
