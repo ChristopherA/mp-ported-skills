@@ -12,10 +12,12 @@
 #                 fetch: the next ticket starts from the default branch as
 #                 pushed, so the loop waits rather than stacking work. Commits
 #                 step.sh reads as a supervised run of its next ticket
-#                 (`continue #N from <sha>`, #214) do not stop it, though
-#                 this loop already ran #N (--ran): state.sh offers that
-#                 continuation only while each of the ticket's workers added
-#                 commits, up to four workers (#281). Nor do the commits this loop's
+#                 (`continue #N from <sha>`, #214) do not stop it, unless
+#                 this loop already ran #N (--ran): this loop continues a
+#                 ticket it ran only from that ticket's zone capture, as
+#                 workers.sh allows, up to four workers (#281), so a ran
+#                 ticket read here as a continuation is one whose worker
+#                 ended with work left. Nor do the commits this loop's
 #                 own workers made (#279): with --held-from, the commit the
 #                 loop's first ticket started from, every commit the
 #                 upstream lacks is held for the loop-end review when that
@@ -37,7 +39,7 @@
 #                 ticket, as step.sh reads it
 #   repeat        the step is /implement of a ticket this loop already ran
 #                 (--ran), which state.sh still recommends when it is open
-#                 and not named in --held; a continuation is not a repeat
+#                 and not named in --held
 # Otherwise prints `next implement #N`, or `next continue #N from <sha>`
 # (ending `, dist start <sha>` with a Distribution repo, #263)
 # for a continuation the supervisor launches with launch.sh --continue. The one-session-per-checkout check
@@ -210,6 +212,8 @@ held_by_loop() {
         git -C "$1" merge-base --is-ancestor "$2" HEAD 2>/dev/null
 }
 held_ok=""
+# continue #N from S -> N, continue api#02 from S -> api#02 (#235)
+cont_ticket() { n=${1#continue }; n=${n%% *}; printf '%s\n' "${n#\#}"; }
 
 status=$(git -C "$DIR" status --porcelain) || fail "git status failed in $DIR"
 dirty=$(printf '%s' "$status" | grep -c '^')
@@ -241,7 +245,7 @@ if [ "$ahead" -gt 0 ] && [ -n "$HELD_FROM" ]; then
 elif [ "$ahead" -gt 0 ]; then
     read_step
     case $step in
-        "continue "*) : ;;
+        "continue "*) ! ran_has "$(cont_ticket "$step")" ;;
         *) false ;;
     esac || halt "not-landed: $(plural "$ahead" commit) on $branch not on $up"
 fi
@@ -333,6 +337,9 @@ case $step in
         [ -z "$scripts_line" ] || printf '%s\n' "$scripts_line"
         echo "next $step" ;;
     "continue "*)
+        n=$(cont_ticket "$step")
+        ! ran_has "$n" ||
+            halt "repeat: $(ticket_ref "$n") ran earlier in this loop and state.sh still offers to continue it"
         [ -z "$scripts_line" ] || printf '%s\n' "$scripts_line"
         echo "next $step" ;;
     "stop: next: 7 "*) halt "nothing-left: ${step#stop: }" ;;

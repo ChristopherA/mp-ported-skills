@@ -1042,17 +1042,15 @@ gather() {
         fi
         # Its workers, for a run left to continue (#281).
         if [ -z "$records_unread" ] && [ -n "$start" ] && [ -z "$review" ] &&
-            workers=$(run_workers "$step_n" "$comments"); then
-            ended=
-            if [ "${workers%% *}" -ge "$RUN_WORKERS_MAX" ]; then
-                ended="$(ticket_ref "$step_n")'s run ended at ${workers%% *} workers, the most a ticket gets"
-            elif [ "${workers#* }" = stalled ]; then
-                ended="$(ticket_ref "$step_n")'s run stalled: worker ${workers%% *} added no commits"
-            fi
-            if [ -n "$ended" ]; then
-                start= dist_start=
-                [ -n "$hard" ] || refusal="$ended; its $held unpushed commits wait for the maintainer"
-                ended=1
+            verdict=$(run_workers "$step_n" "$comments"); then
+            run_end=
+            case $verdict in
+                (capped*) run_end="$(ticket_ref "$step_n")'s run ended at ${verdict#* } workers, the most a ticket gets" ;;
+                (stalled*) run_end="$(ticket_ref "$step_n")'s run stalled: worker ${verdict#* } added no commits" ;;
+            esac
+            if [ -n "$run_end" ]; then
+                start= dist_start= ended=1
+                [ -n "$hard" ] || refusal="$run_end; its $held unpushed commits wait for the maintainer"
             fi
         fi
         if [ -n "$records_unread" ]; then

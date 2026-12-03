@@ -33,6 +33,8 @@ A commit signing helper waiting for the worker (`ssh-sk-helper`, `ssh-keygen -Y 
    - **`capped: 4 workers ran, the most a ticket gets`**: the ticket's run ends. Launch no fifth worker, run the wrap-up below, then report it with every worker's id and reading; with `--loop`, the loop ends there.
    - Exit 1: report the error, launch nothing, and run the wrap-up below; with `--loop`, the loop ends there.
 
+   Ask it only when step 4's `finish.sh` printed a `record <url>` or `clean <url>` line, so the worker's record is posted. Without one, `workers.sh` would read the record of the worker before as the newest, one worker short: launch nothing, run the wrap-up below, and report `finish.sh`'s line; with `--loop`, the loop ends there.
+
    To continue the ticket in a fresh worker: `SKILL.md`'s step 1 snapshot command again, to `<scratchpad>/snapshot.txt`, then Launch with `--continue <start>`, the same `--model` and `--effort`, and with a Distribution repo `--dist-start <dist start>` from step 1, so the prompt names that repo's commits and a parked worker resets it there (#263):
 
    ```sh

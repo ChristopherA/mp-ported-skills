@@ -13,6 +13,27 @@
 # repo's count, `, D commits after <short sha> in the Distribution repo`
 # (record.sh, #216), and its run can leave commits in either repo (#263).
 
+# run_record_def: jq defs shared by run_start and run_workers, so they read
+# record.sh's lines alike. run_records($n; $local) lists the ticket's run
+# records, supervised or by hand, oldest first, each as {body, supervised};
+# run_outcome reads a supervised record's body as {k, s, dk, ds, held,
+# worker} from its first `- outcome:` line, or null when it has none.
+run_record_def='
+    def run_records($n; $local):
+        ($n | gsub("\\."; "\\.")) as $id
+        | (if $local == "" then "^\\s*## " else "^\\s*\\*\\*[0-9]{4}-[0-9]{2}-[0-9]{2}\\.\\*\\* +\\*\\*" end) as $lead
+        | (if $local == "" then "#" + $id + "(\\D|$)" else $id + "\\.\\*\\*" end) as $tail
+        | [.[] | (.body // "") | select(test($lead + "(Supervised|Hand) run of " + $tail))
+           | {body: ., supervised: test($lead + "Supervised run of ")}];
+    def run_outcome:
+        [splits("\r?\n")] as $lines
+        | (first($lines[] | capture("^- worker: (?<w>[^ ,]+)") | .w) // "-") as $worker
+        | [$lines[] | select(startswith("- outcome: "))
+           | (test(", held for review$")) as $held
+           | capture("^- outcome: (?<k>no|[0-9]+) commits? after (?<s>[0-9a-f]{7,40})( in the Project repo(, (?<dk>no|[0-9]+) commits? after (?<ds>[0-9a-f]{7,40}) in the Distribution repo)?)?(,|$)")
+           | . + {held: $held, worker: $worker}]
+        | first // null;'
+
 # run_start <dir> <ticket> <comments json> [<distribution repo>]: the full
 # sha of the run's start when the newest run record on the ticket (comments
 # json, oldest first, as gh api lists them) is a supervised run of that
@@ -51,19 +72,10 @@ run_start() {
         (*'#'*) run_start_local=1 ;;
         (*) run_start_local= ;;
     esac
-    run_start_out=$(printf '%s' "$3" | jq -r --arg n "$2" --arg local "$run_start_local" '
-        ($n | gsub("\\."; "\\.")) as $id
-        | (if $local == "" then "^\\s*## " else "^\\s*\\*\\*[0-9]{4}-[0-9]{2}-[0-9]{2}\\.\\*\\* +\\*\\*" end) as $lead
-        | (if $local == "" then "#" + $id + "(\\D|$)" else $id + "\\.\\*\\*" end) as $tail
-        | [.[] | (.body // "") | select(test($lead + "(Supervised|Hand) run of " + $tail))]
-        | last // "" | select(test($lead + "Supervised run of "))
-        | [splits("\r?\n")] as $lines
-        | (first($lines[] | capture("^- worker: (?<w>[^ ,]+)") | .w) // "-") as $worker
-        | [$lines[] | select(startswith("- outcome: "))
-           | (test(", held for review$")) as $held
-           | capture("^- outcome: (?<k>no|[0-9]+) commits? after (?<s>[0-9a-f]{7,40})( in the Project repo(, (?<dk>no|[0-9]+) commits? after (?<ds>[0-9a-f]{7,40}) in the Distribution repo)?)?(,|$)")
-           | . + {held: $held}]
-        | first // empty | "\(.k) \(.s) \(.dk // "-") \(.ds // "-") \(if .held then "held" else "-" end) \($worker)"' 2>/dev/null) || return 1
+    run_start_out=$(printf '%s' "$3" | jq -r --arg n "$2" --arg local "$run_start_local" "$run_record_def"'
+        run_records($n; $local) | last // empty | select(.supervised)
+        | .body | run_outcome // empty
+        | "\(.k) \(.s) \(.dk // "-") \(.ds // "-") \(if .held then "held" else "-" end) \(.worker)"' 2>/dev/null) || return 1
     [ -n "$run_start_out" ] || return 1
     set -- "$1" "$2" "$3" "${4:-}" $run_start_out
     run_start_held=$9 run_start_worker=${10}
@@ -152,36 +164,39 @@ run_start_exact() {
 # worker adds commits, and the fourth worker's capture ends its run.
 RUN_WORKERS_MAX=4
 
-# run_workers <ticket> <comments json>: the newest run on the ticket as
-# `<workers> <added|stalled>` (#281). Its workers are the newest supervised
-# run records on the ticket (comments json, oldest first) whose outcome line
-# names the newest one's start, back to a hand run's record, a record with
-# another start or none. Each record counts the commits since that start, the
-# Distribution repo's added in, so the newest worker `added` commits when its
-# count is above the record's before it (the first worker: above none), and
-# `stalled` otherwise. Prints nothing and exits 1 when the newest record on
-# the ticket is no supervised run with a start.
+# run_workers <ticket> <comments json>: the ticket's newest run as one of
+# `continue W`, `stalled W` or `capped W`, W the workers it had (#281). Its
+# workers are the newest supervised run records on the ticket (comments
+# json, oldest first) whose outcome line names the newest one's start, back
+# to a hand run's record, a record with another start or none. Each record
+# counts the commits since that start, the Distribution repo's added in, so
+# the newest worker added commits when its count is above the record's
+# before it (the first worker's: above none). On a Local Markdown tracker
+# finish.sh commits each record to the ticket file after record.sh counted,
+# so the count after it is one higher with no work: there the newest worker
+# added commits when its count is above the one before plus one. `capped`
+# when W reached RUN_WORKERS_MAX, else `stalled` when the newest worker
+# added none, else `continue`. Prints nothing and exits 1 when the newest
+# run record on the ticket is no supervised run with a start.
 run_workers() {
     case $1 in
         (*'#'*) run_workers_local=1 ;;
         (*) run_workers_local= ;;
     esac
-    run_workers_out=$(printf '%s' "$2" | jq -r --arg n "$1" --arg local "$run_workers_local" '
-        ($n | gsub("\\."; "\\.")) as $id
-        | (if $local == "" then "^\\s*## " else "^\\s*\\*\\*[0-9]{4}-[0-9]{2}-[0-9]{2}\\.\\*\\* +\\*\\*" end) as $lead
-        | (if $local == "" then "#" + $id + "(\\D|$)" else $id + "\\.\\*\\*" end) as $tail
-        | def count: if . == null or . == "no" then 0 else tonumber end;
-          [.[] | (.body // "") | select(test($lead + "(Supervised|Hand) run of " + $tail))
-           | if test($lead + "Supervised run of ") then
-                 (first([splits("\r?\n")][] | select(startswith("- outcome: "))
-                   | capture("^- outcome: (?<k>no|[0-9]+) commits? after (?<s>[0-9a-f]{7,40})( in the Project repo(, (?<dk>no|[0-9]+) commits? after [0-9a-f]{7,40} in the Distribution repo)?)?(,|$)")
-                   | {s: .s, t: ((.k | count) + (.dk | count))}) // {s: null})
-             else {s: null} end]
-        | reverse
-        | select(length > 0 and .[0].s != null)
-        | .[0].s as $s
-        | (first(range(length) as $i | select(.[$i].s != $s) | $i) // length) as $w
-        | "\($w) \(if .[0].t > (if $w > 1 then .[1].t else 0 end) then "added" else "stalled" end)"' 2>/dev/null) || return 1
+    run_workers_out=$(printf '%s' "$2" | jq -r --arg n "$1" --arg local "$run_workers_local" \
+        --argjson max "$RUN_WORKERS_MAX" "$run_record_def"'
+        def commits: if . == null or . == "no" then 0 else tonumber end;
+        [run_records($n; $local) | reverse[]
+         | (if .supervised then .body | run_outcome else null end) as $o
+         | if $o == null then {start: null}
+           else {start: $o.s, count: (($o.k | commits) + ($o.dk | commits))} end]
+        | select(length > 0 and .[0].start != null)
+        | .[0].start as $start
+        | (first(range(length) as $i | select(.[$i].start != $start) | $i) // length) as $w
+        | (if $w > 1 then .[1].count + (if $local == "" then 0 else 1 end) else 0 end) as $before
+        | if $w >= $max then "capped \($w)"
+          elif .[0].count > $before then "continue \($w)"
+          else "stalled \($w)" end' 2>/dev/null) || return 1
     [ -n "$run_workers_out" ] || return 1
     printf '%s\n' "$run_workers_out"
 }

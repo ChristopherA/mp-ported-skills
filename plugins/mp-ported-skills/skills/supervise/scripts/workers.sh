@@ -14,7 +14,9 @@
 #   capped: 4 workers ran, the most a ticket gets
 #                             the ticket's run ends; no fifth worker
 # A worker added commits when its record counts more commits since the
-# run's start, the Distribution repo's included, than the record before it.
+# run's start, the Distribution repo's included, than the record before it
+# (on Local Markdown, more than one more: finish.sh's commit of the record
+# before it is counted too).
 # The workers are the newest supervised run records on the ticket with the
 # newest one's start, back to a hand run's record or another start.
 #
@@ -65,13 +67,11 @@ else
         fail "the comments on $ref could not be read"
 fi
 
-workers=$(run_workers "$TICKET" "$comments") ||
+verdict=$(run_workers "$TICKET" "$comments") ||
     fail "no supervised run record with a start is the newest run record on $ref"
-w=${workers%% *}
-if [ "$w" -ge "$RUN_WORKERS_MAX" ]; then
-    echo "capped: $w workers ran, the most a ticket gets"
-elif [ "${workers#* }" = stalled ]; then
-    echo "stalled: worker $w added no commits"
-else
-    echo "continue: worker $((w + 1)) of $RUN_WORKERS_MAX"
-fi
+w=${verdict#* }
+case $verdict in
+    (capped*) echo "capped: $w workers ran, the most a ticket gets" ;;
+    (stalled*) echo "stalled: worker $w added no commits" ;;
+    (*) echo "continue: worker $((w + 1)) of $RUN_WORKERS_MAX" ;;
+esac

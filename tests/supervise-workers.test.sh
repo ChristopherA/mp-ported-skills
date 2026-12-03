@@ -30,7 +30,8 @@ check() { # <name> <expected> <actual>
 unset CLAUDE_CODE_SESSION_ATTENDED CLAUDE_PROJECT_DIR CLAUDE_CODE_SESSION_ID 2>/dev/null || true
 
 # A fake gh: `gh api repos/{owner}/{repo}/issues/N/comments...` serves
-# comments-N.json, and fails when comments-N.fail exists.
+# comments-N.json, then comments-N.page2.json when it exists, as --paginate
+# prints one array a page, and fails when comments-N.fail exists.
 bin="$work/bin"
 mkdir -p "$bin"
 cat >"$bin/gh" <<'EOF'
@@ -39,7 +40,8 @@ cat >"$bin/gh" <<'EOF'
 n=$(printf '%s\n' "$2" | sed -n 's|.*/issues/\([0-9]*\)/comments.*|\1|p')
 [ -n "$n" ] || exit 1
 if [ -f "$FAKE_GH/comments-$n.fail" ]; then exit 1; fi
-cat "$FAKE_GH/comments-$n.json"
+cat "$FAKE_GH/comments-$n.json" || exit 1
+if [ -f "$FAKE_GH/comments-$n.page2.json" ]; then cat "$FAKE_GH/comments-$n.page2.json"; fi
 EOF
 chmod +x "$bin/gh"
 PATH="$bin:$PATH"
@@ -110,6 +112,17 @@ jq -c '. + [{user: {login: "me"}, body: "## Supervised run of #521\n\n- outcome:
 check "another ticket's record does not count" "continue: worker 2 of 4
 exit 0" "$(workers 52)"
 
+# Records on two pages count as one list: the first page alone holds one
+# worker's record, the second alone two that read as stalled.
+records 52 "1 commit after $s"
+mv "$FAKE_GH/comments-52.json" "$work/page1.json"
+records 52 "4 commits after $s" "6 commits after $s"
+mv "$FAKE_GH/comments-52.json" "$FAKE_GH/comments-52.page2.json"
+mv "$work/page1.json" "$FAKE_GH/comments-52.json"
+check "records on two pages" "continue: worker 4 of 4
+exit 0" "$(workers 52)"
+rm -f "$FAKE_GH/comments-52.page2.json"
+
 records 52 hand
 check "no supervised run" "Error: no supervised run record with a start is the newest run record on #52
 exit 1" "$(workers 52)"
@@ -138,6 +151,12 @@ cat >"$proj/.scratch/api/issues/02-two.md" <<EOF
 - outcome: 4 commits after $s, ticket api#02 open
 EOF
 check "a Local Markdown ticket's records" "continue: worker 3 of 4
+exit 0" "$(workers 'api#02')"
+# There finish.sh commits each record after record.sh counted, so a worker
+# whose count is one above the record before it added only that commit.
+sed 's/- outcome: 4 commits/- outcome: 2 commits/' "$proj/.scratch/api/issues/02-two.md" >"$work/two.md" &&
+    cat "$work/two.md" >"$proj/.scratch/api/issues/02-two.md"
+check "a Local Markdown worker that added only the record before it: stalled" "stalled: worker 2 added no commits
 exit 0" "$(workers 'api#02')"
 
 printf 'supervise-workers: %s passed, %s failed\n' "$pass" "$fail"
