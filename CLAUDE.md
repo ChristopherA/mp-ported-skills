@@ -78,6 +78,8 @@ The profile's sessions start in auto mode, so a test that needs a permission pro
 
 A test that needs a transcript's text builds on the shape-only fixtures in `tests/fixtures/transcripts/` and fills their text blocks in the test, as `tests/supervise-last-message.test.sh` does. Do not cut a new fixture with a real session's text kept: the auto-mode classifier refused copying a worker's transcript text into the repo (#71).
 
+A script that starts matching a prompt's text, as `actions.sh` matches the launch prompt `mattpocock-skills:implement` (#284), changes the result of every test built on the shape-only fixtures in `tests/fixtures/transcripts/`, whose prompts read `<prompt>`. Fill the text in where the test installs the fixture, as `launched` in `tests/supervise.test.sh` does, and `rg -ln '<script>' tests` for other fixtures that write the prompt by hand: in #284, `tests/supervise-record.test.sh` wrote only the `<command-message>` line, without the slash, and failed after the touched tests passed.
+
 A transcript fixture puts each turn's `turn_duration` row after the text that turn ended on. `record.sh` and `watch.sh` read a turn by the last text before its end, so a row written before its `Waiting on:` text reads as a turn ending on a statement, a finished report, and a wait the test means to check is dropped: #131's settled-run check passed before the fix until the row was moved.
 
 A pattern `pane-classify.sh` matches comes from a live capture in `tests/fixtures/pane-states/`, recorded in a wide pane and in a narrow one. Claude Code cuts text to fit a narrow pane: the interrupt marker `⎿  Interrupted` rendered as `⎿  Interrup·` at 27 columns, and a pattern built from the full word read that idle session as `working`.
