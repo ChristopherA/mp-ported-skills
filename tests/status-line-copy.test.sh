@@ -147,8 +147,14 @@ check "1.0 against 1.0.0: unordered" "unordered" \
 # Provenance. Run from a checkout, the commit is its HEAD. From the plugin
 # cache, outside git, it is the one the running profile's installed_plugins.json
 # records for that install path; the target profile's record is not read.
-check "commit: a checkout's HEAD" "$(git -C "$root" rev-parse --short HEAD)" \
-    "$(lib "$root/plugins/mp-ported-skills" "$prof" eval 'echo "$SL_COMMIT"')"
+# push.sh runs the suite in an exported copy for a partial push (#286),
+# where $root is no checkout and has no HEAD to compare.
+if git -C "$root" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+    check "commit: a checkout's HEAD" "$(git -C "$root" rev-parse --short HEAD)" \
+        "$(lib "$root/plugins/mp-ported-skills" "$prof" eval 'echo "$SL_COMMIT"')"
+else
+    echo "skip commit: a checkout's HEAD: $root is not a git checkout"
+fi
 installed_record() { # <installPath>: the running profile's record of this plugin
     mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
     jq -n --arg p "$1" \
