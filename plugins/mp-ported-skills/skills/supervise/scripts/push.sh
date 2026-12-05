@@ -131,6 +131,7 @@ set -u
 . "$(dirname -- "$0")/own-repo.sh"
 . "$(dirname -- "$0")/records.sh"
 . "$(dirname -- "$0")/distribution-repo.sh"
+. "$(dirname -- "$0")/github.sh"
 
 DIR=""
 ID=""
@@ -330,16 +331,6 @@ trap 'exit 143' TERM
 # version_parts <version>: "major minor patch", or empty when not X.Y.Z.
 version_parts() {
     printf '%s\n' "$1" | sed -n 's/^\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\)$/\1 \2 \3/p'
-}
-
-# github_slug <url>: "owner/repo" when <url> is a github.com repo in one of
-# the forms GitHub gives (git@github.com:, ssh://git@github.com/,
-# https://github.com/, each with or without .git), else nothing. Any other
-# host, GitHub Enterprise included, is not GitHub.
-github_slug() {
-    printf '%s\n' "$1" |
-        sed -n -E 's#^(git@github\.com:|ssh://git@github\.com/|https://github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\2#p' |
-        sed 's/\.git$//'
 }
 
 # repo_private <repo> <remote>: returns 0 only when every URL the remote

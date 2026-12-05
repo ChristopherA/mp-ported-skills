@@ -101,6 +101,21 @@ close() { # [args...] -- close.sh for worker 2da1baa1, ticket 7, its output then
     echo "exit=$?"
 }
 last() { printf '%s\n' "$1" | tail -n 1; }
+# no_path <name>: the comment gh was given holds no path under $work, where
+# the scratch checkouts live (#288).
+no_path() {
+    check "$1: the comment names no local path" "0" "$(grep -c "$work" "$work/gh-body")"
+}
+# on_github <repo> <owner/name>: the repo's origin reads as that GitHub repo,
+# while git still reaches the local bare repo through insteadOf.
+on_github() {
+    g "$1" config url."$1.git".insteadOf "https://github.com/$2.git"
+    g "$1" remote set-url origin "https://github.com/$2.git"
+}
+off_github() { # <repo>: origin back to the local bare repo
+    g "$1" remote set-url origin "$1.git"
+    g "$1" config --remove-section url."$1.git"
+}
 reset() { # <state> <labels json>
     command rm -f "$work/gh-log" "$work/gh-body" "$record" "$marker"
     printf '%s' "$1" >"$work/state"
@@ -133,9 +148,10 @@ check "declined: reopens the closed ticket, comments, relabels" "issue view 7 --
 issue reopen 7
 issue comment 7 --body-file $(sed -n 's/^issue comment 7 --body-file //p' "$work/gh-log")
 issue edit 7 --remove-label afk --add-label hitl" "$(command cat "$work/gh-log")"
-check "declined: the comment names the unpushed commit" "The Distribution push was declined, so this ticket stays open and waits on the maintainer (hitl). $dist holds these commits its upstream lacks:
+check "declined: the comment names the unpushed commit" "The Distribution push was declined, so this ticket stays open and waits on the maintainer (hitl). The Distribution repo holds these commits its upstream lacks:
 
 - $code" "$(command cat "$work/gh-body")"
+no_path "declined"
 check "declined: nothing recorded as the supervisor's" "no" "$([ -f "$record" ] && echo yes || echo no)"
 
 reset OPEN '["afk"]'
@@ -147,7 +163,7 @@ out=$(close --declined)
 check "declined, already hitl but never held: no reopen, no relabel" "issue view 7 --json state,labels,url
 issue view 7 --json comments
 issue comment 7 --body-file $(sed -n 's/^issue comment 7 --body-file //p' "$work/gh-log")" "$(command cat "$work/gh-log")"
-check "declined, already hitl but never held: lists the commits as before" "The Distribution push was declined, so this ticket stays open and waits on the maintainer (hitl). $dist holds these commits its upstream lacks:
+check "declined, already hitl but never held: lists the commits as before" "The Distribution push was declined, so this ticket stays open and waits on the maintainer (hitl). The Distribution repo holds these commits its upstream lacks:
 
 - $code" "$(command cat "$work/gh-body")"
 
@@ -163,11 +179,24 @@ check "held: exit 0" "exit=0" "$(last "$out")"
 check "held: comments, relabels, does not close" "issue view 7 --json state,labels,url
 issue comment 7 --body-file $(sed -n 's/^issue comment 7 --body-file //p' "$work/gh-log")
 issue edit 7 --remove-label afk --add-label hitl" "$(command cat "$work/gh-log")"
-check "held: the comment names the unpushed commit and the wait" "The Distribution push is waiting on the maintainer, so this ticket is held open for them (hitl) until it lands. $dist holds these commits its upstream lacks:
+check "held: the comment names the unpushed commit and the wait" "The Distribution push is waiting on the maintainer, so this ticket is held open for them (hitl) until it lands. The Distribution repo holds these commits its upstream lacks:
 
 - $code" "$(command cat "$work/gh-body")"
+no_path "held"
 check "held: prints the url" "held open https://github.com/o/r/issues/7" "$(printf '%s\n' "$out" | grep '^held open')"
 check "held: nothing recorded as the supervisor's" "no" "$([ -f "$record" ] && echo yes || echo no)"
+reset OPEN '["afk"]'
+on_github "$dist" o/dist
+out=$(close --held)
+check "held, on GitHub: names the Distribution repo by owner/name" "The Distribution push is waiting on the maintainer, so this ticket is held open for them (hitl) until it lands. The Distribution repo o/dist holds these commits its upstream lacks:
+
+- $code" "$(command cat "$work/gh-body")"
+reset OPEN '["afk"]'
+out=$(close --declined)
+check "declined, on GitHub: names the Distribution repo by owner/name" "The Distribution push was declined, so this ticket stays open and waits on the maintainer (hitl). The Distribution repo o/dist holds these commits its upstream lacks:
+
+- $code" "$(command cat "$work/gh-body")"
+off_github "$dist"
 
 reset CLOSED '["afk"]'
 out=$(close --held)
@@ -217,6 +246,32 @@ fail distribution sweep: 2 hits
 \`\`\`" "$(command cat "$work/gh-body")"
 check "failed, held: prints the url" "kept open https://github.com/o/r/issues/7" "$(printf '%s\n' "$out" | grep '^kept open')"
 
+# Fail lines that name a local path carry a name a reader can resolve.
+{
+    printf '%s\n' "fail tree: 1 uncommitted path in $proj"
+    printf '%s\n' "fail distribution upstream: $dist still holds 1 commit"
+    printf '%s\n' "fail distribution fetch: git fetch origin failed: fatal: '$work/dist.git' does not appear to be a git repository"
+    printf '%s\n' "fail marker: see $proj/docs/agents/supervision.md"
+    printf '%s\n' "fail fetch: unable to access https://github.com/o/r.git/"
+} >"$work/check-paths"
+reset OPEN '["hitl"]' "$hold_comment"
+out=$(close --failed "$work/check-paths")
+check "failed, local paths: replaced" "The Distribution push was not asked: \`push.sh --check\` failed, so this ticket stays held for the maintainer (hitl). The failed checks:
+
+\`\`\`
+fail tree: 1 uncommitted path in this repo
+fail distribution upstream: the Distribution repo still holds 1 commit
+fail distribution fetch: git fetch origin failed: fatal: '<local path>' does not appear to be a git repository
+fail marker: see <local path>
+fail fetch: unable to access https://github.com/o/r.git/
+\`\`\`" "$(command cat "$work/gh-body")"
+no_path "failed, local paths"
+on_github "$dist" o/dist
+out=$(close --failed "$work/check-paths")
+check "failed, on GitHub: the Distribution repo by owner/name" "fail distribution upstream: the Distribution repo o/dist still holds 1 commit" \
+    "$(grep '^fail distribution upstream' "$work/gh-body")"
+off_github "$dist"
+
 reset OPEN '["afk"]'
 out=$(close --failed "$work/check-out")
 check "failed, never held: relabels too" "issue edit 7 --remove-label afk --add-label hitl" "$(sed -n 3p "$work/gh-log")"
@@ -256,7 +311,7 @@ check "held after the push: gh not called" "no" "$([ -f "$work/gh-log" ] && echo
 reset OPEN '["hitl","bug"]' "$hold_comment"
 out=$(close --pushed)
 check "pushed, held: closes, then removes hitl" "issue view 7 --json state,labels,url
-issue close 7 --comment Closed after the Distribution push landed: $dist is even with its upstream at $code.
+issue close 7 --comment Closed after the Distribution push landed: the Distribution repo is even with its upstream at $code.
 issue edit 7 --remove-label hitl" \
     "$(command cat "$work/gh-log")"
 check "pushed, held: recorded for actions.sh" "2da1baa1 issue-close https://github.com/o/r/issues/7" \
@@ -267,11 +322,18 @@ out=$(close --pushed)
 check "pushed: exit 0" "exit=0" "$(last "$out")"
 check "pushed: cites the grant" "ok grant: issue-close" "$(printf '%s\n' "$out" | grep '^ok grant')"
 check "pushed: closes with a comment" "issue view 7 --json state,labels,url
-issue close 7 --comment Closed after the Distribution push landed: $dist is even with its upstream at $code." \
+issue close 7 --comment Closed after the Distribution push landed: the Distribution repo is even with its upstream at $code." \
     "$(command cat "$work/gh-log")"
+no_path "pushed"
 check "pushed: prints the url" "closed https://github.com/o/r/issues/7" "$(printf '%s\n' "$out" | grep '^closed ')"
 check "pushed: recorded for actions.sh" "2da1baa1 issue-close https://github.com/o/r/issues/7" \
     "$(awk '{ print $1, $3, $4 }' "$record")"
+reset OPEN '["afk"]'
+on_github "$dist" o/dist
+out=$(close --pushed)
+check "pushed, on GitHub: names the Distribution repo by owner/name" "Closed after the Distribution push landed: the Distribution repo o/dist is even with its upstream at $code." \
+    "$(command cat "$work/gh-body")"
+off_github "$dist"
 # A close under the grant is no wait on the maintainer, so record.sh
 # lists none for it; only --approved marks the row (#276).
 check "pushed: a granted close is not marked approved" "4" "$(awk '{ print NF }' "$record")"
@@ -365,8 +427,9 @@ out=$(close --pushed)
 check "no Distribution repo, pushed: exit 0" "exit=0" "$(last "$out")"
 check "no Distribution repo, pushed: cites the grant" "ok grant: issue-close" "$(printf '%s\n' "$out" | grep '^ok grant')"
 check "no Distribution repo, pushed: closes with a comment" "issue view 7 --json state,labels,url
-issue close 7 --comment Closed after the push landed: $proj is even with its upstream at $head." \
+issue close 7 --comment Closed after the push landed: this repo is even with its upstream at $head." \
     "$(command cat "$work/gh-log")"
+no_path "no Distribution repo, pushed"
 check "no Distribution repo, pushed: prints the url" "closed https://github.com/o/r/issues/7" \
     "$(printf '%s\n' "$out" | grep '^closed ')"
 check "no Distribution repo, pushed: recorded as the Project's push" \
@@ -413,7 +476,7 @@ check "at: closes with later commits local" "exit=0" "$(last "$out")"
 check "at: names the commit the upstream holds" "ok upstream: $proj's upstream holds $(g "$proj" log -1 --format='%h %s' "$first")" \
     "$(printf '%s\n' "$out" | grep '^ok upstream')"
 check "at: the comment names it" "issue view 7 --json state,labels,url
-issue close 7 --comment Closed after the push landed: $proj holds on its upstream $(g "$proj" log -1 --format='%h %s' "$first")." \
+issue close 7 --comment Closed after the push landed: this repo holds on its upstream $(g "$proj" log -1 --format='%h %s' "$first")." \
     "$(command cat "$work/gh-log")"
 reset OPEN '["afk"]'
 out=$(close --pushed --approved --at "$declined")
@@ -502,7 +565,7 @@ check "local held: Status ready-for-human, labels kept" "Status: ready-for-human
 Labels: bug" "$(sed -n 3,4p "$lm/$tf")"
 check "local held: the dated comment" "## Comments
 
-**$today.** The Distribution push is waiting on the maintainer, so this ticket is held open for them (Status: ready-for-human) until it lands. $lmdist holds these commits its upstream lacks:
+**$today.** The Distribution push is waiting on the maintainer, so this ticket is held open for them (Status: ready-for-human) until it lands. The Distribution repo holds these commits its upstream lacks:
 
 - $lcode" "$(comments)"
 
@@ -553,7 +616,7 @@ one_commit "local pushed" "$before"
 check "local pushed: the header" "Status: ready-for-human
 Labels: bug
 Closed: $today -- the Distribution push landed at ${lcode%% *}" "$(sed -n 3,5p "$lm/$tf")"
-check "local pushed: the comment" "**$today.** Closed after the Distribution push landed: $lmdist is even with its upstream at $lcode." "$(comments | tail -n 1)"
+check "local pushed: the comment" "**$today.** Closed after the Distribution push landed: the Distribution repo is even with its upstream at $lcode." "$(comments | tail -n 1)"
 check "local pushed: recorded" "2da1baa1 issue-close $tf@$sha" "$(awk '{ print $1, $3, $4 }' "$lmrecord")"
 check "local pushed: state.sh reads it closed" "$today -- the Distribution push landed at ${lcode%% *}" \
     "$(. "$scripts/ticket.sh"; ticket_header "$lm/$tf" Closed)"

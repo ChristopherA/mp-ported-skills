@@ -41,6 +41,11 @@
 # ready-for-agent, and has the comment --held posts (hold_lead below); the
 # comments are read only when the labels already say held.
 #
+# Every comment goes on a public issue, so it names no local path (#288):
+# the Project is "this repo", the Distribution repo "the Distribution repo"
+# with its GitHub owner/name when its remote is on GitHub (github.sh), and
+# in --failed's fail lines any other absolute path reads "<local path>".
+#
 # The commands are built from the options, never from the worker's text.
 # Label strings come from DIR's docs/agents/triage-labels.md, as capturing's
 # live-check.sh reads them.
@@ -103,6 +108,7 @@ here=$(dirname -- "$0")
 . "$here/records.sh"
 . "$here/tracker.sh"
 . "$here/ticket.sh"
+. "$here/github.sh"
 
 DIR=""
 ID=""
@@ -241,6 +247,63 @@ if [ -n "$REPO" ]; then
     fi
 fi
 
+# How a comment names each repo (#288): the issue is public, and a local
+# path tells its reader nothing while showing the maintainer's machine. The
+# comment sits on the Project's own tracker, so the Project is "this repo";
+# the Distribution repo is named by its GitHub owner/name when its remote
+# is on GitHub.
+dist_label="the Distribution repo"
+if [ -n "$DIST" ] && dist_slug=$(github_repo_slug "$DIST"); then
+    dist_label="the Distribution repo $dist_slug"
+fi
+Dist_label="The${dist_label#the}"
+if [ -n "$DIST" ]; then repo_label=$dist_label; else repo_label="this repo"; fi
+# public_text: stdin with each local path replaced, for a comment: the
+# Project's checkout by "this repo", the Distribution repo's by its label,
+# and any other absolute path by "<local path>". A path counts only up to a
+# space, a quote or a bracket, so a URL's "//" is never one.
+public_text() {
+    proj_real=$(CDPATH= cd -- "$DIR" 2>/dev/null && pwd -P)
+    proj_top=$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null)
+    PT_PROJ=$(printf '%s\n' "$DIR" "$proj_real" "$proj_top")
+    PT_DIST=""
+    [ -z "$DIST" ] || PT_DIST=$DIST
+    PT_DIST_LABEL=$dist_label
+    export PT_PROJ PT_DIST PT_DIST_LABEL
+    awk '
+        # swap(line, path, label): path replaced where it ends at a
+        # character no path name holds.
+        function swap(line, p, r,    out, i, nx) {
+            out = ""
+            while (p != "" && (i = index(line, p)) > 0) {
+                nx = substr(line, i + length(p), 1)
+                if (nx ~ /[A-Za-z0-9._\/-]/) {
+                    out = out substr(line, 1, i + length(p) - 1)
+                } else {
+                    out = out substr(line, 1, i - 1) r
+                }
+                line = substr(line, i + length(p))
+            }
+            return out line
+        }
+        BEGIN {
+            np = split(ENVIRON["PT_PROJ"], proj, "\n")
+            dist = ENVIRON["PT_DIST"]; dlabel = ENVIRON["PT_DIST_LABEL"]
+        }
+        {
+            line = swap($0, dist, dlabel)
+            for (k = 1; k <= np; k++) line = swap(line, proj[k], "this repo")
+            out = ""
+            while (match(line, /(^|[ \t\047"`(=:])\/[^\/ \t\047"`)][^ \t\047"`)]*/)) {
+                lead = substr(line, RSTART, 1)
+                if (lead == "/") lead = ""
+                out = out substr(line, 1, RSTART - 1) lead "<local path>"
+                line = substr(line, RSTART + RLENGTH)
+            }
+            print out line
+        }'
+}
+
 if [ "$backend" = local ]; then
     if [ -n "$(git -C "$top" status --porcelain -- "$ticket_path" 2>&1)" ]; then
         bad "file: $ticket_path has changes not committed; commit or drop them first"
@@ -330,7 +393,7 @@ if [ "$backend" = local ]; then
             echo "closed already: $ticket_path"
             exit 0
         fi
-        printf 'Closed after %s: %s %s %s.\n' "$landed" "$REPO" "$landed_at" "$head_line" >"$body"
+        printf 'Closed after %s: %s %s %s.\n' "$landed" "$repo_label" "$landed_at" "$head_line" >"$body"
         ticket_set_header "$tfile" Closed "$today -- $landed at $(printf '%s' "$head_line" | cut -d' ' -f1)" &&
             comment_ticket || fail "the edit of $ticket_path failed"
         commit_ticket "Close $TICKET after the push"
@@ -348,7 +411,7 @@ if [ "$backend" = local ]; then
     case $OUTCOME in
         held)
             {
-                printf '%s for them (Status: %s) until it lands. %s holds these commits its upstream lacks:\n\n' "$hold_lead" "$human" "$DIST"
+                printf '%s for them (Status: %s) until it lands. %s holds these commits its upstream lacks:\n\n' "$hold_lead" "$human" "$Dist_label"
                 printf '%s\n' "$unpushed" | sed 's/^/- /'
             } >"$body" ;;
         declined)
@@ -356,14 +419,14 @@ if [ "$backend" = local ]; then
                 printf 'The Distribution push was declined, so this ticket stays held for the maintainer (Status: %s). Its unpushed commits are listed in the comment that held it.\n' "$human" >"$body"
             else
                 {
-                    printf 'The Distribution push was declined, so this ticket stays open and waits on the maintainer (Status: %s). %s holds these commits its upstream lacks:\n\n' "$human" "$DIST"
+                    printf 'The Distribution push was declined, so this ticket stays open and waits on the maintainer (Status: %s). %s holds these commits its upstream lacks:\n\n' "$human" "$Dist_label"
                     printf '%s\n' "$unpushed" | sed 's/^/- /'
                 } >"$body"
             fi ;;
         failed)
             {
                 printf 'The Distribution push was not asked: `push.sh --check` failed, so this ticket stays held for the maintainer (Status: %s). The failed checks:\n\n```\n' "$human"
-                printf '%s\n' "$fail_lines"
+                printf '%s\n' "$fail_lines" | public_text
                 printf '```\n'
             } >"$body" ;;
     esac
@@ -417,7 +480,7 @@ if [ "$OUTCOME" = pushed ]; then
     else
         landed="the push landed" record_tag=" project"
     fi
-    printf 'Closed after %s: %s %s %s.\n' "$landed" "$REPO" "$landed_at" "$head_line" >"$body"
+    printf 'Closed after %s: %s %s %s.\n' "$landed" "$repo_label" "$landed_at" "$head_line" >"$body"
     if [ "$state" = CLOSED ]; then
         # Someone else closed it, so the close is not the supervisor's.
         echo "closed already: #$TICKET"
@@ -443,7 +506,7 @@ fi
 case $OUTCOME in
     held)
         {
-            printf '%s for them (%s) until it lands. %s holds these commits its upstream lacks:\n\n' "$hold_lead" "$human" "$DIST"
+            printf '%s for them (%s) until it lands. %s holds these commits its upstream lacks:\n\n' "$hold_lead" "$human" "$Dist_label"
             printf '%s\n' "$unpushed" | sed 's/^/- /'
         } >"$body" ;;
     declined)
@@ -451,14 +514,14 @@ case $OUTCOME in
             printf 'The Distribution push was declined, so this ticket stays held for the maintainer (%s). Its unpushed commits are listed in the comment that held it.\n' "$human" >"$body"
         else
             {
-                printf 'The Distribution push was declined, so this ticket stays open and waits on the maintainer (%s). %s holds these commits its upstream lacks:\n\n' "$human" "$DIST"
+                printf 'The Distribution push was declined, so this ticket stays open and waits on the maintainer (%s). %s holds these commits its upstream lacks:\n\n' "$human" "$Dist_label"
                 printf '%s\n' "$unpushed" | sed 's/^/- /'
             } >"$body"
         fi ;;
     failed)
         {
             printf 'The Distribution push was not asked: `push.sh --check` failed, so this ticket stays held for the maintainer (%s). The failed checks:\n\n```\n' "$human"
-            printf '%s\n' "$fail_lines"
+            printf '%s\n' "$fail_lines" | public_text
             printf '```\n'
         } >"$body" ;;
 esac
