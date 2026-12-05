@@ -256,18 +256,19 @@ dist_label="the Distribution repo"
 if [ -n "$DIST" ] && dist_slug=$(github_repo_slug "$DIST"); then
     dist_label="the Distribution repo $dist_slug"
 fi
-Dist_label="The${dist_label#the}"
+dist_label_start="The${dist_label#the}"
 if [ -n "$DIST" ]; then repo_label=$dist_label; else repo_label="this repo"; fi
 # public_text: stdin with each local path replaced, for a comment: the
 # Project's checkout by "this repo", the Distribution repo's by its label,
 # and any other absolute path by "<local path>". A path counts only up to a
-# space, a quote or a bracket, so a URL's "//" is never one.
-public_text() {
+# space, a quote or a bracket, so a URL's "//" is never one. DIR and DIST
+# are absolute here, resolved above: a relative one would match inside
+# ordinary text. A subshell, so its variables reach no later command.
+public_text() (
     proj_real=$(CDPATH= cd -- "$DIR" 2>/dev/null && pwd -P)
     proj_top=$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null)
     PT_PROJ=$(printf '%s\n' "$DIR" "$proj_real" "$proj_top")
-    PT_DIST=""
-    [ -z "$DIST" ] || PT_DIST=$DIST
+    PT_DIST=$DIST
     PT_DIST_LABEL=$dist_label
     export PT_PROJ PT_DIST PT_DIST_LABEL
     awk '
@@ -302,7 +303,7 @@ public_text() {
             }
             print out line
         }'
-}
+)
 
 if [ "$backend" = local ]; then
     if [ -n "$(git -C "$top" status --porcelain -- "$ticket_path" 2>&1)" ]; then
@@ -411,7 +412,7 @@ if [ "$backend" = local ]; then
     case $OUTCOME in
         held)
             {
-                printf '%s for them (Status: %s) until it lands. %s holds these commits its upstream lacks:\n\n' "$hold_lead" "$human" "$Dist_label"
+                printf '%s for them (Status: %s) until it lands. %s holds these commits its upstream lacks:\n\n' "$hold_lead" "$human" "$dist_label_start"
                 printf '%s\n' "$unpushed" | sed 's/^/- /'
             } >"$body" ;;
         declined)
@@ -419,7 +420,7 @@ if [ "$backend" = local ]; then
                 printf 'The Distribution push was declined, so this ticket stays held for the maintainer (Status: %s). Its unpushed commits are listed in the comment that held it.\n' "$human" >"$body"
             else
                 {
-                    printf 'The Distribution push was declined, so this ticket stays open and waits on the maintainer (Status: %s). %s holds these commits its upstream lacks:\n\n' "$human" "$Dist_label"
+                    printf 'The Distribution push was declined, so this ticket stays open and waits on the maintainer (Status: %s). %s holds these commits its upstream lacks:\n\n' "$human" "$dist_label_start"
                     printf '%s\n' "$unpushed" | sed 's/^/- /'
                 } >"$body"
             fi ;;
@@ -506,7 +507,7 @@ fi
 case $OUTCOME in
     held)
         {
-            printf '%s for them (%s) until it lands. %s holds these commits its upstream lacks:\n\n' "$hold_lead" "$human" "$Dist_label"
+            printf '%s for them (%s) until it lands. %s holds these commits its upstream lacks:\n\n' "$hold_lead" "$human" "$dist_label_start"
             printf '%s\n' "$unpushed" | sed 's/^/- /'
         } >"$body" ;;
     declined)
@@ -514,7 +515,7 @@ case $OUTCOME in
             printf 'The Distribution push was declined, so this ticket stays held for the maintainer (%s). Its unpushed commits are listed in the comment that held it.\n' "$human" >"$body"
         else
             {
-                printf 'The Distribution push was declined, so this ticket stays open and waits on the maintainer (%s). %s holds these commits its upstream lacks:\n\n' "$human" "$Dist_label"
+                printf 'The Distribution push was declined, so this ticket stays open and waits on the maintainer (%s). %s holds these commits its upstream lacks:\n\n' "$human" "$dist_label_start"
                 printf '%s\n' "$unpushed" | sed 's/^/- /'
             } >"$body"
         fi ;;

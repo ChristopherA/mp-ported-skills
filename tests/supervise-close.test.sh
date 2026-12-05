@@ -579,14 +579,15 @@ check "local declined on a held ticket: says so" "**$today.** The Distribution p
     "$(comments | tail -n 1)"
 check "local declined: kept open" "kept open $tf at $(g "$lm" rev-parse --short HEAD)" "$(printf '%s\n' "$out" | grep '^kept open')"
 
-printf 'ok marker: x\nfail sweep: 2 hits\n' >"$work/lfailed"
+printf 'ok marker: x\nfail sweep: 2 hits\nfail distribution upstream: %s still holds 1 commit\n' "$lmdist" >"$work/lfailed"
 before=$(g "$lm" rev-parse HEAD)
 out=$(lclose --failed "$work/lfailed")
 check "local failed: exit 0" "exit=0" "$(last "$out")"
 one_commit "local failed" "$before"
-check "local failed: the fenced fail lines" '```
+check "local failed: the fenced fail lines, with no local path" '```
 fail sweep: 2 hits
-```' "$(comments | tail -n 3)"
+fail distribution upstream: the Distribution repo still holds 1 commit
+```' "$(comments | tail -n 4)"
 
 # A file with changes not committed is refused, nothing committed.
 echo edit >>"$lm/$tf"

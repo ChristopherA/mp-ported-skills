@@ -16,9 +16,10 @@ github_slug() {
 }
 
 # github_repo_slug <repo>: "owner/repo" of the remote <repo>'s current
-# branch tracks (origin when it tracks none), read from the remote's
-# configured url before any insteadOf rewrite, as push.sh's visibility read
-# does. Prints nothing and returns 1 when that url is not on github.com.
+# branch tracks (origin when it tracks none or HEAD is detached), read from
+# the remote's configured url before any insteadOf rewrite, so a rewrite to
+# a path on this machine still names the GitHub repo. Prints nothing and
+# returns 1 when that url is not on github.com.
 github_repo_slug() {
     github_branch=$(git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null)
     github_remote=""

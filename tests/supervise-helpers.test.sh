@@ -7,7 +7,8 @@
 # takes) (#115), park.sh (how a parked ticket and worker are told apart)
 # (#158), transcript.sh (where a session's transcripts are) (#172),
 # own-repo.sh (whether a path is a repo of its own) (#167) and
-# distribution-repo.sh (a Distribution repo's path checks and state) (#209).
+# distribution-repo.sh (a Distribution repo's path checks and state) (#209),
+# and github.sh (a repo's GitHub owner/name) (#288).
 #
 # Sources each helper and runs its function against a scratch repo and a
 # fake `claude` first on PATH. The fake logs each call and answers
@@ -561,6 +562,30 @@ check "ticket_number_file: no number" "not a ticket number: none" "$(tk_run tick
 : >"$tk/.scratch/api/issues/002-dup.md"
 check "ticket_number_file: two files, one number" "2 ticket files in .scratch/api/issues/ are number 2" \
     "$(tk_run ticket_number_file "$tk" api 2)"
+
+# --- github.sh (#288) -------------------------------------------------------------
+. "$scripts/github.sh"
+check "github: https form" "o/r" "$(github_slug https://github.com/o/r.git)"
+check "github: ssh scp form" "o/r" "$(github_slug git@github.com:o/r.git)"
+check "github: ssh url form, no .git" "o/r" "$(github_slug ssh://git@github.com/o/r)"
+check "github: another host is not GitHub" "" "$(github_slug https://gitlab.com/o/r.git)"
+slug_rc() { gs_out=$(github_repo_slug "$1"); echo "$? $gs_out"; }
+gr="$work/ghrepo"
+git init -q -b main "$gr"
+git -C "$gr" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q --allow-empty -m start
+git -C "$gr" remote add origin https://github.com/o/origin.git
+git -C "$gr" remote add up git@github.com:o/upstream.git
+git -C "$gr" remote add lab https://gitlab.com/o/lab.git
+git -C "$gr" config url."$work/none.git".insteadOf https://github.com/o/origin.git
+check "github repo: no tracked remote reads origin, before insteadOf" "0 o/origin" "$(slug_rc "$gr")"
+git -C "$gr" config branch.main.remote up
+check "github repo: the tracked remote" "0 o/upstream" "$(slug_rc "$gr")"
+git -C "$gr" config branch.main.remote lab
+check "github repo: a tracked remote not on GitHub" "1 " "$(slug_rc "$gr")"
+git -C "$gr" checkout -q --detach
+check "github repo: detached HEAD reads origin" "0 o/origin" "$(slug_rc "$gr")"
+git -C "$gr" remote remove origin
+check "github repo: no origin" "1 " "$(slug_rc "$gr")"
 
 # --- findings-match.sh ---------------------------------------------------------
 # The findings lines review.sh and record.sh read the same way (#280).
