@@ -266,8 +266,8 @@ check "attended: gh pr create reaches the real gh" "real gh: pr create --fill" \
 for p in git gh; do
     check "worker-bin/$p is executable" "yes" "$([ -x "$bin/$p" ] && echo yes)"
     # push.sh runs the suite in an exported copy for a partial push (#286),
-    # where $root is no checkout and has no index to read.
-    if git -C "$root" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+    # where $root is no repo of its own and has no index to read.
+    if [ "$(t=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null) && CDPATH= cd -- "$t" && pwd -P)" = "$(CDPATH= cd -- "$root" && pwd -P)" ]; then
         check "worker-bin/$p is committed executable" "100755" \
             "$(git -C "$root" ls-files -s "plugins/mp-ported-skills/scripts/worker-bin/$p" | cut -c1-6)"
     else

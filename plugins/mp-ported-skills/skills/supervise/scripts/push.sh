@@ -522,19 +522,19 @@ check_repo() {
     elif [ "$tip" != "$head" ] && ! export_copy "$repo" "$tip"; then
         soft "test: $rtest not run: $(short "$tip") could not be exported: $export_err"
     else
-        where=$repo what=$rtest
+        test_dir=$repo test_label=$rtest
         if [ "$tip" != "$head" ]; then
             # The working tree holds the commits that stay, so the suite runs
             # in a copy of the commits that go (#286).
-            where=$export_tmp/copy what="$rtest, in an exported copy of $(short "$tip")"
+            test_dir=$export_tmp/copy test_label="$rtest, in an exported copy of $(short "$tip")"
         fi
-        tested=$(CDPATH= cd -- "$where" && sh -c "$rtest" </dev/null 2>&1)
+        tested=$(CDPATH= cd -- "$test_dir" && sh -c "$rtest" </dev/null 2>&1)
         rc=$?
         drop_copy
         if [ "$rc" = 0 ]; then
-            ok "test: $what"
+            ok "test: $test_label"
         else
-            soft "test: $what"
+            soft "test: $test_label"
             # A whole suite's output would fill the supervisor's context;
             # its failures and summary come last.
             if [ -n "$tested" ]; then

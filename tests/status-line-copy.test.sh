@@ -148,8 +148,8 @@ check "1.0 against 1.0.0: unordered" "unordered" \
 # cache, outside git, it is the one the running profile's installed_plugins.json
 # records for that install path; the target profile's record is not read.
 # push.sh runs the suite in an exported copy for a partial push (#286),
-# where $root is no checkout and has no HEAD to compare.
-if git -C "$root" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+# where $root is no repo of its own and has no HEAD to compare.
+if [ "$(t=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null) && CDPATH= cd -- "$t" && pwd -P)" = "$(CDPATH= cd -- "$root" && pwd -P)" ]; then
     check "commit: a checkout's HEAD" "$(git -C "$root" rev-parse --short HEAD)" \
         "$(lib "$root/plugins/mp-ported-skills" "$prof" eval 'echo "$SL_COMMIT"')"
 else
