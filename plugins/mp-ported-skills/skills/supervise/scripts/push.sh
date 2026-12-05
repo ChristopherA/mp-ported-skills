@@ -45,8 +45,13 @@
 #                 exits 0: `ok test: CMD`. On a failure, `fail test: CMD`
 #                 and the suite's last 40 lines, indented, after a note of
 #                 how many came before. A repo with nothing to push is not
-#                 tested: `ok test: nothing to push`. Without the option,
-#                 no test line
+#                 tested: `ok test: nothing to push`. With --to (or
+#                 --dist-to) below HEAD, the working tree holds the commits
+#                 that stay, so the suite runs in a copy of the --to commit
+#                 that `git archive` exports to a temporary folder, removed
+#                 afterwards (#286): `ok test: CMD, in an exported copy of
+#                 <sha>`, or `fail test: CMD not run: <sha> could not be
+#                 exported: <error>`. Without the option, no test line
 #   closes        no commit in the range names a ticket after a closing
 #                 keyword (Closes #N, Fixes #N, Resolves #N, any case or
 #                 tense, owner/repo#N included), which GitHub would act on
@@ -56,10 +61,7 @@
 #                 to push is not read
 #   to            with --to (or --dist-to), the commit to push up to is
 #                 HEAD or one of its ancestors, so a later ticket's commits
-#                 stay local when its work was declined (#279). With a
-#                 commit below HEAD and a --test command, the test line
-#                 fails: the suite runs in the working tree, which holds
-#                 the commits that stay
+#                 stay local when its work was declined (#279)
 #   prose         with --checked only: no file the range adds, changes or
 #                 removes is prose, a README* or CHANGELOG* file, a file
 #                 under a docs/ folder, or a *.md file, at any depth:
@@ -303,6 +305,28 @@ prose_files() {
     done
 }
 
+# export_copy <repo> <commit>: export <commit>'s tree to $export_tmp/copy, a
+# new temporary folder, for a suite run below HEAD (#286). Not `git worktree
+# add`: watch.sh reads a new worktree in the Project's repo as a worker
+# moving. Returns 1, with $export_err set, when the export fails; the folder
+# is removed by drop_copy, or by the exit trap on any way out.
+export_tmp=""
+export_copy() {
+    export_err=""
+    export_tmp=$(mktemp -d) || { export_err="mktemp failed"; return 1; }
+    if ! export_err=$(mkdir "$export_tmp/copy" 2>&1 &&
+        git -C "$1" archive -o "$export_tmp/copy.tar" "$2" 2>&1 &&
+        tar -x -f "$export_tmp/copy.tar" -C "$export_tmp/copy" 2>&1); then
+        export_err=$(printf '%s\n' "$export_err" | head -n 1); export_err=${export_err:-the export failed}
+        drop_copy
+        return 1
+    fi
+}
+drop_copy() { [ -z "$export_tmp" ] || command rm -rf "$export_tmp"; export_tmp=""; }
+trap drop_copy EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # version_parts <version>: "major minor patch", or empty when not X.Y.Z.
 version_parts() {
     printf '%s\n' "$1" | sed -n 's/^\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\)$/\1 \2 \3/p'
@@ -495,16 +519,22 @@ check_repo() {
     elif [ "$ahead" = 0 ]; then
         # Nothing goes out from this repo, so its suite gates nothing.
         ok "test: nothing to push"
-    elif [ "$tip" != "$head" ]; then
-        # The suite would run over the commits that stay, not the ones that go.
-        soft "test: $rtest not run: $(short "$tip") is below HEAD, and the working tree holds the $(short "$tip")..$(short "$head") commits that stay"
+    elif [ "$tip" != "$head" ] && ! export_copy "$repo" "$tip"; then
+        soft "test: $rtest not run: $(short "$tip") could not be exported: $export_err"
     else
-        tested=$(CDPATH= cd -- "$repo" && sh -c "$rtest" </dev/null 2>&1)
+        where=$repo what=$rtest
+        if [ "$tip" != "$head" ]; then
+            # The working tree holds the commits that stay, so the suite runs
+            # in a copy of the commits that go (#286).
+            where=$export_tmp/copy what="$rtest, in an exported copy of $(short "$tip")"
+        fi
+        tested=$(CDPATH= cd -- "$where" && sh -c "$rtest" </dev/null 2>&1)
         rc=$?
+        drop_copy
         if [ "$rc" = 0 ]; then
-            ok "test: $rtest"
+            ok "test: $what"
         else
-            soft "test: $rtest"
+            soft "test: $what"
             # A whole suite's output would fill the supervisor's context;
             # its failures and summary come last.
             if [ -n "$tested" ]; then

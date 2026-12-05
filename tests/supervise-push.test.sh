@@ -1057,12 +1057,67 @@ off=$(git -C "$project" rev-parse HEAD)
 repo_git "$project" checkout -q main
 refused "to: a commit not on the branch" "fail to: $(short "$off") is not on main" --sweep "$sweep" --to "$off"
 check "to: not a commit" "Error: --to is not a commit in $project: nope" "$(push --sweep "$sweep" --to nope)"
-# The suite runs in the working tree, which holds the commits that stay.
+# Below HEAD the working tree holds the commits that stay, so the suite runs
+# in an exported copy of the --to commit, removed afterwards (#286). The
+# stub logs its folder and the copy's plugin version.
+copy_suite="$work/copy-suite.sh"
+cat >"$copy_suite" <<EOS
+#!/bin/sh
+printf '%s %s\n' "\$(pwd -P)" "\$(jq -r .version plugin/.claude-plugin/plugin.json)" >>"$work/suite-log"
+[ ! -f "$work/suite-fail" ] || { echo 'FAIL one check'; exit 1; }
+echo 'suite: 3 passed, 0 failed'
+EOS
+copy_cmd="sh $copy_suite"
+copy_dir() { cut -d ' ' -f 1 "$work/suite-log" | tail -n 1; }
 new_project
+command rm -f "$work/suite-log"
 first=$(git -C "$project" rev-parse HEAD~1)
-refused "to: below HEAD, the suite is not run" \
-    "fail test: $suite_cmd not run: $(short "$first") is below HEAD, and the working tree holds the $(short "$first")..$(short "$head") commits that stay" \
-    --sweep "$sweep" --test "$suite_cmd" --to "$first"
+out=$(push --sweep "$sweep" --test "$copy_cmd" --to "$first")
+check "to copy: exits 0, with no second yes" "0" "$?"
+check "to copy: the test line names the copy" "ok test: $copy_cmd, in an exported copy of $(short "$first")" \
+    "$(printf '%s\n' "$out" | grep ' test:')"
+check "to copy: pushed up to it" "$first" "$(git -C "$remote" rev-parse main)"
+check "to copy: the suite ran once" "1" "$(grep -c '^' "$work/suite-log")"
+check "to copy: not in the Project" "no" "$([ "$(copy_dir)" = "$project" ] && echo yes || echo no)"
+check "to copy: on the --to commit's tree" "0.8.22" "$(cut -d ' ' -f 2 "$work/suite-log")"
+check "to copy: the copy is removed" "removed" "$(d=$(copy_dir); [ -n "$d" ] && [ ! -e "$d" ] && echo removed)"
+new_project
+command rm -f "$work/suite-log"
+touch "$work/suite-fail"
+first=$(git -C "$project" rev-parse HEAD~1)
+refused "to copy: a failing suite" "fail test: $copy_cmd, in an exported copy of $(short "$first")" \
+    --sweep "$sweep" --test "$copy_cmd" --to "$first"
+check "to copy: a failing suite's output is shown" "  FAIL one check" \
+    "$(push --check --sweep "$sweep" --test "$copy_cmd" --to "$first" | grep '^  ')"
+check "to copy: removed after a failure too" "removed" "$(d=$(copy_dir); [ -n "$d" ] && [ ! -e "$d" ] && echo removed)"
+command rm -f "$work/suite-fail"
+# An export that fails is a failed test line, and runs no suite.
+mkdir -p "$work/badtar"
+printf '#!/bin/sh\necho "tar: cannot extract" >&2\nexit 1\n' >"$work/badtar/tar"
+chmod +x "$work/badtar/tar"
+new_project
+command rm -f "$work/suite-log"
+first=$(git -C "$project" rev-parse HEAD~1)
+check "to copy: the fake tar is found" "$work/badtar/tar" "$(PATH="$work/badtar:$PATH" command -v tar)"
+out=$( (PATH="$work/badtar:$PATH" && export PATH && push --check --sweep "$sweep" --test "$copy_cmd" --to "$first") )
+rc=$?
+check "to copy: a failed export" "2 fail test: $copy_cmd not run: $(short "$first") could not be exported: tar: cannot extract" \
+    "$rc $(printf '%s\n' "$out" | grep ' test:')"
+check "to copy: a failed export runs no suite" "no" "$([ -e "$work/suite-log" ] && echo yes || echo no)"
+# The Distribution repo's suite runs in a copy of --dist-to, the Project's
+# at HEAD in the Project.
+new_dist 1
+command rm -f "$work/suite-log"
+dfirst=$(git -C "$dist" rev-parse HEAD~1)
+out=$(dpush --sweep "$sweep" --test "$suite_cmd" --dist-test "$copy_cmd" --dist-to "$dfirst")
+check "dist-to copy: exits 0" "0" "$?"
+check "dist-to copy: the test lines" "ok project test: $suite_cmd
+ok distribution test: $copy_cmd, in an exported copy of $(dshort "$dfirst")" \
+    "$(printf '%s\n' "$out" | grep ' test:')"
+check "dist-to copy: the Distribution repo pushed up to it" "$dfirst" "$(git -C "$dist_remote" rev-parse main)"
+check "dist-to copy: on the --dist-to commit's tree" "1.2.3" "$(tail -n 1 "$work/suite-log" | cut -d ' ' -f 2)"
+check "dist-to copy: not in the Distribution repo" "no" "$([ "$(copy_dir)" = "$dist" ] && echo yes || echo no)"
+check "dist-to copy: the copy is removed" "removed" "$(d=$(copy_dir); [ -n "$d" ] && [ ! -e "$d" ] && echo removed)"
 
 # --accept-failed: the maintainer's second yes after a failed check.
 new_project
