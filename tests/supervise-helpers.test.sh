@@ -592,42 +592,42 @@ check "github repo: no origin" "1 " "$(slug_rc "$gr")"
 # Which background commands and async agents a worker started and has not
 # finished, as watch.sh and zone.sh read it.
 . "$scripts/background.sh"
-bg() { # <rows, one json object per line>
+running_of() { # <rows, one json object per line>
     printf '%s\n' "$1" | jq -sc "$background_defs"'background_running'
 }
 cmd_b1='{"type":"user","toolUseResult":{"backgroundTaskId":"b1"}}'
 agent_a1='{"type":"user","toolUseResult":{"isAsync":true,"agentId":"a1"}}'
-check "background: a command and an async agent left running" '["b1","a1"]' "$(bg "$cmd_b1
+check "background: a command and an async agent left running" '["b1","a1"]' "$(running_of "$cmd_b1
 $agent_a1")"
 check "background: a foreground agent is no task" '[]' \
-    "$(bg '{"type":"user","toolUseResult":{"isAsync":false,"agentId":"a9"}}')"
+    "$(running_of '{"type":"user","toolUseResult":{"isAsync":false,"agentId":"a9"}}')"
 check "background: a subagent's task is not the worker's" '[]' \
-    "$(bg '{"type":"user","isSidechain":true,"toolUseResult":{"backgroundTaskId":"s1"}}')"
+    "$(running_of '{"type":"user","isSidechain":true,"toolUseResult":{"backgroundTaskId":"s1"}}')"
 note_prompt() { printf '{"type":"user","origin":{"kind":"task-notification"},"message":{"content":"<task-notification><task-id>%s</task-id></task-notification>"}}' "$1"; }
 note_array() { printf '{"type":"user","origin":{"kind":"task-notification"},"message":{"content":[{"type":"text","text":"<task-notification>\\n<task-id>%s</task-id>"}]}}' "$1"; }
 note_queued() { printf '{"type":"queue-operation","content":"<task-notification><task-id>%s</task-id>"}' "$1"; }
 stopped() { printf '{"type":"user","toolUseResult":{"message":"Successfully stopped task: %s","task_id":"%s"}}' "$1" "$1"; }
-check "background: a command finished by a notification prompt" '["a1"]' "$(bg "$cmd_b1
+check "background: a command finished by a notification prompt" '["a1"]' "$(running_of "$cmd_b1
 $agent_a1
 $(note_prompt b1)")"
-check "background: an agent finished by a notification prompt in blocks" '["b1"]' "$(bg "$cmd_b1
+check "background: an agent finished by a notification prompt in blocks" '["b1"]' "$(running_of "$cmd_b1
 $agent_a1
 $(note_array a1)")"
-check "background: a command finished by a queued notification" '["a1"]' "$(bg "$cmd_b1
+check "background: a command finished by a queued notification" '["a1"]' "$(running_of "$cmd_b1
 $agent_a1
 $(note_queued b1)")"
-check "background: an agent finished by a queued notification" '["b1"]' "$(bg "$cmd_b1
+check "background: an agent finished by a queued notification" '["b1"]' "$(running_of "$cmd_b1
 $agent_a1
 $(note_queued a1)")"
-check "background: a command ended by TaskStop" '["a1"]' "$(bg "$cmd_b1
+check "background: a command ended by TaskStop" '["a1"]' "$(running_of "$cmd_b1
 $agent_a1
 $(stopped b1)")"
-check "background: an agent ended by TaskStop" '["b1"]' "$(bg "$cmd_b1
+check "background: an agent ended by TaskStop" '["b1"]' "$(running_of "$cmd_b1
 $agent_a1
 $(stopped a1)")"
-check "background: a TaskStop that failed ends nothing" '["b1"]' "$(bg "$cmd_b1
+check "background: a TaskStop that failed ends nothing" '["b1"]' "$(running_of "$cmd_b1
 "'{"type":"user","toolUseResult":{"message":"No task found","task_id":"b1"}}')"
-check "background: all finished" '[]' "$(bg "$cmd_b1
+check "background: all finished" '[]' "$(running_of "$cmd_b1
 $agent_a1
 $(note_queued b1)
 $(stopped a1)")"
