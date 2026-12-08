@@ -749,6 +749,11 @@ check "reorder: names the move, its command and the longer queue" \
     "#55 (open child 3 of #24) ahead of #54 (open child 2): $(move 24 55 54); queue after: #52 #55" "$(reorder "$out")"
 check "reorder: the loop offered over the longer queue" "$offer" "$(sup "$out")"
 check "reorder: next line unchanged" "1 work in flight: in motion #24 t24; next child #52 (ready-for-agent, /implement #52, you type it; user-invoked): t52" "$(next "$out")"
+# Every ready child behind it is moved in one reading (#253).
+kids "$(issue 52 ready-for-agent)" "$(issue 54 ready-for-human)" "$(issue 55 ready-for-agent)" "$(issue 56 ready-for-agent)"
+check "reorder: every ready child behind the by-hand child is moved" \
+    "#55 (open child 3 of #24) ahead of #54 (open child 2): $(move 24 55 54)
+#56 (open child 4 of #24) ahead of #54 (open child 2): $(move 24 56 54); queue after: #52 #55 #56" "$(reorder "$(run)")"
 # A parked child is never queued or moved.
 kids "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent,parked)" "$(issue 54 ready-for-human)" \
     "$(issue 55 ready-for-agent,parked)" "$(issue 56 ready-for-agent)"
@@ -1077,13 +1082,41 @@ check "queue: the line is printed when the next child is by hand" "queue: " "$(p
 check "by hand: the reorder ahead of the by-hand child" \
     "#52 (open child 2 of #24) ahead of #26 (open child 1): $(move 24 52 26); queue after: #52" "$(reorder "$out")"
 check "supervise: by hand, a queue of one after the move" "$(one 52)" "$(sup "$out")"
-# One move per reading: a second ready child behind the by-hand one stays
-# behind it after the move, and the loop stops there again.
+# Every ready child behind the by-hand one is moved ahead of it in one
+# reading (#253), in the parent's order, one reorder: line per move with the
+# queue after on the last, and the loop is offered over them.
 kids "$(issue 26 ready-for-human)" "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent)"
 out=$(run)
-check "by hand: a ready child left behind it is not in the queue after" \
+check "by hand: every ready child behind it is moved, the queue after on the last move" \
+    "#52 (open child 2 of #24) ahead of #26 (open child 1): $(move 24 52 26)
+#53 (open child 3 of #24) ahead of #26 (open child 1): $(move 24 53 26); queue after: #52 #53" "$(reorder "$out")"
+check "supervise: by hand, two ready children behind it, the loop over them" "$offer" "$(sup "$out")"
+check "by hand, two moved: next line unchanged" "$hand26" "$(next "$out")"
+# Another by-hand child between the ready ones does not stop the moves.
+kids "$(issue 26 ready-for-human)" "$(issue 52 ready-for-agent)" "$(issue 27 ready-for-human)" "$(issue 53 ready-for-agent)"
+out=$(run)
+check "by hand: a by-hand child between the ready ones does not stop the moves" \
+    "#52 (open child 2 of #24) ahead of #26 (open child 1): $(move 24 52 26)
+#53 (open child 4 of #24) ahead of #26 (open child 1): $(move 24 53 26); queue after: #52 #53" "$(reorder "$out")"
+check "supervise: by hand, a by-hand child between, the loop over them" "$offer" "$(sup "$out")"
+# A child blocked by an open ticket outside the queue is not moved.
+kids "$(issue 26 ready-for-human)" "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent 0 'Blocked by: #9')"
+out=$(run)
+check "by hand: a child blocked outside the queue is not moved" \
     "#52 (open child 2 of #24) ahead of #26 (open child 1): $(move 24 52 26); queue after: #52" "$(reorder "$out")"
-check "supervise: by hand, a ready child left behind, a queue of one" "$(one 52)" "$(sup "$out")"
+check "supervise: by hand, one moved, a queue of one" "$(one 52)" "$(sup "$out")"
+# A child blocked only by a child moved before it is moved too.
+kids "$(issue 26 ready-for-human)" "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent 0 'Blocked by: #52')" \
+    "$(issue 54 ready-for-agent 0 'Blocked by: #53')"
+check "by hand: a child freed by the moves before it is moved" \
+    "#52 (open child 2 of #24) ahead of #26 (open child 1): $(move 24 52 26)
+#53 (open child 3 of #24) ahead of #26 (open child 1): $(move 24 53 26)
+#54 (open child 4 of #24) ahead of #26 (open child 1): $(move 24 54 26); queue after: #52 #53 #54" "$(reorder "$(run)")"
+# One blocked by a child behind it in the order is not: the moves keep the
+# parent's order, so it would still wait when the loop reached it.
+kids "$(issue 26 ready-for-human)" "$(issue 53 ready-for-agent 0 'Blocked by: #52')" "$(issue 52 ready-for-agent)"
+check "by hand: a child blocked by one behind it is not moved" \
+    "#52 (open child 3 of #24) ahead of #26 (open child 1): $(move 24 52 26); queue after: #52" "$(reorder "$(run)")"
 # A second ready child waiting on the moved one joins the queue after.
 kids "$(issue 53 ready-for-agent 0 'Blocked by: #52')" "$(issue 26 ready-for-human)" "$(issue 52 ready-for-agent)"
 out=$(run)

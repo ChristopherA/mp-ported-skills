@@ -893,9 +893,11 @@ gather() {
     # an in-motion parent it is next_child's pick in the parent's order, and a
     # ready-for-human or unlabelled pick ends the queue as step.sh stops on it;
     # otherwise case 2's, the lowest-numbered ready ticket. A ticket whose
-    # links cannot be read counts as blocked. Under a parent, the first
+    # links cannot be read counts as blocked. Under a parent, every
     # ready-for-agent child behind the one ending the queue, unblocked once
-    # the queue is closed, is offered as a reorder ahead of it (reorder:).
+    # the queue and the children moved before it are closed, is offered as a
+    # reorder ahead of it, in the parent's order: one reorder: line per move,
+    # the last carrying the queue after them all (#253).
     qlen=0 qout=
     if [ -n "$step_n$hand_child" ]; then
         parent=$(printf '%s\n' "$offer" | sed -n "s/^1 work in flight: in motion \($accept_id_re\) .*/\1/p" | sed 's/^#//')
@@ -935,18 +937,24 @@ gather() {
             | ($c | map(.n)) as $ns
             | (if $p == "" or $r.end == null then null
                else ($ns | index($r.end)) as $xi
-               | ([$c[$xi + 1:][] | select(startable($r.q) and (.l | index($ta)))] | first) as $y
-               | if $y == null then null
-                 else ($ns | index($y.n)) as $yi
-                 | {y: $y.n, yid: $y.id, yi: ($yi + 1), x: $r.end, xid: $c[$xi].id, xi: ($xi + 1),
-                    after: replay($c[:$xi] + [$y] + [$c[$xi:][] | select(.n != $y.n)]).q}
+               | def order($mv): ($mv | map(.n)) as $mn
+                   | $c[:$xi] + $mv + [$c[$xi:][] | select(.n as $n | $mn | index($n) | not)];
+               # Each ready child behind, in order, that is free once the
+               # queue with the moves before it is closed, while that queue
+               # still ends at the same child.
+               (reduce ($c[$xi + 1:][] | select(.l | index($ta))) as $y ([];
+                   replay(order(.)) as $s
+                   | if $s.end == $r.end and ($y | startable($s.q)) then . + [$y] else . end)) as $mv
+               | if $mv == [] then null
+                 else {moves: [$mv[] | {y: .n, yid: .id, yi: (.n as $n | ($ns | index($n)) + 1)}],
+                       x: $r.end, xid: $c[$xi].id, xi: ($xi + 1), after: replay(order($mv)).q}
                  end
                end) as $m
             | {q: $r.q, m: $m, len: (($m.after // $r.q) | length)}')
         # A by-hand step's queue is empty, since the replay ends at that child:
         # the offer is the reorder's, and with no reorder there is none.
         if [ -n "$hand_child" ]; then
-            step_n=$(printf '%s' "$qr" | jq -r '.m.y // empty' 2>/dev/null)
+            step_n=$(printf '%s' "$qr" | jq -r '.m.moves[0].y // empty' 2>/dev/null)
             [ -n "$step_n" ] || return 0
         fi
         # Empty when the children or the replay could not be read: refused below.
@@ -954,9 +962,11 @@ gather() {
         qout=$(echo "queue: $(printf '%s' "$qr" | jq -r "$ref_def"'.q | map(ref) | join(" ")')"
         printf '%s' "$qr" | jq -r --arg p "$parent" \
             --arg path "'repos/{owner}/{repo}/issues/$parent/sub_issues/priority'" '.m // empty
-            | "reorder: #\(.y) (open child \(.yi) of #\($p)) ahead of #\(.x) (open child \(.xi)): "
+            | . as $m | ($m.moves | length) as $k | range($k) as $i | $m.moves[$i]
+            | "reorder: #\(.y) (open child \(.yi) of #\($p)) ahead of #\($m.x) (open child \($m.xi)): "
               + "gh api --method PATCH \($path)"
-              + " -F sub_issue_id=\(.yid) -F before_id=\(.xid); queue after: \(.after | map("#\(.)") | join(" "))"')
+              + " -F sub_issue_id=\(.yid) -F before_id=\($m.xid)"
+              + (if $i == $k - 1 then "; queue after: \($m.after | map("#\(.)") | join(" "))" else "" end)')
     fi
     # The checks in launch.sh's order, the unpushed commits left to the end:
     # those before them (early), the rest of what step.sh and launch.sh
