@@ -821,10 +821,16 @@ fi
 
 posted=$(records_path "$DIR" mp-supervise-posted) || posted=""
 if [ -n "$posted" ] && [ -f "$posted" ]; then
-    supervisor_posts=$(awk -v id="$ID" '
-        $1 == id && $3 == "issue-close" && $5 == "project" { print "issue-close by the supervisor after the push landed: " $4; next }
-        $1 == id && $3 == "issue-close" { print "issue-close by the supervisor after the Distribution push landed: " $4; next }
-        $1 == id { print $3 " posted by the supervisor on the maintainer'"'"'s approval: " $4 }' "$posted")
+    supervisor_posts=$(records_posted_lines "$posted" "$ID" | while IFS= read -r line; do
+        records_posted_read "$line"
+        if [ "$records_posted_action" != issue-close ]; then
+            echo "$records_posted_action posted by the supervisor on the maintainer's approval: $records_posted_url"
+        elif [ -n "$records_posted_project" ]; then
+            echo "issue-close by the supervisor after the push landed: $records_posted_url"
+        else
+            echo "issue-close by the supervisor after the Distribution push landed: $records_posted_url"
+        fi
+    done)
     [ -z "$supervisor_posts" ] || add "$supervisor_posts"
 fi
 
@@ -835,8 +841,10 @@ actions="$actions$commands"
 if [ "$(ticket_backend_of "$DIR")" = local ]; then
     supervisor_shas=""
     [ -z "$posted" ] || [ ! -f "$posted" ] ||
-        supervisor_shas=$(awk '{ n = split($4, p, "@"); if (n > 1) print p[n] }' "$posted" |
-            while IFS= read -r s; do git -C "$DIR" rev-parse -q --verify "$s^{commit}" 2>/dev/null; done)
+        supervisor_shas=$(while IFS= read -r line; do
+                records_posted_read "$line"
+                case $records_posted_url in (*@*) git -C "$DIR" rev-parse -q --verify "${records_posted_url##*@}^{commit}" 2>/dev/null ;; esac
+            done <"$posted")
     # Full shas compared, short ones printed: a short sha recorded earlier
     # can be shorter than %h prints once the repo has grown.
     if writes=$(git -C "$DIR" log --reverse --format='%H' "$START..HEAD" -- .scratch 2>/dev/null); then

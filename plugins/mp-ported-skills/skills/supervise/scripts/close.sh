@@ -153,7 +153,7 @@ ticket_kind "$TICKET" >/dev/null || fail "--ticket needs an issue number or a <f
 # The record's mark for a close the maintainer approved, which record.sh
 # lists as a close on approval; a close under the grant asked nobody (#276).
 approved_tag=""
-[ "$APPROVED" = 0 ] || approved_tag=" approved"
+[ "$APPROVED" = 0 ] || approved_tag=approved
 [ -z "$AT" ] || [ "$OUTCOME" = pushed ] || fail "--at goes with --pushed"
 [ -d "$DIR" ] || fail "not a directory: $DIR"
 fail_lines=""
@@ -388,7 +388,7 @@ if [ "$backend" = local ]; then
         if [ -n "$DIST" ]; then
             landed="the Distribution push landed" record_tag=""
         else
-            landed="the push landed" record_tag=" project"
+            landed="the push landed" record_tag=project
         fi
         if [ -n "$closed_line" ]; then
             echo "closed already: $ticket_path"
@@ -400,7 +400,7 @@ if [ "$backend" = local ]; then
         commit_ticket "Close $TICKET after the push"
         echo "closed $ticket_path at $sha"
         record=$(records_path "$DIR" mp-supervise-posted)
-        printf '%s %s %s %s%s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" issue-close "$ticket_path@$sha" "$record_tag$approved_tag" >>"$record" ||
+        records_posted_write "$record" "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" issue-close "$ticket_path@$sha" $record_tag $approved_tag ||
             echo "note the close was not recorded in $record, so record.sh will count the worker's wait for it as a human's"
         exit 0
     fi
@@ -479,7 +479,7 @@ if [ "$OUTCOME" = pushed ]; then
     if [ -n "$DIST" ]; then
         landed="the Distribution push landed" record_tag=""
     else
-        landed="the push landed" record_tag=" project"
+        landed="the push landed" record_tag=project
     fi
     printf 'Closed after %s: %s %s %s.\n' "$landed" "$repo_label" "$landed_at" "$head_line" >"$body"
     if [ "$state" = CLOSED ]; then
@@ -490,7 +490,7 @@ if [ "$OUTCOME" = pushed ]; then
     run issue close "$TICKET" --comment "$(command cat "$body")"
     echo "closed $url"
     record=$(records_path "$DIR" mp-supervise-posted)
-    printf '%s %s %s %s%s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" issue-close "$url" "$record_tag$approved_tag" >>"$record" ||
+    records_posted_write "$record" "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" issue-close "$url" $record_tag $approved_tag ||
         echo "note the close was not recorded in $record, so record.sh will count the worker's wait for it as a human's"
     # After the close, so a failed close leaves the ticket held, not
     # unlabelled; a closed ticket left ready-for-human is built by nothing.

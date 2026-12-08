@@ -171,7 +171,7 @@ if [ -n "$LINK" ]; then
         gh_fail "the link of #$LINK under #$PARENT failed"
     echo "posted sub-issue $url"
     record=$(records_path "$DIR" mp-supervise-posted)
-    printf '%s %s sub-issue %s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$url" >>"$record" ||
+    records_posted_write "$record" "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" sub-issue "$url" ||
         echo "note the link was not recorded in $record, so record.sh will count the worker's wait for it as a human's"
     if [ -n "$other" ]; then
         if [ -n "$BEFORE" ]; then key=before_id; else key=after_id; fi
@@ -376,6 +376,6 @@ else
 fi
 echo "posted $action $url"
 record=$(records_path "$DIR" mp-supervise-posted)
-# The record's url is one word, <file>@<sha> on Local Markdown.
-printf '%s %s %s %s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$action" "$(printf '%s' "$url" | sed 's/ at /@/')" >>"$record" ||
+# records.sh writes the url as one word, <file>@<sha> on Local Markdown.
+records_posted_write "$record" "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$action" "$url" ||
     echo "note the post was not recorded in $record, so record.sh will count the worker's wait for it as a human's"

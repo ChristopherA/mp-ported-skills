@@ -539,6 +539,52 @@ c2a368ee origin/x a b 2026-09-29T06:02:00Z
 c2a368ee origin/main b c 2026-09-29T06:03:00Z"
 check "records: the last line for an upstream" "c2a368ee origin/main b c 2026-09-29T06:03:00Z" "$(records_push_last "$rlines" origin/main)"
 check "records: no line for an upstream" "" "$(records_push_last "$rlines" origin/y)"
+# The post record's line, `ID <time> <action> <url>` and its trailing marks,
+# and the watch record's, `ID <time> <state>` (#267).
+pfile="$work/records/posted"
+records_posted_write "$pfile" c2a368ee 2026-09-29T06:15:00Z comment https://github.com/o/r/issues/1#issuecomment-2
+records_posted_write "$pfile" c2a368ee 2026-09-29T06:16:00Z issue-close https://github.com/o/r/issues/3 approved project
+records_posted_write "$pfile" c2a368ee 2026-09-29T06:17:00Z issue-close .scratch/a/issues/03-x.md@abc1234 project
+records_posted_write "$pfile" c2a368ee 2026-09-29T06:18:00Z ticket '.scratch/a/issues/04-y.md at def5678'
+check "records: post lines keep their layout, marks in order, a Local Markdown url one word" \
+    "c2a368ee 2026-09-29T06:15:00Z comment https://github.com/o/r/issues/1#issuecomment-2
+c2a368ee 2026-09-29T06:16:00Z issue-close https://github.com/o/r/issues/3 project approved
+c2a368ee 2026-09-29T06:17:00Z issue-close .scratch/a/issues/03-x.md@abc1234 project
+c2a368ee 2026-09-29T06:18:00Z ticket .scratch/a/issues/04-y.md@def5678" "$(command cat "$pfile")"
+check "records: an unwritable post record fails" 1 "$(records_posted_write "$work/records/none/x" a b c d; echo $?)"
+pline() { records_posted_read "$1"; printf '%s|%s|%s|%s|%s|%s' "$records_posted_id" "$records_posted_time" \
+    "$records_posted_action" "$records_posted_url" "$records_posted_project" "$records_posted_approved"; }
+check "records: a four-field post line has no marks" "c2a368ee|2026-09-29T06:15:00Z|issue-close|https://x/1||" \
+    "$(pline "c2a368ee 2026-09-29T06:15:00Z issue-close https://x/1")"
+check "records: a post line with project alone" "c2a368ee|t|issue-close|u|project|" "$(pline "c2a368ee t issue-close u project")"
+check "records: a post line with approved alone" "c2a368ee|t|issue-close|u||approved" "$(pline "c2a368ee t issue-close u approved")"
+check "records: a post line with both marks" "c2a368ee|t|issue-close|u|project|approved" "$(pline "c2a368ee t issue-close u project approved")"
+check "records: a post line with both marks in reverse order" "c2a368ee|t|issue-close|u|project|approved" \
+    "$(pline "c2a368ee t issue-close u approved project")"
+check "records: a post line's marks reset between reads" "c2a368ee|t|comment|u||" \
+    "$(records_posted_read "c2a368ee t issue-close u project approved"; pline "c2a368ee t comment u")"
+printf '%s\n' "c2a368ee0 t comment u" "c2a368ee t sub-issue u" "0ther000 t comment u" >>"$pfile"
+check "records: one id's post lines" "5 c2a368ee t sub-issue u" \
+    "$(records_posted_lines "$pfile" c2a368ee | wc -l | tr -d ' ') $(records_posted_lines "$pfile" c2a368ee | tail -n 1)"
+check "records: no post record has no lines" "0 " "$(out=$(records_posted_lines "$work/records/gone" c2a368ee); printf '%s %s' "$?" "$out")"
+wfile="$work/records/watched"
+records_watched_write "$wfile" c2a368ee 2026-09-29T06:15:00Z "blocked question
+needs: the answer"
+records_watched_write "$wfile" 0ther000 2026-09-29T06:16:00Z done
+check "records: a watch line keeps its layout, the state's first line only" \
+    "c2a368ee 2026-09-29T06:15:00Z blocked question
+0ther000 2026-09-29T06:16:00Z done" "$(command cat "$wfile")"
+check "records: an unwritable watch record fails" 1 "$(records_watched_write "$work/records/none/x" a b c; echo $?)"
+wline() { records_watched_read "$1"; printf '%s|%s|%s' "$records_watched_id" "$records_watched_time" "$records_watched_state"; }
+check "records: a watch line's fields, the state with its spaces" "c2a368ee|2026-09-29T06:15:00Z|blocked question" \
+    "$(wline "c2a368ee 2026-09-29T06:15:00Z blocked question")"
+check "records: one id's watch lines" "c2a368ee 2026-09-29T06:15:00Z blocked question" "$(records_watched_lines "$wfile" c2a368ee)"
+check "records: no watch record has no lines" "0 " "$(out=$(records_watched_lines '' c2a368ee); printf '%s %s' "$?" "$out")"
+# No script outside records.sh formats or splits a post or watch line:
+# none appends to the record, or hands it to awk, itself.
+check "records: no script writes or splits a post or watch line of its own" "" \
+    "$(cd "$scripts" && grep -nE '>> *"\$(record|posted|watched)"|awk .*"\$(posted|watched)"' \
+        post.sh close.sh watch.sh actions.sh record.sh)"
 # The record line is written and read only through records.sh, and every
 # record path resolved there.
 check "records: no script resolves a record path of its own" "" \

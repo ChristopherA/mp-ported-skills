@@ -580,15 +580,15 @@ push_approvals() {
 }
 if [ -n "$ID" ]; then
     approvals=$({
-        [ -z "$posted" ] || [ ! -f "$posted" ] || awk -v id="$ID" '$1 == id {
-            kind = "post"
-            if ($3 == "sub-issue") kind = "link"
-            if ($3 == "issue-close") {
-                kind = "granted-close"
-                for (i = 5; i <= NF; i++) if ($i == "approved") kind = "close"
-            }
-            print $2, kind
-        }' "$posted"
+        records_posted_lines "$posted" "$ID" | while IFS= read -r line; do
+            records_posted_read "$line"
+            case $records_posted_action in
+                (sub-issue) kind=link ;;
+                (issue-close) kind=granted-close; [ -z "$records_posted_approved" ] || kind=close ;;
+                (*) kind=post ;;
+            esac
+            printf '%s %s\n' "$records_posted_time" "$kind"
+        done
         push_approvals
     # granted-close is kept for the waits it clears; only the approval
     # waits field and the reported line leave it out.
@@ -603,7 +603,10 @@ approvals_json=$(jq -cn --arg t "$approvals" '[$t | splits("\n") | select(. != "
 watches=""
 watched=$(records_path "$PROJECT" mp-supervise-watched) || watched=""
 if [ -n "$ID" ] && [ -n "$watched" ] && [ -f "$watched" ]; then
-    watches=$(awk -v id="$ID" '$1 == id { $1 = ""; print substr($0, 2) }' "$watched" |
+    watches=$(records_watched_lines "$watched" "$ID" | while IFS= read -r line; do
+            records_watched_read "$line"
+            printf '%s %s\n' "$records_watched_time" "$records_watched_state"
+        done |
         grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z ')
 fi
 watches_json=$(jq -cn --arg t "$watches" '[$t | splits("\n") | select(. != "") | capture("^(?<at>[^ ]+) (?<state>.*)$")]')

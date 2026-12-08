@@ -1,7 +1,7 @@
 #!/bin/sh
 # records.sh -- where the supervisor's records in a checkout's git folder
-# are, and push.sh's record line, for the supervise scripts to source
-# (#211).
+# are, and the push, post and watch record lines, for the supervise
+# scripts to source (#211, #267).
 #
 # The records are mp-supervise-pushed (push.sh), mp-supervise-posted
 # (post.sh, close.sh), mp-supervise-watched (watch.sh) and
@@ -35,6 +35,20 @@
 #   records_push_read LINE               # sets records_push_id, _upstream,
 #                                        # _old, _new, _time, _mark (empty or
 #                                        # checked-push), _citation, _checks
+#
+# post.sh and close.sh append one line to mp-supervise-posted per post or
+# close (#267):
+#   <id> <time> <action> <url>[ project][ approved]
+# and watch.sh one line to mp-supervise-watched per return:
+#   <id> <time> <state>
+#   records_posted_write FILE ID TIME ACTION URL [MARK...]
+#   records_posted_lines FILE ID         # ID's lines; none for no file
+#   records_posted_read LINE             # sets records_posted_id, _time,
+#                                        # _action, _url, _project, _approved
+#   records_watched_write FILE ID TIME STATE
+#   records_watched_lines FILE ID
+#   records_watched_read LINE            # sets records_watched_id, _time,
+#                                        # _state
 # Error text is the caller's.
 
 records_tab=$(printf '\t')
@@ -99,3 +113,53 @@ $1
 EOF_RECORDS_LINES
     [ -z "$records_push_found" ] || printf '%s\n' "$records_push_found"
 }
+
+# records_posted_write <file> <id> <time> <action> <url> [<mark>...]:
+# append one post line, `<id> <time> <action> <url>`, then each mark given,
+# in the one order the line keeps: ` project` (a close in a Project with no
+# Distribution repo), then ` approved` (a close the maintainer approved).
+# Other marks are not written. The url is one word: a Local Markdown
+# `<file> at <sha>` is written `<file>@<sha>`.
+records_posted_write() {
+    records_posted_line=$(printf '%s %s %s %s' "$2" "$3" "$4" "$(printf '%s' "$5" | sed 's/ at /@/')")
+    records_posted_file=$1
+    shift 5
+    case " $* " in (*" project "*) records_posted_line="$records_posted_line project" ;; esac
+    case " $* " in (*" approved "*) records_posted_line="$records_posted_line approved" ;; esac
+    printf '%s\n' "$records_posted_line" >>"$records_posted_file"
+}
+
+# records_posted_read <line>: set records_posted_id, _time, _action, _url,
+# _project (empty or project) and _approved (empty or approved). A mark is
+# found wherever it sits after the url, and a line from before the marks,
+# four fields, has neither: an issue-close there was a Distribution push's.
+records_posted_read() {
+    IFS=' 	' read -r records_posted_id records_posted_time records_posted_action records_posted_url \
+        records_posted_rest <<EOF_RECORDS_POSTED
+$1
+EOF_RECORDS_POSTED
+    records_posted_project=""
+    records_posted_approved=""
+    case " $records_posted_rest " in (*" project "*) records_posted_project=project ;; esac
+    case " $records_posted_rest " in (*" approved "*) records_posted_approved=approved ;; esac
+}
+
+# records_watched_write <file> <id> <time> <state>: append one watch line,
+# `<id> <time> <state>`, with the state's first line only.
+records_watched_write() {
+    printf '%s %s %s\n' "$2" "$3" "$(printf '%s\n' "$4" | sed -n 1p)" >>"$1"
+}
+
+# records_watched_read <line>: set records_watched_id, _time and _state,
+# the state with its spaces.
+records_watched_read() {
+    IFS=' ' read -r records_watched_id records_watched_time records_watched_state <<EOF_RECORDS_WATCHED
+$1
+EOF_RECORDS_WATCHED
+}
+
+# records_posted_lines <file> <id>, records_watched_lines <file> <id>: the
+# record's lines for <id>, in order, as records_push_lines reads the push
+# record's.
+records_posted_lines() { records_push_lines "$@"; }
+records_watched_lines() { records_push_lines "$@"; }

@@ -808,7 +808,7 @@ returned() {
         printf "note the watch's return was not recorded: %s is not in a git checkout\n" "$DIR" >&2
         return 0
     fi
-    if ! printf '%s %s %s\n' "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(printf '%s\n' "$1" | sed -n 1p)" 2>/dev/null >>"$watched"; then
+    if ! records_watched_write "$watched" "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" 2>/dev/null; then
         printf "note the watch's return was not recorded in %s, so record.sh will read the watch time as unknown\n" "$watched" >&2
     fi
     return 0
