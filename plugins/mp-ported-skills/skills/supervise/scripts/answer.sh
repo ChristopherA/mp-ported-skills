@@ -263,12 +263,13 @@ case $kind in
             citation="$citation${citation:+; }$cite"
         done
         action=$(printf '%s' "$action" | sed 's/ / and /g')
-        # A granted close waits while the Project's Distribution repo is
-        # ahead of its upstream (#186), and the hook would refuse it.
+        # A granted close waits while the Project's Distribution repo, the
+        # one worker ID's launch checked (#239), is ahead of its upstream
+        # (#186), and the hook would refuse it.
         if [ "$action" = issue-close ]; then
             . "$SCRIPT_DIR/../../../scripts/shared-action-classify.sh"
             classify_distribution_sh="$SCRIPT_DIR/distribution.sh"
-            classify_close_held "$DIR"
+            classify_close_held "$DIR" "$ID"
             [ -z "$classify_held" ] || not_routine "the issue-close grant waits: $classify_held; the loop-end review closes the ticket after the push"
         fi
         printf 'rule grant %s\n' "$citation"

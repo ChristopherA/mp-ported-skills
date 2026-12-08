@@ -370,6 +370,36 @@ run_as 'blocked input needed'
 check "a granted close, Distribution pushed" "0 rule grant issue-close: the worker's own ticket, after its work is pushed" \
     "$(rc) $(sed -n 2p "$work/out")"
 
+# The worker's launch record (#164) outranks origin's doc as it reads now
+# (#239): origin stops naming dist after the launch, and a close is still
+# held while dist is ahead.
+repo_git "$repo" rm -q docs/agents/distribution-repo.md
+repo_git "$repo" commit -q -m "no dist"
+repo_git "$repo" push -q origin main 2>/dev/null
+repo_git "$dist" commit -q --allow-empty -m 'more ticket code'
+launch_record=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)/mp-supervise-launch-9121ff49
+printf '9121ff49\ndistribution %s\n' "$dist_real" >"$launch_record"
+run_as 'blocked input needed'
+not_routine "a granted close, origin changed, launch's dist ahead" \
+    "the issue-close grant waits: Distribution repo $dist_real holds 1 commit its upstream lacks; the loop-end review closes the ticket after the push"
+# Another worker's record is not this worker's launch: origin's doc decides.
+command mv "$launch_record" "${launch_record%-*}-0ther1d0"
+run_as 'blocked input needed'
+check "a granted close, another worker's launch record" "0 rule grant issue-close: the worker's own ticket, after its work is pushed" \
+    "$(rc) $(sed -n 2p "$work/out")"
+# A launch that found no Distribution repo holds nothing, whatever origin
+# names now.
+printf '../dist\n' >"$repo/docs/agents/distribution-repo.md"
+repo_git "$repo" add docs/agents
+repo_git "$repo" commit -q -m "dist again"
+repo_git "$repo" push -q origin main 2>/dev/null
+printf '9121ff49\ndistribution\n' >"$launch_record"
+run_as 'blocked input needed'
+check "a granted close, the launch found none" "0 rule grant issue-close: the worker's own ticket, after its work is pushed" \
+    "$(rc) $(sed -n 2p "$work/out")"
+command rm -f "$launch_record" "${launch_record%-*}-0ther1d0"
+repo_git "$dist" push -q origin main 2>/dev/null
+
 # On a Local Markdown tracker (#234) a tracker action is not shared, grant
 # or no grant: not routine, said so, and grant.sh's line never cited.
 printf '# Issue tracker: Local Markdown\n' >"$repo/docs/agents/issue-tracker.md"

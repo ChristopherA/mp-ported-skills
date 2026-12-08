@@ -52,8 +52,11 @@
 #
 # Checks, each printed as `ok <check>: ...` or `fail <check>: ...`:
 #   marker        no worker marker in the checkout
-#   distribution  DIR names a Distribution repo (distribution.sh), or, for
-#                 --pushed, names none and DIR's own repo is checked
+#   distribution  DIR names a Distribution repo, or, for --pushed, names
+#                 none and DIR's own repo is checked: the repo worker ID's
+#                 launch checked, from its launch record (marker_dist,
+#                 #239), and distribution.sh's read of origin only when
+#                 the launch left none
 #   upstream      --pushed: the Distribution repo (or DIR's) is even with
 #                 its upstream, or with --at, its upstream holds SHA;
 #                 the others: it holds commits its upstream lacks
@@ -187,7 +190,7 @@ echo "close $OUTCOME: $REF"
 
 marker=$(marker_path "$DIR")
 if [ -f "$marker" ]; then
-    bad "marker: worker $(head -n 1 "$marker") still holds the checkout; stop it and release its marker first"
+    bad "marker: worker $(marker_holder "$marker") still holds the checkout; stop it and release its marker first"
 else
     ok "marker: no worker marker in the checkout"
 fi
@@ -196,9 +199,12 @@ DIST=""
 # REPO is the repo whose push the ticket waited on: the Distribution repo,
 # or, with none named, the Project's own (--pushed only, #261).
 REPO=""
-if ! DIST=$(sh "$here/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null); then
+# The repo worker ID's launch checked, from its launch record, and origin's
+# doc only when the launch left none (marker_dist, #239): a doc changed on
+# origin after the launch must not move the close to another repo.
+if ! marker_dist "$DIR" "$ID" "$here/distribution.sh" 2>/dev/null; then
     bad "distribution: distribution.sh failed in $DIR"
-elif [ -z "$DIST" ]; then
+elif DIST=$marker_dist_repo; [ -z "$DIST" ]; then
     if [ "$OUTCOME" = pushed ]; then
         REPO=$DIR
         ok "distribution: none named, so $DIR's own branch is checked"

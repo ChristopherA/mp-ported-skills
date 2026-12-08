@@ -201,7 +201,7 @@ classify_distribution() {
     done
 }
 
-# classify_close_held <dir>: a ticket's close waits until its work is
+# classify_close_held <dir> [<id>]: a ticket's close waits until its work is
 # pushed (#186), for the supervisor's answer and an attended capture's job
 # (a worker's close is refused outright, #278). Sets classify_held to why a
 # close in <dir> waits, or empty: a Distribution repo of the Project holds
@@ -212,8 +212,14 @@ classify_distribution() {
 # <path>`, from a session in the Distribution repo); its Distribution repos
 # are the one distribution.sh reads from origin and the one the Project's
 # marker records (`distribution <path>`). A marker can only add a repo to
-# check, never remove the committed one. The caller sets
-# classify_distribution_sh; with no distribution.sh nothing is held.
+# check, never remove the committed one. With <id>, the worker whose close
+# it is, a Project whose marker names that worker or that holds its launch
+# record (`mp-supervise-launch-<id>`, #164) is read by marker.sh's
+# marker_launch_dist alone, so a doc changed on origin after the launch
+# neither holds nor lets through the close (#239); origin and the marker
+# are read as above only when the launch left no `distribution` line. The
+# caller sets classify_distribution_sh, with marker.sh beside it; with no
+# distribution.sh nothing is held.
 classify_close_held() {
     classify_held=""
     classify_held_repo=""
@@ -230,6 +236,12 @@ $(sed -n 's/^project //p' "$_cmarker" | head -n 1)"
 '
     for _cp in $_cprojects; do
         [ -d "$_cp" ] || continue
+        if [ -n "${2:-}" ] && _cl=$(. "${classify_distribution_sh%/*}/marker.sh" &&
+            marker_launch_dist "$_cp" "$2" 2>/dev/null); then
+            _cdists="$_cdists
+$_cl"
+            continue
+        fi
         _cdists="$_cdists
 $(sh "$classify_distribution_sh" --dir "$_cp" </dev/null 2>/dev/null)"
         _cpm=$("$_cg" -C "$_cp" rev-parse --path-format=absolute --git-path mp-supervise-worker 2>/dev/null)

@@ -381,6 +381,33 @@ out=$(close --pushed --approved)
 check "plain-folder Distribution path: refused" "exit=2" "$(last "$out")"
 check "plain-folder Distribution path: gh not called" "no" "$([ -f "$work/gh-log" ] && echo yes || echo no)"
 
+# The worker's launch record (#164) names the repo its launch checked, and
+# the close is held or let through by that repo, not by origin's doc as it
+# reads now (#239).
+launch_record=$(g "$proj" rev-parse --path-format=absolute --git-common-dir)/mp-supervise-launch-2da1baa1
+printf '%s\n' 2da1baa1 "distribution $dist" >"$launch_record"
+reset OPEN '["afk"]'
+out=$(close --pushed --approved --check)
+check "launch record names the Distribution repo: checked, not origin's" "exit=0" "$(last "$out")"
+check "launch record names the Distribution repo: names it" "ok distribution: $dist" \
+    "$(printf '%s\n' "$out" | grep '^ok distribution')"
+g "$dist" -c commit.gpgsign=false commit -q --allow-empty -m 'Add the lexer'
+out=$(close --held --check)
+check "launch record, unpushed commit: held by the launch's repo" "ok upstream: $dist holds 1 commit(s) its upstream lacks" \
+    "$(printf '%s\n' "$out" | grep '^ok upstream')"
+g "$dist" push -q origin main 2>/dev/null
+code=$(g "$dist" log -1 --format='%h %s')
+# A record whose launch found none: the Project's own branch is checked.
+printf '%s\n' 2da1baa1 distribution >"$launch_record"
+out=$(close --pushed --approved --check)
+check "launch record names none: the Project's own branch" "ok distribution: none named, so $proj's own branch is checked" \
+    "$(printf '%s\n' "$out" | grep '^ok distribution')"
+# Another worker's record is not read: origin's doc decides.
+command mv "$launch_record" "${launch_record%-*}-0ther1d0"
+out=$(close --pushed --approved --check)
+check "another worker's launch record: origin's doc read" "exit=2" "$(last "$out")"
+command rm -f "${launch_record%-*}-0ther1d0"
+
 # A Project that names no Distribution repo (#261): nothing is held there,
 # but a close that waits on the supervisor's push (from #278, one the
 # worker's capture wrote to the findings file) is settled by --pushed, once the
