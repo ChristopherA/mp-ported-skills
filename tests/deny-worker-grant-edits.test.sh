@@ -279,6 +279,34 @@ echo \"\`echo x > $cfg/rules/a.md\`\"
 EOF" "$repo" "$cfg")"
 check "\"\$((...))\" arithmetic in double quotes is not a command: allowed" "" \
     "$(bdecision 0 auto "echo \"\$((1 > 2))\" > $job/tmp/n" "$repo" "$cfg")"
+check "a quote inside \"\$(...)\" does not end the outer quote: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(echo '\"')\"; echo x > $cfg/rules/a.md" "$repo" "$cfg")"
+check "a quote inside a backtick in double quotes does not end it: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\`echo '\"'\`\"; echo x > $cfg/rules/a.md" "$repo" "$cfg")"
+check "text after a closed backtick pair in double quotes is data: allowed" "" \
+    "$(bdecision 0 auto "echo \"at \`date\` wrote > $cfg/rules/a.md\"" "$repo" "$cfg")"
+check "a closed backtick pair does not swallow the next quoted string: allowed" "" \
+    "$(bdecision 0 auto "echo \"\`date\`\"; echo \"x > $cfg/rules/a.md\"" "$repo" "$cfg")"
+check "\$(...) in an unquoted heredoc's body: deny" "deny" \
+    "$(bdecision 0 auto "cat > $job/tmp/r.sh <<EOF
+\$(echo x > $cfg/rules/a.md)
+EOF" "$repo" "$cfg")"
+check "a backtick in an unquoted heredoc's body: deny" "deny" \
+    "$(bdecision 0 auto "cat > $job/tmp/r.sh <<-EOF
+	text \`printf x | tee $cfg/rules/a.md\`
+	EOF" "$repo" "$cfg")"
+check "an escaped \\\$(...) in an unquoted heredoc's body is data: allowed" "" \
+    "$(bdecision 0 auto "cat > $job/tmp/r.sh <<EOF
+\\\$(echo x > $cfg/rules/a.md)
+EOF" "$repo" "$cfg")"
+check "\$(...) in a heredoc with a \"quoted\" delimiter is data: allowed" "" \
+    "$(bdecision 0 auto "cat > $job/tmp/r.sh <<\"EOF\"
+\$(echo x > $cfg/rules/a.md)
+EOF" "$repo" "$cfg")"
+check "\$(...) in a heredoc with a \\escaped delimiter is data: allowed" "" \
+    "$(bdecision 0 auto "cat > $job/tmp/r.sh <<\\EOF
+\$(echo x > $cfg/rules/a.md)
+EOF" "$repo" "$cfg")"
 
 check "a relative target after a cd: deny" "deny" \
     "$(bdecision 0 auto "cd docs/agents && echo x > supervision.md" "$repo" "$cfg")"

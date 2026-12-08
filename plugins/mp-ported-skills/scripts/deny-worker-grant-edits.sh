@@ -30,7 +30,7 @@
 # mv, rm, rmdir, unlink, touch, truncate, mkdir and chmod on one, dd of=,
 # gawk -i inplace, and the same inside `sh -c`, eval, a subshell, a
 # process substitution and a command substitution, inside double quotes
-# too (#255). It also refuses an interpreter, a sourced script,
+# or an unquoted heredoc's body too (#255). It also refuses an interpreter, a sourced script,
 # an awk program that can write (-f, or >, | or system in it), or a script
 # run while the command's working directory, after any cd, cd -, pushd or
 # popd, is in the profile directory outside the job folder: the shape a
@@ -239,14 +239,15 @@ cmd=$(field .tool_input.command)
 # newline), `r` an output redirection (`>`, `>>`, `>|`, `&>`), `d` a
 # `>&` duplication, `i` an input redirection, `b` the text of a process
 # substitution, or of a `$(...)` or backtick substitution inside double
-# quotes (#255), newlines written as \037. A heredoc's body is left out:
-# it is data for the command, not commands, and a script written into the
-# job folder may well name a protected path. A comment is left out too.
+# quotes or in an unquoted heredoc's body (#255), newlines written as
+# \037. A heredoc's body is otherwise left out: it is data for the command,
+# not commands, and a script written into the job folder may well name a
+# protected path. A comment is left out too.
 tokens() {
     printf '%s' "$1" | awk '
         function flush() {
             if (inw) {
-                if (wanth) { gsub(nl, "\n", w); hq[++nh] = w; hdash[nh] = dash; wanth = 0 }
+                if (wanth) { gsub(nl, "\n", w); hq[++nh] = w; hdash[nh] = dash; hquoted[nh] = hqf; wanth = 0; hqf = 0 }
                 else print "w" w
             }
             w = ""; inw = 0
@@ -267,6 +268,26 @@ tokens() {
             }
             return b
         }
+        # sub_at: when a $(...) or backtick substitution starts at i (c its
+        # first character), print its text as a body, set sw to its text as
+        # written, leave i on its last character and return 1. Arithmetic,
+        # $((...)), is not a substitution.
+        function sub_at(   i0, j, e) {
+            if (c == "$" && substr(s, i + 1, 1) == "(") {
+                i0 = i; i++; b = balanced()
+                if (substr(s, i0 + 2, 1) == "(" && substr(b, length(b) - 1) == "))") { i = i0; c = "$"; return 0 }
+                print "b" substr(b, 2, length(b) - 2); sw = "$" b; return 1
+            }
+            if (c != "`") return 0
+            b = ""; sw = c
+            for (j = i + 1; j <= n; j++) {
+                e = substr(s, j, 1); sw = sw (e == "\n" ? nl : e)
+                if (e == "`") break
+                if (e == "\\" && j < n && index("\"\\$`", substr(s, j + 1, 1))) { j++; e = substr(s, j, 1); sw = sw e }
+                b = b (e == "\n" ? nl : e)
+            }
+            print "b" b; i = j; return 1
+        }
         { s = s (NR > 1 ? "\n" : "") $0 }
         END {
             sq = sprintf("%c", 39); nl = sprintf("%c", 31); q = ""; w = ""; inw = 0; nh = 0; n = length(s)
@@ -276,29 +297,15 @@ tokens() {
                 if (q == "\"") {
                     if (c == "\\" && i < n && index("\"\\$`", substr(s, i + 1, 1))) { w = w substr(s, i + 1, 1); i++; continue }
                     # A $(...) or backtick substitution inside double quotes
-                    # runs as a command (#255): its text also goes out as a
-                    # body to scan. The word is built from the same text as
-                    # before, so the scan only adds to what it refuses.
-                    # Arithmetic, $((...)), is not a substitution.
-                    if (c == "$" && substr(s, i + 1, 1) == "(") {
-                        i0 = i; i++; b = balanced(); i = i0; c = "$"
-                        if (!(substr(s, i0 + 2, 1) == "(" && substr(b, length(b) - 1) == "))"))
-                            print "b" substr(b, 2, length(b) - 2)
-                    } else if (c == "`") {
-                        b = ""
-                        for (j = i + 1; j <= n; j++) {
-                            e = substr(s, j, 1)
-                            if (e == "`") break
-                            if (e == "\\" && j < n && index("\"\\$`", substr(s, j + 1, 1))) { j++; e = substr(s, j, 1) }
-                            b = b (e == "\n" ? nl : e)
-                        }
-                        print "b" b
-                    }
+                    # runs as a command (#255): its text goes out as a body
+                    # to scan and stays in the word, and the scan goes on
+                    # past it, so a quote inside it does not end the word.
+                    if (sub_at()) { w = w sw; continue }
                     if (c == "\"") q = ""; else w = w (c == "\n" ? nl : c)
                     continue
                 }
-                if (c == "\\" && i < n) { d = substr(s, i + 1, 1); i++; if (d != "\n") { w = w d; inw = 1 }; continue }
-                if (c == sq || c == "\"") { q = c; inw = 1; continue }
+                if (c == "\\" && i < n) { if (wanth) hqf = 1; d = substr(s, i + 1, 1); i++; if (d != "\n") { w = w d; inw = 1 }; continue }
+                if (c == sq || c == "\"") { if (wanth) hqf = 1; q = c; inw = 1; continue }
                 # Arithmetic, $((...)) or ((...)), is one word: its << and >
                 # are operators, not a heredoc or a redirection. Only when it
                 # closes on )): `((cd x; y) )` is a subshell in a subshell,
@@ -315,12 +322,26 @@ tokens() {
                 if (c == "\n") {
                     flush(); print "s"
                     for (h = 1; h <= nh; h++) {
+                        hs = i + 1; he = n
                         while (i < n) {
                             j = index(substr(s, i + 1), "\n")
                             line = j ? substr(s, i + 1, j - 1) : substr(s, i + 1)
+                            ls = i + 1
                             i = j ? i + j : n
                             if (hdash[h]) sub(/^\t+/, "", line)
-                            if (line == hq[h]) break
+                            if (line == hq[h]) { he = ls - 1; break }
+                        }
+                        # An unquoted delimiter leaves the body open to
+                        # substitution (#255): each $(...) or backtick in it
+                        # is a command, scanned as a body.
+                        if (!hquoted[h]) {
+                            i1 = i
+                            for (k = hs; k <= he; k++) {
+                                i = k; c = substr(s, k, 1)
+                                if (c == "\\") { k++; continue }
+                                if (sub_at()) k = i
+                            }
+                            i = i1
                         }
                     }
                     nh = 0
@@ -611,7 +632,8 @@ scan() {
 
 base=$cwd oldbase="" dirs="" bodies=""
 scan "$cmd"
-# A shell's -c text, eval's arguments and a process substitution are
+# A shell's -c text, eval's arguments, a process substitution and a
+# command substitution in double quotes or a heredoc's body are
 # commands too, run where the command that ran them was; scanned after,
 # from the folder the last cd left.
 while [ -n "$bodies" ]; do
