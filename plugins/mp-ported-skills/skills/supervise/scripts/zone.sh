@@ -35,7 +35,8 @@
 # running, a `git commit` included, or a foreground subagent, holds it), and
 # every background command or async agent it started has reported back, by a
 # <task-notification> naming its task id, as a prompt or queued, or been
-# ended by a TaskStop whose result reads "Successfully stopped task". A worker's
+# ended by a TaskStop whose result reads "Successfully stopped task" (the rule
+# is background.sh's, which watch.sh reads too). A worker's
 # review agents can run for minutes, and workers crossed 100% of zone during
 # review, so from the force point a background task no longer holds the capture:
 # the stop ends it, and the continuation runs it again. A running tool call
@@ -200,9 +201,11 @@ if [ -n "$SESSION" ]; then
 fi
 [ -f "$FILE" ] || fail "no such transcript: $FILE"
 
+. "$(dirname -- "$0")/background.sh"
+
 # One row: the reading, or -1 with no call yet, then the first thing still
 # running, or empty at a safe point.
-row=$(jq -Rrn --argjson z "$zone_k" '
+row=$(jq -Rrn --argjson z "$zone_k" "$background_defs"'
     [inputs | fromjson? | objects] as $rows
     | [$rows[] | select((.isSidechain // false) | not)] as $main
     | ([$main[] | select(.type == "assistant" and .message.usage != null)] | last) as $last
@@ -216,17 +219,7 @@ row=$(jq -Rrn --argjson z "$zone_k" '
     | ([$main[] | select(.type == "user" or .type == "assistant")] | last) as $end
     | ($end != null and $end.type == "assistant"
        and any($end.message.content[]?; type == "object" and .type == "tool_use")) as $calling
-    | [$main[] | select(.type == "user") | .toolUseResult? | objects
-       | .backgroundTaskId // (select(.isAsync == true) | .agentId) // empty] as $started
-    | [$rows[] | if .type == "queue-operation" then .content
-                 elif .type == "user" and .origin.kind? == "task-notification" then .message.content
-                 else empty end
-       | if type == "array" then map(.text? // empty) | join("\n") else . end
-       | strings | scan("<task-id>([^<]*)</task-id>") | .[0]]
-      + [$main[] | select(.type == "user") | .toolUseResult? | objects
-         | select((.message? // "") | strings | startswith("Successfully stopped task"))
-         | .task_id // empty] as $ended
-    | ($started - $ended) as $running
+    | ($rows | background_running) as $running
     | [$pct, (if ($calls - $results) != [] or $calling then "call" else "" end),
        ($running[0] // "")] | @tsv' "$FILE" 2>/dev/null) || fail "transcript $FILE could not be read"
 pct=$(printf '%s\n' "$row" | cut -f1)

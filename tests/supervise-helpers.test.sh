@@ -8,7 +8,8 @@
 # (#158), transcript.sh (where a session's transcripts are) (#172),
 # own-repo.sh (whether a path is a repo of its own) (#167) and
 # distribution-repo.sh (a Distribution repo's path checks and state) (#209),
-# and github.sh (a repo's GitHub owner/name) (#288).
+# github.sh (a repo's GitHub owner/name) (#288) and background.sh (which
+# background tasks a worker started and has not finished) (#248).
 #
 # Sources each helper and runs its function against a scratch repo and a
 # fake `claude` first on PATH. The fake logs each call and answers
@@ -586,6 +587,50 @@ git -C "$gr" checkout -q --detach
 check "github repo: detached HEAD reads origin" "0 o/origin" "$(slug_rc "$gr")"
 git -C "$gr" remote remove origin
 check "github repo: no origin" "1 " "$(slug_rc "$gr")"
+
+# --- background.sh (#248) -------------------------------------------------------
+# Which background commands and async agents a worker started and has not
+# finished, as watch.sh and zone.sh read it.
+. "$scripts/background.sh"
+bg() { # <rows, one json object per line>
+    printf '%s\n' "$1" | jq -sc "$background_defs"'background_running'
+}
+cmd_b1='{"type":"user","toolUseResult":{"backgroundTaskId":"b1"}}'
+agent_a1='{"type":"user","toolUseResult":{"isAsync":true,"agentId":"a1"}}'
+check "background: a command and an async agent left running" '["b1","a1"]' "$(bg "$cmd_b1
+$agent_a1")"
+check "background: a foreground agent is no task" '[]' \
+    "$(bg '{"type":"user","toolUseResult":{"isAsync":false,"agentId":"a9"}}')"
+check "background: a subagent's task is not the worker's" '[]' \
+    "$(bg '{"type":"user","isSidechain":true,"toolUseResult":{"backgroundTaskId":"s1"}}')"
+note_prompt() { printf '{"type":"user","origin":{"kind":"task-notification"},"message":{"content":"<task-notification><task-id>%s</task-id></task-notification>"}}' "$1"; }
+note_array() { printf '{"type":"user","origin":{"kind":"task-notification"},"message":{"content":[{"type":"text","text":"<task-notification>\\n<task-id>%s</task-id>"}]}}' "$1"; }
+note_queued() { printf '{"type":"queue-operation","content":"<task-notification><task-id>%s</task-id>"}' "$1"; }
+stopped() { printf '{"type":"user","toolUseResult":{"message":"Successfully stopped task: %s","task_id":"%s"}}' "$1" "$1"; }
+check "background: a command finished by a notification prompt" '["a1"]' "$(bg "$cmd_b1
+$agent_a1
+$(note_prompt b1)")"
+check "background: an agent finished by a notification prompt in blocks" '["b1"]' "$(bg "$cmd_b1
+$agent_a1
+$(note_array a1)")"
+check "background: a command finished by a queued notification" '["a1"]' "$(bg "$cmd_b1
+$agent_a1
+$(note_queued b1)")"
+check "background: an agent finished by a queued notification" '["b1"]' "$(bg "$cmd_b1
+$agent_a1
+$(note_queued a1)")"
+check "background: a command ended by TaskStop" '["a1"]' "$(bg "$cmd_b1
+$agent_a1
+$(stopped b1)")"
+check "background: an agent ended by TaskStop" '["b1"]' "$(bg "$cmd_b1
+$agent_a1
+$(stopped a1)")"
+check "background: a TaskStop that failed ends nothing" '["b1"]' "$(bg "$cmd_b1
+"'{"type":"user","toolUseResult":{"message":"No task found","task_id":"b1"}}')"
+check "background: all finished" '[]' "$(bg "$cmd_b1
+$agent_a1
+$(note_queued b1)
+$(stopped a1)")"
 
 # --- findings-match.sh ---------------------------------------------------------
 # The findings lines review.sh and record.sh read the same way (#280).

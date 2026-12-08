@@ -163,7 +163,7 @@
 #     claude agents ...` line, and no message. Settled is: --since given,
 #     the session's cwd is DIR, DIR's HEAD has commits the snapshot's HEAD
 #     lacks, no background command or async agent the worker started is
-#     still running, and its last message does not end on a question.
+#     still running (background.sh), and its last message does not end on a question.
 #   - any other done prints every line, an `unsettled: <reason>` line, and
 #     after the detail line `message:` and the last message, cut to 3000
 #     characters with a line saying so when it was cut.
@@ -238,6 +238,7 @@ fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 . "$(dirname -- "$0")/park.sh"
 . "$(dirname -- "$0")/transcript.sh"
 . "$(dirname -- "$0")/signing.sh"
+. "$(dirname -- "$0")/background.sh"
 . "$(dirname -- "$0")/records.sh"
 . "$(dirname -- "$0")/ticket.sh"
 if [ -n "$DIR" ]; then
@@ -709,10 +710,9 @@ report() {
 
 # FACTS_JQ: the session's last message, built as last-message.sh builds it
 # (with --after, from text stamped at or after it), and the background
-# commands and async agents it started that have not reported back, as
-# zone.sh reads them (a task ended by a TaskStop that succeeded has
-# finished), as {text, running}.
-FACTS_JQ="$AFTER_JQ"'
+# commands and async agents it started that have not finished, as zone.sh
+# reads them (background.sh), as {text, running}.
+FACTS_JQ="$AFTER_JQ$background_defs"'
     [.[] | select((.isSidechain // false) | not)] as $main
     | {text: ([$main | to_entries[] | select(.value.type == "assistant" and (.value | not_before))
                | {key: (.value.message.id // "row \(.key)"),
@@ -720,16 +720,7 @@ FACTS_JQ="$AFTER_JQ"'
               | reduce .[] as $r ([];
                   if length > 0 and .[-1].key == $r.key then .[-1].text += $r.text else . + [$r] end)
               | [.[] | select(.text | length > 0) | .text | join("\n\n")] | last // ""),
-       running: ([$main[] | select(.type == "user") | .toolUseResult? | objects
-                  | .backgroundTaskId // (select(.isAsync == true) | .agentId) // empty]
-                 - ([.[] | if .type == "queue-operation" then .content
-                          elif .type == "user" and .origin.kind? == "task-notification" then .message.content
-                          else empty end
-                    | if type == "array" then map(.text? // empty) | join("\n") else . end
-                    | strings | scan("<task-id>([^<]*)</task-id>") | .[0]]
-                 + [$main[] | select(.type == "user") | .toolUseResult? | objects
-                    | select((.message? // "") | strings | startswith("Successfully stopped task"))
-                    | .task_id // empty]) | unique)}'
+       running: (background_running | unique)}'
 
 # unsettled <report lines> <facts json>: why a done is not settled, or
 # empty when it is.
