@@ -256,31 +256,6 @@ $(sed -n 's/^distribution //p' "$_cpm" | head -n 1)"
     IFS=$_cifs
 }
 
-# command_parts <command>: the command split at the separators outside
-# quotes, one part per line, for a scan that must not read a quoted
-# separator as the end of a command (`--add-label "a;b" --title t`; #184,
-# #202). With a quote left open the split cannot be trusted, so the whole
-# command is one part. A newline inside quotes or after a backslash joins
-# its part, as a space. The hook and actions.sh both split with it.
-command_parts() {
-    printf '%s' "$1" | awk '
-        { s = s (NR > 1 ? "\n" : "") $0 }
-        END {
-            sq = sprintf("%c", 39); q = ""; part = ""; n = length(s)
-            for (i = 1; i <= n; i++) {
-                c = substr(s, i, 1)
-                if (q != "" && c == "\n") c = " "
-                if (q == sq) { if (c == sq) q = ""; part = part c; continue }
-                if (c == "\\" && i < n) { d = substr(s, i + 1, 1); part = part c (d == "\n" ? " " : d); i++; continue }
-                if (q == "\"") { if (c == "\"") q = ""; part = part c; continue }
-                if (c == sq || c == "\"") { q = c; part = part c; continue }
-                if (index(";&|()`\n", c)) { print part; part = ""; continue }
-                part = part c
-            }
-            if (q != "") { gsub("\n", " ", s); print s } else print part
-        }'
-}
-
 # command_segments <command>: the simple commands the shell would run from
 # the command's text, for a scan that must read a command only where it
 # runs, never inside quoted text or a heredoc's body (#104). The first line

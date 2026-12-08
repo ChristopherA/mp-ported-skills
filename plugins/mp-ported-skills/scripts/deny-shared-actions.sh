@@ -414,8 +414,9 @@ fi
 # A label or link value can hold a separator too (`--add-label "a;b"
 # --title t`). The label grant covers labels only (#184), and the sub-issue
 # grant only links (#202), so for either granted name look at each gh issue
-# edit's own words: the command split at the separators outside quotes
-# (command_parts, in the classifier). A flag on another command beside it
+# edit's own words: the simple commands the shell would run from the text
+# (command_segments, in the classifier, the one splitter the hook and
+# actions.sh share; #257). A flag on another command beside it
 # (`&& git commit -m`) is that command's. The first gh issue edit part whose
 # name differs from the first scan's names the command, and when that is
 # the other granted name, a label edit beside a link, it reads as label and
@@ -423,18 +424,18 @@ fi
 # part reads the same.
 case "$matched" in
 "gh issue edit (label)" | "gh issue edit (sub-issue link)")
-    # Each part is read as the scan above reads a line, quotes dropped, and
+    # Each part is read as the scan above reads it, in the shell's words, and
     # classify_gh decides from the words after its gh, so the hook and the
     # wrappers share one rule for another field (`-tT` included).
     first=$matched
-    parts=$(command_parts "$refine_text")
+    parts=$(command_segments "$refine_text" | sed 1d)
     IFS='
 '
     set -f
     for part in $parts; do
-        IFS=$oldIFS
-        # shellcheck disable=SC2046
-        set -- $(printf '%s' "$part" | tr -d "\"'\\\\")
+        IFS=$classify_rs
+        # shellcheck disable=SC2086
+        set -- $part
         IFS='
 '
         while [ $# -gt 0 ] && [ "${1##*/}" != gh ]; do shift; done
@@ -470,14 +471,14 @@ esac
 case "$matched" in
 "gh issue create" | "gh issue create (sub-issue link)")
     first=$matched
-    parts=$(command_parts "$refine_text")
+    parts=$(command_segments "$refine_text" | sed 1d)
     IFS='
 '
     set -f
     for part in $parts; do
-        IFS=$oldIFS
-        # shellcheck disable=SC2046
-        set -- $(printf '%s' "$part" | tr -d "\"'\\\\")
+        IFS=$classify_rs
+        # shellcheck disable=SC2086
+        set -- $part
         IFS='
 '
         while [ $# -gt 0 ] && [ "${1##*/}" != gh ]; do shift; done

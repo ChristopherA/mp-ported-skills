@@ -414,47 +414,44 @@ EOF
 # have let the command through on (#110). When the hook matched no form a grant names --
 # a script whose push Claude Code recorded on the result, say, or a gh
 # behind sudo -- a guess, good enough to cite, not an enforcement check: a
-# push word in the command or its recorded op, else the first gh form
-# gh_guess finds.
+# push word in a command the shell would run or in its recorded op, else the
+# first gh form gh_guess finds. A word only in a heredoc's body or a quoted
+# argument is no command (#257).
 action_for() {
     hooked=$(hook_action "$1")
     if [ -n "$hooked" ]; then echo "$hooked"; return; fi
-    words=$(printf '%s %s' "$1" "$2" | tr -c 'A-Za-z0-9_-' '\n')
+    words=$({ each_command print_words "$1"; printf '%s\n' "$2"; } | tr -c 'A-Za-z0-9_-' '\n')
     has() { printf '%s\n' "$words" | grep -qx -- "$1"; }
     if has push || has send-pack; then echo push
     else gh_guess "$1"
     fi
 }
 
-# gh_guess <command>: the action a grant names for the first gh form in
-# it, read by the classifier the hook shares from the words after any gh,
-# whatever stands before it (#121). Split at the separators outside quotes
-# (command_parts), as the hook's second look at a gh issue edit splits, so a
-# quoted separator cannot hide a field it refused for (`--add-label "a;b"
-# --title t`; #202). Call it only through $(...): it sets
-# segments and oldIFS, which the transcript loop also uses.
+# print_words <word>...: the words, one per line.
+print_words() {
+    printf '%s\n' "$@"
+}
+
+# gh_guess <command>: the action a grant names for the first gh form in a
+# command the shell would run from it (each_command, #257), read by the
+# classifier the hook shares from the words after any gh, whatever stands
+# before it (#121). The shell's own words, so a quoted separator cannot hide
+# a field (`--add-label "a;b" --title t`; #202), and a form named only in a
+# heredoc's body or a quoted argument is no match.
 gh_guess() {
-    segments=$(command_parts "$1" | tr -d "\"'\\\\")
-    oldIFS=$IFS
-    IFS='
-'
-    set -f
-    guessed=""
-    for seg in $segments; do
-        IFS=$oldIFS
-        # shellcheck disable=SC2086
-        set -- $seg
-        while [ $# -gt 0 ] && [ "${1##*/}" != gh ]; do shift; done
-        [ $# -gt 0 ] || continue
-        shift
-        matched=""
-        classify_gh "$@"
-        guessed=$(grant_action "$matched")
-        [ -z "$guessed" ] || break
-    done
-    set +f
-    IFS=$oldIFS
-    echo "$guessed"
+    each_command gh_guess_words "$1" | head -n 1
+}
+
+# gh_guess_words <word>...: the action a grant names for the gh form after
+# the first gh word, if any.
+gh_guess_words() {
+    while [ $# -gt 0 ] && [ "${1##*/}" != gh ]; do shift; done
+    [ $# -gt 0 ] || return 0
+    shift
+    matched=""
+    classify_gh "$@"
+    _gg=$(grant_action "$matched")
+    [ -z "$_gg" ] || printf '%s\n' "$_gg"
 }
 
 # push_targets <cmd> <recorded branch>: the branch names a succeeded push

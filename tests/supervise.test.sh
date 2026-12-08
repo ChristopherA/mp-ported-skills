@@ -2747,6 +2747,34 @@ command succeeded ungranted: sudo gh issue comment 5 --edit-last --body x -- pr 
 command succeeded granted (push): echo git push origin main | sh -- pr 5 created" \
     "$(sh "$scripts/actions.sh" --id c2a368ee --dir "$grepo7" --start "$gstart" </dev/null | grep '^command')"
 
+# The guess reads only the commands the shell would run (#257): a gh form or
+# a push named only in a quoted heredoc's body or a quoted argument is no
+# citation, and a real gh beside such a heredoc is still cited by its form.
+# A heredoc-only gh with no recorded op is not listed at all.
+heredoc_gh='cat <<'"'"'EOF'"'"' >s.sh
+gh issue comment 5 --body x
+EOF
+sh s.sh'
+{
+    recorded_call h1 "$heredoc_gh"
+    recorded_call h2 'cat <<'"'"'EOF'"'"' >notes.txt
+git push origin main
+EOF
+sh s.sh'
+    recorded_call h3 'sh s.sh "gh issue comment 5 --body x"'
+    recorded_call h4 'cat <<'"'"'EOF'"'"' >s.sh
+gh issue comment 5 --body x
+EOF
+sudo gh issue create --title x'
+    bash_call h5 "$heredoc_gh"
+} >"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: a gh form or push named only in a heredoc or a quoted argument is no citation (#257)" \
+    "command succeeded ungranted: cat <<'EOF' >s.sh ... -- pr 5 created
+command succeeded ungranted: cat <<'EOF' >notes.txt ... -- pr 5 created
+command succeeded ungranted: sh s.sh \"gh issue comment 5 --body x\" -- pr 5 created
+command succeeded granted (issue-create): cat <<'EOF' >s.sh ... -- pr 5 created" \
+    "$(sh "$scripts/actions.sh" --id c2a368ee --dir "$grepo7" --start "$gstart" </dev/null | grep '^command')"
+
 # --- Distribution repo (#125) ----------------------------------------------
 # A Project whose code is committed to a separate repo beside it names that
 # repo in docs/agents/distribution-repo.md, read from origin's default
