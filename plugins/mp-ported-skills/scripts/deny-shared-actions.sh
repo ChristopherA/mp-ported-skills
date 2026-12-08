@@ -402,7 +402,7 @@ classify_distribution
 # A comment's body can hold a separator (`--body "a; b" --edit-last`), and
 # the scan above then classified only the words before it. Editing or
 # deleting a comment is not the comment grant's (#113), so look for the
-# flag in the whole command.
+# flag anywhere in the text refine was given.
 if [ "$matched" = "gh issue comment" ]; then
     words=$(printf '%s' "$refine_text" | tr -c 'A-Za-z0-9_-' '\n')
     if printf '%s\n' "$words" | grep -qx -- --delete-last; then

@@ -450,8 +450,8 @@ gh_guess_words() {
     shift
     matched=""
     classify_gh "$@"
-    _gg=$(grant_action "$matched")
-    [ -z "$_gg" ] || printf '%s\n' "$_gg"
+    _gg_action=$(grant_action "$matched")
+    [ -z "$_gg_action" ] || printf '%s\n' "$_gg_action"
 }
 
 # push_targets <cmd> <recorded branch>: the branch names a succeeded push
