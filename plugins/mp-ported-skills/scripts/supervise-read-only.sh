@@ -41,6 +41,8 @@
 
 [ "${CLAUDE_CODE_SESSION_ATTENDED:-1}" = 0 ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0
+# marker_holder, the one read of the marker's worker id (#239).
+. "$(dirname -- "$0")/../skills/supervise/scripts/marker.sh"
 input=$(cat)
 
 field() { printf '%s' "$input" | jq -r "$1 // empty" 2>/dev/null; }
@@ -63,7 +65,7 @@ resolve() {
 held() {
     marker=$(git -C "$1" rev-parse --path-format=absolute --git-path mp-supervise-worker 2>/dev/null) || return 1
     [ -s "$marker" ] || return 1
-    worker=$(head -n 1 "$marker")
+    worker=$(marker_holder "$marker")
     checkout=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || checkout=$1
     # A Distribution repo's marker names its Project folder, which is where
     # release.sh clears both (#125).

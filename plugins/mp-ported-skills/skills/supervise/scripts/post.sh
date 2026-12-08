@@ -146,7 +146,7 @@ if [ -n "$LINK" ]; then
     echo "post sub-issue: #$LINK under #$PARENT, $place"
     marker=$(marker_path "$DIR")
     if [ -f "$marker" ]; then
-        printf 'fail marker: worker %s still holds the checkout; stop it and release its marker first\n' "$(head -n 1 "$marker")"
+        printf 'fail marker: worker %s still holds the checkout; stop it and release its marker first\n' "$(marker_holder "$marker")"
         exit 2
     fi
     echo "ok marker: no worker marker in the checkout"
@@ -276,7 +276,7 @@ sed '/./s/^/  /' "$BODY"
 
 marker=$(marker_path "$DIR")
 if [ -f "$marker" ]; then
-    bad "marker: worker $(head -n 1 "$marker") still holds the checkout; stop it and release its marker first"
+    bad "marker: worker $(marker_holder "$marker") still holds the checkout; stop it and release its marker first"
 else
     ok "marker: no worker marker in the checkout"
 fi

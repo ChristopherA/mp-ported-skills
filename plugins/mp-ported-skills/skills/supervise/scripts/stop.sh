@@ -78,7 +78,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 marker=$(marker_path "$DIR" 2>/dev/null) ||
     fail "$DIR is not a git checkout; not stopped"
 if [ -f "$marker" ]; then
-    held=$(head -n 1 "$marker")
+    held=$(marker_holder "$marker")
     [ "$held" = "$ID" ] || fail "the marker in $DIR names worker $held, not $ID; not stopped"
 fi
 

@@ -160,7 +160,7 @@ fi
 
 marker=$(marker_path "$DIR")
 if [ -f "$marker" ]; then
-    halt "held: the checkout's marker still names worker $(head -n 1 "$marker"), so it is read-only; finish its stop first"
+    halt "held: the checkout's marker still names worker $(marker_holder "$marker"), so it is read-only; finish its stop first"
 fi
 
 SCRIPT_DIR=$HERE

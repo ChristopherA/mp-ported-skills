@@ -409,7 +409,7 @@ check_repo() {
 
     marker=$(marker_path "$repo")
     if [ -f "$marker" ]; then
-        bad "marker: worker $(head -n 1 "$marker") still holds the checkout; stop it and release its marker first"
+        bad "marker: worker $(marker_holder "$marker") still holds the checkout; stop it and release its marker first"
     else
         ok "marker: no worker marker in the checkout"
     fi
