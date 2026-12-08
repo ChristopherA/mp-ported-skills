@@ -65,9 +65,15 @@
 # `python3 -c`, `awk`), which reads as quoted data, and a GraphQL mutation
 # read from a file. The hook sees only the command text, never what a
 # script it names goes on to run, so `sh some-script.sh` that pushes gets
-# past this hook whatever it contains. worker-path.sh's git and gh wrappers
-# cover that case, and the variable, find -exec and interpreter ones, by
-# the real arguments (docs/adr/0006).
+# past this hook whatever it contains. Nor does it see an alias or shell
+# function the user's shell profile defines for git or gh: where the
+# profile makes `g` run git, `g push` reaches `git push` while the hook
+# reads a program named `g`. worker-path.sh's git and gh wrappers cover
+# that case, the profile aliases and functions, and the variable, find
+# -exec and interpreter ones, by the real arguments (docs/adr/0006). An
+# alias defined in the command itself is no gap: the Bash tool's shell
+# does not expand it later in the same command, so `alias g=gh; g pr
+# merge 1` fails with `command not found: g` and runs no gh.
 #
 # Reads the PreToolUse payload on stdin. Prints a deny decision and exits 0
 # when the command matches one of the refused forms; otherwise prints
