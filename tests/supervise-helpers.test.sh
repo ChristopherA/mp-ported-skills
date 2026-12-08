@@ -196,6 +196,44 @@ printf 'c2a368ee\n' >"$mk"
 command rm -f "$rec"
 check "marker_launch_dist: a marker with no distribution line and no record fails" "1 " "$(ld)"
 command rm -f "$mk"
+# From a linked worktree, the marker and the launch record are the main
+# git folder's, as the Project folder reads them (#287).
+git -C "$repo" -c commit.gpgsign=false commit -q --allow-empty -m init
+git -C "$repo" worktree add -q "$work/wt" 2>/dev/null
+wt=$(CDPATH= cd -- "$work/wt" && pwd -P)
+check "marker_path from a linked worktree names the main git folder's" "$mk" "$(marker_path "$wt")"
+check "marker_record_path from a linked worktree names the main git folder's" "$rec" "$(marker_record_path "$wt" c2a368ee)"
+printf 'distribution /r\n' >"$rec"
+check "marker_launch_dist from a linked worktree reads the Project's record" "0 /r" "$(v=$(marker_launch_dist "$wt" c2a368ee); echo "$? $v")"
+printf 'c2a368ee\ndistribution /m\n' >"$mk"
+check "marker_launch_dist from a linked worktree reads the Project's marker" "0 /m" "$(v=$(marker_launch_dist "$wt" c2a368ee); echo "$? $v")"
+command rm -f "$mk" "$rec"
+# marker_dist: the launch's Distribution repo, else origin's (#287).
+# distribution.sh is a stub here: it prints $FAKE_ORIGIN_DIST, or fails.
+cat >"$work/distribution.sh" <<'EOF'
+#!/bin/sh
+[ -z "${FAKE_ORIGIN_FAIL:-}" ] || { echo "stub failed" >&2; exit 1; }
+printf '%s' "${FAKE_ORIGIN_DIST:-}"
+[ -z "${FAKE_ORIGIN_DIST:-}" ] || echo
+EOF
+md() { # <dir> <id>
+    if marker_dist "$1" "$2" "$work/distribution.sh" 2>/dev/null; then rc=0; else rc=$?; fi
+    echo "$rc $marker_dist_from [$marker_dist_repo]"
+}
+check "marker_dist: with no record, origin's" "0 origin [/o]" "$( (export FAKE_ORIGIN_DIST=/o; md "$repo" c2a368ee) )"
+check "marker_dist: with no record and none on origin, none" "0 origin []" "$(md "$repo" c2a368ee)"
+check "marker_dist: a failed origin read fails, naming origin" "1 origin []" "$( (export FAKE_ORIGIN_FAIL=1; md "$repo" c2a368ee) )"
+printf 'distribution /r\n' >"$rec"
+check "marker_dist: the launch record wins over origin" "0 launch [/r]" "$( (export FAKE_ORIGIN_DIST=/o; md "$repo" c2a368ee) )"
+check "marker_dist: the launch record from a linked worktree" "0 launch [/r]" "$( (export FAKE_ORIGIN_DIST=/o; md "$wt" c2a368ee) )"
+check "marker_dist: the launch record is read without origin" "0 launch [/r]" "$( (export FAKE_ORIGIN_FAIL=1; md "$repo" c2a368ee) )"
+printf 'distribution\n' >"$rec"
+check "marker_dist: a record naming none is none, not origin's" "0 launch []" "$( (export FAKE_ORIGIN_DIST=/o; md "$repo" c2a368ee) )"
+printf 'c2a368ee\ndistribution /m\n' >"$mk"
+check "marker_dist: the marker naming the worker" "0 launch [/m]" "$( (export FAKE_ORIGIN_DIST=/o; md "$wt" c2a368ee) )"
+check "marker_dist: no worker id reads origin" "0 origin [/o]" "$( (export FAKE_ORIGIN_DIST=/o; md "$repo" "") )"
+command rm -f "$mk" "$rec"
+git -C "$repo" worktree remove --force "$wt"
 check "marker_line: a key and value, or a bare key" "distribution /d
 distribution" "$(marker_line distribution /d; marker_line distribution "")"
 marker_write "$work/w1" c2a368ee distribution /d

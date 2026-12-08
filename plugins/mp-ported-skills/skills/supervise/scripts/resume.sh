@@ -181,10 +181,10 @@ while [ "$try" -lt "$TRIES" ]; do
         # the other repo, as launch.sh writes them. The repo is the one the
         # launch checked, from DIR's marker or the launch record (#164), so
         # a fetch since cannot repoint it.
-        if ! dist=$(marker_launch_dist "$DIR" "$ID"); then
-            dist=$(sh "$(dirname -- "$0")/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null)
+        marker_dist "$DIR" "$ID" "$(dirname -- "$0")/distribution.sh" 2>/dev/null
+        dist=$marker_dist_repo
+        [ "$marker_dist_from" = launch ] ||
             echo "note no Distribution repo was recorded at $ID's launch, so it was read from origin: ${dist:-none}"
-        fi
         if [ -n "$dist" ]; then
             dist_marker=$(marker_path "$dist" 2>/dev/null) &&
                 marker_write "$dist_marker" "$ID" project "$DIR" ||

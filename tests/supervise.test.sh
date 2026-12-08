@@ -3089,7 +3089,7 @@ resume_dist() {
     command cp "$fixtures/job-state.json" "$cfg/jobs/c2a368ee/state.json"
     echo woke >"$fake/resume-out"
     echo "$fixtures/stopped.json" >"$fake/seq"
-    PATH="$work/bin:$PATH" sh "$scripts/resume.sh" --id c2a368ee --dir "$dproj" \
+    PATH="$work/bin:$PATH" sh "$scripts/resume.sh" --id c2a368ee --dir "${1:-$dproj}" \
         --prompt /mp-ported-skills:capturing --interval 0 --settle 0 </dev/null 2>&1
 }
 out=$(resume_dist); rc=$?
@@ -3130,6 +3130,26 @@ distribution $work/dist2
 c2a368ee
 project $dproj no" "$rc $(printf '%s\n' "$out" | sed 's/ [0-9]*$//' | tr '\n' ' ' | sed 's/ $//')
 $(command cat "$dproj_marker" "$dist2_marker") $([ -f "$dist_marker" ] && echo yes || echo no)"
+command rm -f "$dist2_marker" "$dproj_record"
+clear_markers
+# From a linked worktree of the Project, release.sh and resume.sh read and
+# write the marker and the launch record the Project folder would (#287).
+dgit "$dproj" worktree add -q --detach "$work/dproj-wt" HEAD 2>/dev/null
+printf 'c2a368ee\ndistribution %s\n' "$work/dist2" >"$dproj_marker"
+printf 'c2a368ee\nproject %s\n' "$dproj" >"$dist2_marker"
+out=$(sh "$scripts/release.sh" --dir "$work/dproj-wt" --id c2a368ee </dev/null 2>&1); rc=$?
+check "release dist: from a worktree, the Project's marker and record" "0 released c2a368ee
+released c2a368ee in $work/dist2
+distribution $work/dist2 no" "$rc $out
+$(command cat "$dproj_record" 2>/dev/null) $([ -f "$dproj_marker" ] && echo yes || echo no)"
+out=$(resume_dist "$work/dproj-wt"); rc=$?
+check "resume dist: from a worktree, the launch record's repo is held" "0 after resumed c2a368ee
+c2a368ee
+distribution $work/dist2
+c2a368ee
+project $work/dproj-wt" "$rc $(printf '%s\n' "$out" | sed 's/ [0-9]*$//' | tr '\n' ' ' | sed 's/ $//')
+$(command cat "$dproj_marker" "$dist2_marker" 2>/dev/null)"
+dgit "$dproj" worktree remove --force "$work/dproj-wt"
 command rm -f "$dist2_marker" "$dproj_record"
 clear_markers
 # A worker launched with no Distribution repo resumes with none, though

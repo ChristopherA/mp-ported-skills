@@ -107,7 +107,8 @@
 #   outcome                  commits in START..HEAD, the job's PRs and
 #                            issues (*), and the ticket's state from gh.
 #                            When the Project names a Distribution repo
-#                            (distribution.sh), each repo's count apart:
+#                            (the launch's, else origin's: marker_dist,
+#                            #287), each repo's count apart:
 #                            the Project's, then the Distribution repo's
 #                            in DIST_START..HEAD, each after its own start
 #                            (#216). With no --dist-start, the Distribution
@@ -210,12 +211,19 @@ case $backend in
 esac
 REF=$(ticket_ref "$TICKET")
 KEY=$(ticket_key "$TICKET")
-# The Project's Distribution repo, when it names one (#216). One it names
-# that distribution.sh cannot read, or that is not a repo of its own, is
-# counted as unknown, not as none: a plain folder inside another repo would
-# have git count that repo's commits.
+# The Project's Distribution repo, when it names one (#216): the one worker
+# ID's launch checked, else origin's, by marker_dist (#287), which
+# actions.sh shares, so one finish.sh run reads one repo. One it names that
+# distribution.sh cannot read, or that is not a repo of its own, is counted
+# as unknown, not as none: a plain folder inside another repo would have
+# git count that repo's commits.
+. "$SCRIPT_DIR/marker.sh"
 dist="" dist_unread=""
-dist=$(sh "$SCRIPT_DIR/distribution.sh" --dir "$PROJECT" </dev/null 2>/dev/null) || dist="" dist_unread=1
+if marker_dist "$PROJECT" "$ID" "$SCRIPT_DIR/distribution.sh" 2>/dev/null; then
+    dist=$marker_dist_repo
+else
+    dist_unread=1
+fi
 [ -z "$DIST_START" ] || [ -n "$dist$dist_unread" ] || fail "--dist-start given, but $PROJECT names no Distribution repo"
 # Whether it is a repo of its own is own-repo.sh's, shared with launch.sh,
 # push.sh and close.sh; a symlinked path to a repo's top passes, resolved.

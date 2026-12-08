@@ -476,6 +476,14 @@ check "launch record: says origin names another repo" "note the Distribution rep
     "$(printf '%s\n' "$out" | grep '^note')"
 check "launch record: the launch's repo is pushed" "$dist_head" "$(git -C "$work/launched$n.git" rev-parse main)"
 check "launch record: the repo origin names is not" "$dist_start" "$(git -C "$dist_remote" rev-parse main)"
+# From a linked worktree of the Project, the same launch record is read
+# (#287): --git-path would name the worktree's own git folder.
+git -C "$project" worktree add -q --detach "$work/dpush-wt$n" HEAD 2>/dev/null
+out=$(sh "$scripts/push.sh" --dir "$work/dpush-wt$n" --id 3fb49286 --start "$start" --dist-start "$dist_start" \
+    --check --sweep "$sweep" </dev/null 2>&1)
+check "launch record: read from a worktree cwd" "note the Distribution repo is $work/launched$n, as the launch of 3fb49286 checked; origin now names $dist" \
+    "$(printf '%s\n' "$out" | grep '^note')"
+git -C "$project" worktree remove --force "$work/dpush-wt$n"
 command rm -rf "$work/launched$n"
 printf 'distribution %s\n' "$work/launched$n" >"$dist_record"
 out=$(dpush --check --sweep "$sweep"); rc=$?

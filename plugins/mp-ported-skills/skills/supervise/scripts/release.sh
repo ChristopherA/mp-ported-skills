@@ -3,7 +3,8 @@
 # the worker is stopped or removed (#76).
 #
 # launch.sh and resume.sh write the worker's id to the marker
-# `git rev-parse --git-path mp-supervise-worker` in the checkout, and while
+# `mp-supervise-worker` in the checkout's main git folder (marker.sh, so a
+# linked worktree's DIR finds the Project folder's, #287), and while
 # it is there the read-only hook (scripts/supervise-read-only.sh) refuses an
 # attended session's edits and state-changing git commands in it. This
 # removes the marker when it names ID, and leaves one naming another worker

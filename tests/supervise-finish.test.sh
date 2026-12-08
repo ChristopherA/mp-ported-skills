@@ -224,6 +224,19 @@ check "finish: --dist-start reaches actions.sh" "" \
     "$(printf '%s\n' "$out" | grep -e '^note .*--dist-start' -e '^actions not read')"
 check "finish: --dist-start reaches the record" "1" \
     "$(grep -c "^- outcome: 2 commits after $(git -C "$work/distp" rev-parse --short "$pstart") in the Project repo, 1 commit after $(git -C "$work/distp-dist" rev-parse --short "$dstart") in the Distribution repo, " "$work/out/run-record-56.md")"
+# Origin names another repo after the launch: actions.sh and record.sh both
+# read the launch's, from its marker (#287), so one run reads one repo.
+echo ../distp-other >"$work/distp/docs/agents/distribution-repo.md"
+repo_git "$work/distp" commit -q -am "name another Distribution repo"
+repo_git "$work/distp" push -q origin main 2>/dev/null
+pstart=$(git -C "$work/distp" rev-parse HEAD~3)
+worker distp
+printf 'distribution %s\n' "$(CDPATH= cd -- "$work/distp-dist" && pwd -P)" >>"$(marker_of distp)"
+out=$(finish distp --start "$pstart" --dist-start "$dstart" 2>&1)
+check "finish: origin changed after the launch, actions.sh reads the launch's repo" "" \
+    "$( { printf '%s\n' "$out"; command cat "$work/out/finish-c2a368ee.txt"; } | grep -e 'distp-other' -e '^actions not read')"
+check "finish: origin changed after the launch, the record counts the launch's repo" "1" \
+    "$(grep -c "^- outcome: 3 commits after $(git -C "$work/distp" rev-parse --short "$pstart") in the Project repo, 1 commit after $(git -C "$work/distp-dist" rev-parse --short "$dstart") in the Distribution repo, " "$work/out/run-record-56.md")"
 
 # --- a stop that fails -----------------------------------------------------
 # The worker never shows stopped: the record waits on the stop, since the

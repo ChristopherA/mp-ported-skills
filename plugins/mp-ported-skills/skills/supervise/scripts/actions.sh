@@ -64,9 +64,10 @@
 # A Project with a Distribution repo (#125) has its branches read too, when
 # --dist-start gives the repo's head at the run's start (the snapshot's
 # `dist head` line), as push.sh takes it. The repo is the one the worker's
-# launch checked (marker_launch_dist, #164), read in the Project's main
-# checkout, so a worktree cwd finds it too; for a worker launched before
-# 0.8.114 it is read from origin (distribution.sh). A Distribution branch is
+# launch checked (marker_launch_dist, #164), which a worktree cwd finds too;
+# for a worker launched before 0.8.114 it is read from origin
+# (distribution.sh). The lookup is marker_dist's, shared with record.sh
+# (#287). A Distribution branch is
 # named `distribution:<remote/branch>`, as push.sh records it, and cited for
 # distribution-push (#141) when the worker's; any push of the worker's that
 # could have reached it counts, whatever action the hook named. With no
@@ -223,18 +224,19 @@ hook_reason() {
 . "$SCRIPT_DIR/own-repo.sh"
 . "$SCRIPT_DIR/distribution-repo.sh"
 
-# The Distribution repo (#166): the launch's, read in the main checkout,
-# since the launch record sits in its git folder and a linked worktree's
-# --git-path names its own; else origin's. dist_repo is empty for none;
-# dist_unread names why its branches cannot be read.
+# The Distribution repo (#166): the launch's, else origin's, by
+# marker_dist (#287), which record.sh shares, so one finish.sh run reads
+# one repo from any cwd. dist_repo is empty for none; dist_unread names why
+# its branches cannot be read.
 dist_repo="" dist_unread=""
-dist_main=$(git -C "$DIR" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
-if dist_repo=$(marker_launch_dist "${dist_main:-$DIR}" "$ID" 2>/dev/null); then
-    :
-elif ! dist_repo=$(sh "$SCRIPT_DIR/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null); then
-    dist_repo=""
+if marker_dist "$DIR" "$ID" "$SCRIPT_DIR/distribution.sh" 2>/dev/null; then
+    dist_repo=$marker_dist_repo
+else
     dist_unread="distribution.sh failed in $DIR, so the Distribution repo's branches were not read"
 fi
+# The Project's top, for the path check: a linked worktree's main checkout
+# is the first one git lists.
+dist_main=$(git -C "$DIR" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
 if [ -n "$DIST_START" ] && [ -z "$dist_repo$dist_unread" ]; then
     fail "--dist-start given, but $DIR names no Distribution repo"
 fi

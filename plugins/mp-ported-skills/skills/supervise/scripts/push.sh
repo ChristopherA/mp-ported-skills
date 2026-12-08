@@ -201,16 +201,19 @@ fi
 # it; when origin now names another, a `note` line says so. With no record,
 # as for a worker launched before the record existed, it is read from origin
 # as launch.sh read it, with a `note` line when origin names one, and a
-# failed read is an error only then.
-if DIST=$(marker_launch_dist "$DIR" "$FIRST_ID"); then
+# failed read is an error only then. The lookup is marker_dist's, shared
+# with actions.sh and record.sh (#287), and reads the same from a linked
+# worktree.
+marker_dist "$DIR" "$FIRST_ID" "$(dirname -- "$0")/distribution.sh" ||
+    fail "distribution.sh failed, so the Distribution repo is unknown"
+DIST=$marker_dist_repo
+if [ "$marker_dist_from" = launch ]; then
     dist_named="checked at the launch of $FIRST_ID"
     if origin_dist=$(sh "$(dirname -- "$0")/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null) &&
         [ "$DIST" != "$origin_dist" ]; then
         echo "note the Distribution repo is ${DIST:-none}, as the launch of $FIRST_ID checked; origin now names ${origin_dist:-none}"
     fi
 else
-    DIST=$(sh "$(dirname -- "$0")/distribution.sh" --dir "$DIR" </dev/null) ||
-        fail "distribution.sh failed, so the Distribution repo is unknown"
     dist_named="named in docs/agents/distribution-repo.md"
     [ -z "$DIST" ] ||
         echo "note no Distribution repo was recorded at $FIRST_ID's launch, so it was read from origin: $DIST"
