@@ -225,7 +225,19 @@ gawk -i inplace 1 @
 cat <(printf ")"; echo x > @)
 tee >(echo ")") > @
 ((echo x > @) )
-echo $((echo x > @) )'
+echo $((echo x > @) )
+echo "$(echo x > @)"
+echo "a $(printf x | tee @) b"
+echo "$(cp /dev/null @)"
+echo "$(sed -i.bak s/a/b/ @)"
+echo "$(mv @ /dev/null)"
+echo "`echo x > @`"
+echo "`printf x | tee -a @`"
+echo "`cp /dev/null @`"
+echo "$(echo ")"; echo x > @)"
+echo "$(echo "$(echo x > @)")"
+echo "$( (echo x > @) )"
+echo "$(perl -0pi -e 1 @)"'
 form_checks() { # <label> <expected> <target>
     IFS='
 '
@@ -247,6 +259,26 @@ form_checks "profile rule" deny "$cfg/rules/supervise-runs-rule.md"
 form_checks "another job's folder" deny "$cfg/jobs/other/tmp/x.py"
 form_checks "sibling of the grant file" "" "$repo/docs/agents/domain.md"
 form_checks "own job folder" "" "$job/tmp/x.py"
+
+# A substitution inside double quotes is a command (#255); the same text
+# in single quotes, escaped, or in a quoted heredoc's body is data.
+check "\"\$(...)\" after a cd, relative target: deny" "deny" \
+    "$(bdecision 0 auto "cd $cfg/rules && echo \"\$(echo x > a.md)\"" "$repo" "$cfg")"
+check "\"\$(...)\" written with \$CLAUDE_CONFIG_DIR: deny" "deny" \
+    "$(bdecision 0 auto 'echo "$(echo x > "$CLAUDE_CONFIG_DIR/rules/probe.md")"' "$repo" "$cfg")"
+check "\$(...) in single quotes is data: allowed" "" \
+    "$(bdecision 0 auto "echo '\$(echo x > $cfg/rules/a.md)'" "$repo" "$cfg")"
+check "an escaped \\\$(...) in double quotes is data: allowed" "" \
+    "$(bdecision 0 auto "echo \"\\\$(echo x > $cfg/rules/a.md)\"" "$repo" "$cfg")"
+check "an escaped backtick in double quotes is data: allowed" "" \
+    "$(bdecision 0 auto "echo \"\\\`echo x > $cfg/rules/a.md\\\`\"" "$repo" "$cfg")"
+check "\"\$(...)\" in a quoted heredoc's body is data: allowed" "" \
+    "$(bdecision 0 auto "cat > $job/tmp/r.sh <<'EOF'
+echo \"\$(echo x > $cfg/rules/a.md)\"
+echo \"\`echo x > $cfg/rules/a.md\`\"
+EOF" "$repo" "$cfg")"
+check "\"\$((...))\" arithmetic in double quotes is not a command: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$((1 > 2))\" > $job/tmp/n" "$repo" "$cfg")"
 
 check "a relative target after a cd: deny" "deny" \
     "$(bdecision 0 auto "cd docs/agents && echo x > supervision.md" "$repo" "$cfg")"

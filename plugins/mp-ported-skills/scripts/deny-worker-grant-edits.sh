@@ -28,8 +28,9 @@
 # included, and refuses a write it can see to a protected path: `>`, `>>`
 # and `&>` redirection, tee, sed/perl/ruby -i, cp, ln and install onto one,
 # mv, rm, rmdir, unlink, touch, truncate, mkdir and chmod on one, dd of=,
-# gawk -i inplace, and the same inside `sh -c`, eval, a subshell and a
-# process substitution. It also refuses an interpreter, a sourced script,
+# gawk -i inplace, and the same inside `sh -c`, eval, a subshell, a
+# process substitution and a command substitution, inside double quotes
+# too (#255). It also refuses an interpreter, a sourced script,
 # an awk program that can write (-f, or >, | or system in it), or a script
 # run while the command's working directory, after any cd, cd -, pushd or
 # popd, is in the profile directory outside the job folder: the shape a
@@ -237,7 +238,8 @@ cmd=$(field .tool_input.command)
 # `s` the end of a simple command (`;`, `&`, `|`, parens, backticks, a
 # newline), `r` an output redirection (`>`, `>>`, `>|`, `&>`), `d` a
 # `>&` duplication, `i` an input redirection, `b` the text of a process
-# substitution, newlines written as \037. A heredoc's body is left out:
+# substitution, or of a `$(...)` or backtick substitution inside double
+# quotes (#255), newlines written as \037. A heredoc's body is left out:
 # it is data for the command, not commands, and a script written into the
 # job folder may well name a protected path. A comment is left out too.
 tokens() {
@@ -273,6 +275,25 @@ tokens() {
                 if (q == sq) { if (c == sq) q = ""; else w = w (c == "\n" ? nl : c); continue }
                 if (q == "\"") {
                     if (c == "\\" && i < n && index("\"\\$`", substr(s, i + 1, 1))) { w = w substr(s, i + 1, 1); i++; continue }
+                    # A $(...) or backtick substitution inside double quotes
+                    # runs as a command (#255): its text also goes out as a
+                    # body to scan. The word is built from the same text as
+                    # before, so the scan only adds to what it refuses.
+                    # Arithmetic, $((...)), is not a substitution.
+                    if (c == "$" && substr(s, i + 1, 1) == "(") {
+                        i0 = i; i++; b = balanced(); i = i0; c = "$"
+                        if (!(substr(s, i0 + 2, 1) == "(" && substr(b, length(b) - 1) == "))"))
+                            print "b" substr(b, 2, length(b) - 2)
+                    } else if (c == "`") {
+                        b = ""
+                        for (j = i + 1; j <= n; j++) {
+                            e = substr(s, j, 1)
+                            if (e == "`") break
+                            if (e == "\\" && j < n && index("\"\\$`", substr(s, j + 1, 1))) { j++; e = substr(s, j, 1) }
+                            b = b (e == "\n" ? nl : e)
+                        }
+                        print "b" b
+                    }
                     if (c == "\"") q = ""; else w = w (c == "\n" ? nl : c)
                     continue
                 }
