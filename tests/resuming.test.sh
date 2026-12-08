@@ -1112,6 +1112,12 @@ check "by hand: a child freed by the moves before it is moved" \
     "#52 (open child 2 of #24) ahead of #26 (open child 1): $(move 24 52 26)
 #53 (open child 3 of #24) ahead of #26 (open child 1): $(move 24 53 26)
 #54 (open child 4 of #24) ahead of #26 (open child 1): $(move 24 54 26); queue after: #52 #53 #54" "$(reorder "$(run)")"
+# A by-hand child ahead, freed by a move, ends the queue there, so no child
+# is moved past the first by-hand child once it would no longer lengthen it.
+kids "$(issue 27 ready-for-human 0 'Blocked by: #52')" "$(issue 26 ready-for-human)" "$(issue 52 ready-for-agent)" \
+    "$(issue 53 ready-for-agent)"
+check "by hand: no move once a by-hand child freed by a move ends the queue" \
+    "#52 (open child 3 of #24) ahead of #26 (open child 2): $(move 24 52 26); queue after: #52" "$(reorder "$(run)")"
 # One blocked by a child behind it in the order is not: the moves keep the
 # parent's order, so it would still wait when the loop reached it.
 kids "$(issue 26 ready-for-human)" "$(issue 53 ready-for-agent 0 'Blocked by: #52')" "$(issue 52 ready-for-agent)"

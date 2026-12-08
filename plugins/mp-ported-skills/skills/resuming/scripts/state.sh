@@ -937,11 +937,13 @@ gather() {
             | ($c | map(.n)) as $ns
             | (if $p == "" or $r.end == null then null
                else ($ns | index($r.end)) as $xi
-               | def order($mv): ($mv | map(.n)) as $mn
-                   | $c[:$xi] + $mv + [$c[$xi:][] | select(.n as $n | $mn | index($n) | not)];
+               | def order($moved): ($moved | map(.n)) as $mn
+                   | $c[:$xi] + $moved + [$c[$xi:][] | select(.n as $n | $mn | index($n) | not)];
                # Each ready child behind, in order, that is free once the
                # queue with the moves before it is closed, while that queue
-               # still ends at the same child.
+               # still ends at the same child: a by-hand child ahead of it
+               # that a move frees ends the queue there, and a move past
+               # that would not lengthen it.
                (reduce ($c[$xi + 1:][] | select(.l | index($ta))) as $y ([];
                    replay(order(.)) as $s
                    | if $s.end == $r.end and ($y | startable($s.q)) then . + [$y] else . end)) as $mv
