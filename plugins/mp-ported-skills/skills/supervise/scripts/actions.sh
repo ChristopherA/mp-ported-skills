@@ -67,8 +67,8 @@
 # launch checked (marker_launch_dist, #164), which a worktree cwd finds too;
 # for a worker launched before 0.8.114 it is read from origin
 # (distribution.sh). The lookup is marker_dist's, shared with record.sh
-# (#287). A Distribution branch is
-# named `distribution:<remote/branch>`, as push.sh records it, and cited for
+# (#287). A Distribution branch is named `distribution:<remote/branch>`, as
+# push.sh records it, and cited for
 # distribution-push (#141) when the worker's; any push of the worker's that
 # could have reached it counts, whatever action the hook named. With no
 # --dist-start, a `note` says its branches were not read, and only the

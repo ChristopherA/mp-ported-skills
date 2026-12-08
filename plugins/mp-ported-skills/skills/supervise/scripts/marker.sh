@@ -28,9 +28,9 @@
 #   marker=$(marker_path "$DIR")
 #
 # marker_path DIR prints the absolute path of DIR's repo's marker, in its
-# main git folder, whether or not it exists, and fails, with git's error on stderr, when DIR is not in a git
-# checkout. A caller that reports the failure itself sends that stderr to
-# /dev/null at the call.
+# main git folder, whether or not it exists, and fails, with git's error on
+# stderr, when DIR is not in a git checkout. A caller that reports the
+# failure itself sends that stderr to /dev/null at the call.
 #
 # marker_holder FILE prints the worker id on FILE's first line.
 #
@@ -61,6 +61,9 @@
 # stderr passed on, when origin's read fails.
 
 # marker_git_dir DIR: the absolute path of DIR's repo's main git folder.
+# It resolves as records_path in records.sh does, but keeps git's error on
+# stderr, which marker_path's callers report, and saves each of the many
+# scripts that source this file from sourcing records.sh too.
 marker_git_dir() {
     marker_common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir) || return 1
     [ -n "$marker_common" ] || return 1

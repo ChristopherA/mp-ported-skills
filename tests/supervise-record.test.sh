@@ -1072,6 +1072,18 @@ check "dist: a worktree checkout with --project" \
 check "dist: a worktree checkout without --project" \
     "1 commit after $pshort in the Project repo, 2 commits after $dshort in the Distribution repo, PR #72, ticket #56 CLOSED" \
     "$(field outcome "$(drecord --dir "$work/dproject-wt" --dist-start "$dstart")")"
+# The launch record names a copy of the repo with one more commit, while
+# origin still names $dist: from the worktree, the launch's repo is counted,
+# as from the Project folder (#287).
+command cp -R "$dist" "$work/dist-launched"
+repo_git "$work/dist-launched" commit -q --allow-empty -m "worker's third commit"
+launched=$(CDPATH= cd -- "$work/dist-launched" && pwd -P)
+lrecord=$(git -C "$dproj" rev-parse --path-format=absolute --git-common-dir)/mp-supervise-launch-c2a368ee
+printf 'distribution %s\n' "$launched" >"$lrecord"
+check "dist: a worktree checkout counts the launch record's repo" \
+    "1 commit after $pshort in the Project repo, 3 commits after $dshort in the Distribution repo, PR #72, ticket #56 CLOSED" \
+    "$(field outcome "$(drecord --dir "$work/dproject-wt" --dist-start "$dstart")")"
+command rm -rf "$lrecord" "$work/dist-launched"
 git -C "$dproj" worktree remove --force "$work/dproject-wt"
 # A --dir that is the Distribution repo: the Project's commits from --project.
 check "dist: --dir is the Distribution repo" \
