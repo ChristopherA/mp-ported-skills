@@ -573,14 +573,14 @@ pushed=$(records_path "$PROJECT" mp-supervise-pushed) || pushed=""
 # push_approvals: `<time> push` or `<time> checked-push` for each of the
 # worker's push.sh lines.
 push_approvals() {
-    records_push_lines "$pushed" "$ID" | while IFS= read -r line; do
+    records_lines "$pushed" "$ID" | while IFS= read -r line; do
         records_push_read "$line"
         printf '%s %s\n' "$records_push_time" "${records_push_mark:-push}"
     done
 }
 if [ -n "$ID" ]; then
     approvals=$({
-        records_posted_lines "$posted" "$ID" | while IFS= read -r line; do
+        records_lines "$posted" "$ID" | while IFS= read -r line; do
             records_posted_read "$line"
             case $records_posted_action in
                 (sub-issue) kind=link ;;
@@ -603,7 +603,7 @@ approvals_json=$(jq -cn --arg t "$approvals" '[$t | splits("\n") | select(. != "
 watches=""
 watched=$(records_path "$PROJECT" mp-supervise-watched) || watched=""
 if [ -n "$ID" ] && [ -n "$watched" ] && [ -f "$watched" ]; then
-    watches=$(records_watched_lines "$watched" "$ID" | while IFS= read -r line; do
+    watches=$(records_lines "$watched" "$ID" | while IFS= read -r line; do
             records_watched_read "$line"
             printf '%s %s\n' "$records_watched_time" "$records_watched_state"
         done |

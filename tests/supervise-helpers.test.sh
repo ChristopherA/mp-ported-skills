@@ -529,11 +529,11 @@ printf '%s\n' "pre-launch origin/main a b 2026-09-29T06:00:00Z" "c2a368ee origin
     "c2a368ee origin/main a b 2026-09-29T06:04:00Z" >"$rfile"
 check "records: one id's lines, a pre-launch line and a longer id passed over" \
     "c2a368ee origin/x a b 2026-09-29T06:01:00Z
-c2a368ee origin/main a b 2026-09-29T06:04:00Z" "$(records_push_lines "$rfile" c2a368ee)"
+c2a368ee origin/main a b 2026-09-29T06:04:00Z" "$(records_lines "$rfile" c2a368ee)"
 check "records: the pre-launch lines read by their own key" "pre-launch origin/main a b 2026-09-29T06:00:00Z" \
-    "$(records_push_lines "$rfile" pre-launch)"
-check "records: no record file has no lines" "0 " "$(out=$(records_push_lines "$work/records/gone" c2a368ee); printf '%s %s' "$?" "$out")"
-check "records: an empty path has no lines" "0 " "$(out=$(records_push_lines '' c2a368ee); printf '%s %s' "$?" "$out")"
+    "$(records_lines "$rfile" pre-launch)"
+check "records: no record file has no lines" "0 " "$(out=$(records_lines "$work/records/gone" c2a368ee); printf '%s %s' "$?" "$out")"
+check "records: an empty path has no lines" "0 " "$(out=$(records_lines '' c2a368ee); printf '%s %s' "$?" "$out")"
 rlines="c2a368ee origin/main a b 2026-09-29T06:01:00Z checked-push${tab}c${tab}k
 c2a368ee origin/x a b 2026-09-29T06:02:00Z
 c2a368ee origin/main b c 2026-09-29T06:03:00Z"
@@ -565,8 +565,8 @@ check "records: a post line's marks reset between reads" "c2a368ee|t|comment|u||
     "$(records_posted_read "c2a368ee t issue-close u project approved"; pline "c2a368ee t comment u")"
 printf '%s\n' "c2a368ee0 t comment u" "c2a368ee t sub-issue u" "0ther000 t comment u" >>"$pfile"
 check "records: one id's post lines" "5 c2a368ee t sub-issue u" \
-    "$(records_posted_lines "$pfile" c2a368ee | wc -l | tr -d ' ') $(records_posted_lines "$pfile" c2a368ee | tail -n 1)"
-check "records: no post record has no lines" "0 " "$(out=$(records_posted_lines "$work/records/gone" c2a368ee); printf '%s %s' "$?" "$out")"
+    "$(records_lines "$pfile" c2a368ee | wc -l | tr -d ' ') $(records_lines "$pfile" c2a368ee | tail -n 1)"
+check "records: no post record has no lines" "0 " "$(out=$(records_lines "$work/records/gone" c2a368ee); printf '%s %s' "$?" "$out")"
 wfile="$work/records/watched"
 records_watched_write "$wfile" c2a368ee 2026-09-29T06:15:00Z "blocked question
 needs: the answer"
@@ -578,8 +578,10 @@ check "records: an unwritable watch record fails" 1 "$(records_watched_write "$w
 wline() { records_watched_read "$1"; printf '%s|%s|%s' "$records_watched_id" "$records_watched_time" "$records_watched_state"; }
 check "records: a watch line's fields, the state with its spaces" "c2a368ee|2026-09-29T06:15:00Z|blocked question" \
     "$(wline "c2a368ee 2026-09-29T06:15:00Z blocked question")"
-check "records: one id's watch lines" "c2a368ee 2026-09-29T06:15:00Z blocked question" "$(records_watched_lines "$wfile" c2a368ee)"
-check "records: no watch record has no lines" "0 " "$(out=$(records_watched_lines '' c2a368ee); printf '%s %s' "$?" "$out")"
+check "records: a watch line split on tabs, as the post line is" "c2a368ee|2026-09-29T06:15:00Z|done" \
+    "$(wline "c2a368ee${tab}2026-09-29T06:15:00Z${tab}done")"
+check "records: one id's watch lines" "c2a368ee 2026-09-29T06:15:00Z blocked question" "$(records_lines "$wfile" c2a368ee)"
+check "records: no watch record has no lines" "0 " "$(out=$(records_lines '' c2a368ee); printf '%s %s' "$?" "$out")"
 # No script outside records.sh formats or splits a post or watch line:
 # none appends to the record, or hands it to awk, itself.
 check "records: no script writes or splits a post or watch line of its own" "" \

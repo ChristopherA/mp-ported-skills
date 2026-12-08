@@ -789,7 +789,7 @@ branch_lines() {
 # The record is the Project folder's, found from a worktree cwd too.
 pushed_lines=""
 if pushed=$(records_path "$DIR" mp-supervise-pushed); then
-    pushed_lines=$(records_push_lines "$pushed" "$ID")
+    pushed_lines=$(records_lines "$pushed" "$ID")
 fi
 # A Distribution branch counts every push of the worker's, not only those
 # the hook names distribution-push: one it guessed as push (a script's that
@@ -821,7 +821,7 @@ fi
 
 posted=$(records_path "$DIR" mp-supervise-posted) || posted=""
 if [ -n "$posted" ] && [ -f "$posted" ]; then
-    supervisor_posts=$(records_posted_lines "$posted" "$ID" | while IFS= read -r line; do
+    supervisor_posts=$(records_lines "$posted" "$ID" | while IFS= read -r line; do
         records_posted_read "$line"
         if [ "$records_posted_action" != issue-close ]; then
             echo "$records_posted_action posted by the supervisor on the maintainer's approval: $records_posted_url"

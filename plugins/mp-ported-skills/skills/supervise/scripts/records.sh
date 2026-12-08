@@ -29,7 +29,8 @@
 #   path=$(records_path FOLDER NAME)     # status 1 when FOLDER is in no repo
 #   records_push_write FILE KEY UPSTREAM OLD NEW TIME [CITATION CHECKS]
 #                                        # appends the line; the write's status
-#   lines=$(records_push_lines FILE KEY) # KEY's lines; none for no file
+#   lines=$(records_lines FILE KEY)      # KEY's lines, in any of the three
+#                                        # records; none for no file
 #   line=$(records_push_last LINES UPSTREAM)
 #                                        # the last of LINES for UPSTREAM
 #   records_push_read LINE               # sets records_push_id, _upstream,
@@ -42,11 +43,9 @@
 # and watch.sh one line to mp-supervise-watched per return:
 #   <id> <time> <state>
 #   records_posted_write FILE ID TIME ACTION URL [MARK...]
-#   records_posted_lines FILE ID         # ID's lines; none for no file
 #   records_posted_read LINE             # sets records_posted_id, _time,
 #                                        # _action, _url, _project, _approved
 #   records_watched_write FILE ID TIME STATE
-#   records_watched_lines FILE ID
 #   records_watched_read LINE            # sets records_watched_id, _time,
 #                                        # _state
 # Error text is the caller's.
@@ -72,9 +71,10 @@ records_push_write() {
     printf '%s %s %s %s %s%s\n' "$2" "$3" "$4" "$5" "$6" "$records_push_suffix" >>"$1"
 }
 
-# records_push_lines <file> <key>: the file's lines whose first field is
-# <key>, in order. No file, or an empty path, has none.
-records_push_lines() {
+# records_lines <file> <key>: the record's lines whose first field is
+# <key>, in order, for the push, post and watch records alike. No file, or
+# an empty path, has none.
+records_lines() {
     [ -n "$1" ] && [ -f "$1" ] || return 0
     records_key=$2 awk '$1 == ENVIRON["records_key"]' "$1"
 }
@@ -124,9 +124,14 @@ records_posted_write() {
     records_posted_line=$(printf '%s %s %s %s' "$2" "$3" "$4" "$(printf '%s' "$5" | sed 's/ at /@/')")
     records_posted_file=$1
     shift 5
-    case " $* " in (*" project "*) records_posted_line="$records_posted_line project" ;; esac
-    case " $* " in (*" approved "*) records_posted_line="$records_posted_line approved" ;; esac
-    printf '%s\n' "$records_posted_line" >>"$records_posted_file"
+    records_posted_w_project="" records_posted_w_approved=""
+    for records_posted_m in "$@"; do
+        case $records_posted_m in
+            (project) records_posted_w_project=" project" ;;
+            (approved) records_posted_w_approved=" approved" ;;
+        esac
+    done
+    printf '%s%s%s\n' "$records_posted_line" "$records_posted_w_project" "$records_posted_w_approved" >>"$records_posted_file"
 }
 
 # records_posted_read <line>: set records_posted_id, _time, _action, _url,
@@ -151,15 +156,10 @@ records_watched_write() {
 }
 
 # records_watched_read <line>: set records_watched_id, _time and _state,
-# the state with its spaces.
+# the state with its spaces. Fields split on spaces and tabs, as the post
+# line's do.
 records_watched_read() {
-    IFS=' ' read -r records_watched_id records_watched_time records_watched_state <<EOF_RECORDS_WATCHED
+    IFS=' 	' read -r records_watched_id records_watched_time records_watched_state <<EOF_RECORDS_WATCHED
 $1
 EOF_RECORDS_WATCHED
 }
-
-# records_posted_lines <file> <id>, records_watched_lines <file> <id>: the
-# record's lines for <id>, in order, as records_push_lines reads the push
-# record's.
-records_posted_lines() { records_push_lines "$@"; }
-records_watched_lines() { records_push_lines "$@"; }
