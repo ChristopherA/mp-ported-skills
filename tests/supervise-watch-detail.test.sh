@@ -208,6 +208,53 @@ detail $detail
 message:
 Which name should the option take?" "$(watch_as blocked)"
 
+# A question asked through AskUserQuestion and still waiting: Claude Code
+# cuts the job's needs, but its state.json holds the whole question under
+# block.questions (job-question.json, recorded from a live background
+# session, #272). The detail file gets every option's label and description.
+jq '.[] |= if .id == "9121ff49" then .waitingFor = "input needed" else . end' "$work/blocked.json" >"$work/asked.json"
+mkdir -p "$cfg/jobs/9121ff49"
+cp "$root/tests/fixtures/agents-json/job-question.json" "$cfg/jobs/9121ff49/state.json"
+needs=$(jq -r .needs "$cfg/jobs/9121ff49/state.json")
+transcript "I need one decision before I go on."
+check "asked: its lines, a note, no message" "blocked input needed
+cwd $repo
+needs $needs
+note the whole question, with every option and its description, is in the detail file
+detail $detail" "$(watch_as asked)"
+check "asked: the detail file holds the whole question" "question:
+Which storage layout should the release notes use for the archived per-version changelog sections going forward?
+- Keep one long CHANGELOG file at the repository root (Recommended)
+  Every version stays in one file; readers scroll, and links to old anchors keep working without redirects of any kind.
+- Split each minor version into its own file under docs/changelog
+  Each file stays short and easy to review, but every old link to an anchor in the root file breaks unless a stub points onward.
+- Same as the previous option but keep the newest ten versions in the root file
+  Recent history stays where readers expect it while old versions move out; needs a rotation step at each release." \
+    "$(sed -n '/^question:$/,$p' "$detail")"
+check "asked: the message stays in the detail file" "I need one decision before I go on." \
+    "$(sed -n '/^message:$/,/^question:$/p' "$detail" | sed '1d;$d')"
+jq '.block.questions = [{"question": "Which hosts?", "multiSelect": true, "options": [{"label": "A"}, {"label": "B"}]},
+    {"question": "Ship it now?", "options": [{"label": "Yes"}, {"label": "No", "description": "Hold it."}]}]' \
+    "$root/tests/fixtures/agents-json/job-question.json" >"$cfg/jobs/9121ff49/state.json"
+watch_as asked >/dev/null
+check "asked: several questions, each in full" "question (choose any number):
+Which hosts?
+- A
+- B
+question:
+Ship it now?
+- Yes
+- No
+  Hold it." "$(sed -n '/^question/,$p' "$detail")"
+jq '.block = null' "$root/tests/fixtures/agents-json/job-question.json" >"$cfg/jobs/9121ff49/state.json"
+check "asked: no block, no note and no question" "blocked input needed
+cwd $repo
+needs $needs
+detail $detail" "$(watch_as asked)"
+check "asked: no block, nothing after the message" "" "$(sed -n '/^question/p' "$detail")"
+command rm -rf "$cfg/jobs"
+transcript "Which name should the option take?"
+
 # A snapshot with no head line counts no commits, and says why.
 grep -v '^head ' "$work/snap" >"$work/snap-nohead"
 check "no head line: unsettled, saying why" "unsettled: the snapshot holds no head line, so its commits are not counted" \

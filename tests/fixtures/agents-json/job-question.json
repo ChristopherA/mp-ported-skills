@@ -1,0 +1,35 @@
+{
+  "state": "blocked",
+  "detail": "starting…",
+  "tempo": "blocked",
+  "template": "bg",
+  "intent": "<prompt>",
+  "sessionId": "9121ff49-5e25-43f0-bf48-307db0776c36",
+  "daemonShort": "9121ff49",
+  "cwd": "/project",
+  "createdAt": "2026-12-09T03:28:30.167Z",
+  "updatedAt": "2026-12-09T03:28:33.999Z",
+  "backend": "daemon",
+  "needs": "answer: Which storage layout should the release notes use for the archived per-version changelog sections going forward? (Keep one long CHANGELOG file at the repository root (Recommended) · …",
+  "block": {
+    "questions": [
+      {
+        "question": "Which storage layout should the release notes use for the archived per-version changelog sections going forward?",
+        "options": [
+          {
+            "label": "Keep one long CHANGELOG file at the repository root (Recommended)",
+            "description": "Every version stays in one file; readers scroll, and links to old anchors keep working without redirects of any kind."
+          },
+          {
+            "label": "Split each minor version into its own file under docs/changelog",
+            "description": "Each file stays short and easy to review, but every old link to an anchor in the root file breaks unless a stub points onward."
+          },
+          {
+            "label": "Same as the previous option but keep the newest ten versions in the root file",
+            "description": "Recent history stays where readers expect it while old versions move out; needs a rotation step at each release."
+          }
+        ]
+      }
+    ]
+  }
+}

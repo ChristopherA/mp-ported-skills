@@ -169,6 +169,12 @@
 #     characters with a line saying so when it was cut.
 #   - every other state prints every line; a `blocked question` with no
 #     needs line also prints the message, as an unsettled done does.
+#   - a blocked state whose job's state.json holds the question the worker
+#     waits on through AskUserQuestion (block.questions) adds it to the
+#     detail file after the message, under a `question:` line, every option's
+#     label and description whole, and prints a note saying so before the
+#     detail line: the job's needs line, which Claude Code cuts, stays as it
+#     is (#272).
 # With --capture, as on the watch of a worker's capture, whose report the
 # supervisor passes on, every state prints the message. Without --detail,
 # the output is as above, whole, and --capture changes nothing.
@@ -755,6 +761,22 @@ unsettled() {
     fi
 }
 
+# asked_questions: the question the worker is waiting on through
+# AskUserQuestion, whole, from the job's state.json. Claude Code cuts the
+# job's `needs` line, options and all, but keeps every question under
+# block.questions while it waits (#272). Prints a `question:` block per
+# question: its text, then each option's label after `- ` and its
+# description indented below; nothing when the job holds none.
+asked_questions() {
+    asked_job="$CLAUDE_CONFIG_DIR/jobs/$ID/state.json"
+    [ -f "$asked_job" ] || return 0
+    jq -r '.block.questions? // empty | arrays | .[]
+        | "question\(if .multiSelect == true then " (choose any number)" else "" end):",
+          (.question // ""),
+          (.options // [] | .[] | "- \(.label // "")",
+            (.description // empty | select(. != "") | "  \(.)"))' "$asked_job" 2>/dev/null
+}
+
 # verdict <report lines> <agents json>: the report as it is without
 # --detail; with it, the report and the last message written to DETAIL and
 # the verdict printed, as the header says.
@@ -771,6 +793,13 @@ verdict() {
         return
     fi
     { printf '%s\nmessage:\n' "$1"; printf '%s' "$facts" | jq -r .text; } >"$DETAIL"
+    asked=""
+    case $1 in
+        "blocked signing approval"*) ;;
+        blocked*)
+            asked=$(asked_questions)
+            [ -z "$asked" ] || printf '%s\n' "$asked" >>"$DETAIL" ;;
+    esac
     message=""
     case $1 in
         done*)
@@ -792,6 +821,7 @@ verdict() {
         *) printf '%s\n' "$1" ;;
     esac
     [ -z "$CAPTURE" ] || message=1
+    [ -z "$asked" ] || printf 'note the whole question, with every option and its description, is in the detail file\n'
     printf 'detail %s\n' "$DETAIL"
     [ -n "$message" ] || return 0
     printf 'message:\n'
