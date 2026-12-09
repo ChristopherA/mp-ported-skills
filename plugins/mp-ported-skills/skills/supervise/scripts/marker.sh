@@ -16,7 +16,9 @@
 # marker is gone: release.sh writes it, as `mp-supervise-launch-<id>` beside
 # the marker, before it removes the Project's marker, so a later resume.sh
 # or push.sh holds the Distribution repo the launch checked rather than
-# reading origin again.
+# reading origin again. close.sh --pushed removes it once the ticket's close
+# lands (#239). A held, declined or parked ticket keeps its record, as does
+# a run that ends with no close; those stay in the git folder.
 #
 # Both sit in the repo's main git folder (--git-common-dir), as records_path
 # in records.sh resolves the push, post and watch records, so a call with a

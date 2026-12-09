@@ -95,6 +95,16 @@ g "$proj" push -q origin main 2>/dev/null
 start=$(g "$proj" rev-parse HEAD)
 record=$(g "$proj" rev-parse --path-format=absolute --git-path mp-supervise-posted)
 marker=$(g "$proj" rev-parse --path-format=absolute --git-path mp-supervise-worker)
+# Worker 2da1baa1's launch record (#164), naming the repo its launch
+# checked; --pushed removes it once the close lands (#239).
+launch_record=$(g "$proj" rev-parse --path-format=absolute --git-common-dir)/mp-supervise-launch-2da1baa1
+launched() { printf '%s\n' 2da1baa1 "distribution $dist" >"$launch_record"; }
+record_kept() { # <name>: the launch record is still there
+    check "$1: the launch record is kept" "yes" "$([ -f "$launch_record" ] && echo yes || echo no)"
+}
+record_gone() { # <name>: the launch record was removed
+    check "$1: the launch record is removed" "no" "$([ -f "$launch_record" ] && echo yes || echo no)"
+}
 
 close() { # [args...] -- close.sh for worker 2da1baa1, ticket 7, its output then exit=N
     sh "$scripts/close.sh" --dir "$proj" --id 2da1baa1 --ticket 7 "$@" </dev/null 2>&1
@@ -129,8 +139,10 @@ g "$dist" -c commit.gpgsign=false commit -q --allow-empty -m 'Add the parser'
 code=$(g "$dist" log -1 --format='%h %s')
 
 reset OPEN '["afk"]'
+launched
 out=$(close --pushed)
 check "pushed, unpushed commits: refused" "exit=2" "$(last "$out")"
+record_kept "pushed, unpushed commits"
 check "pushed, unpushed commits: names the hold" "fail upstream: $dist still holds 1 commit(s) its upstream lacks; push first" \
     "$(printf '%s\n' "$out" | grep '^fail upstream')"
 check "pushed, unpushed commits: gh not called" "no" "$([ -f "$work/gh-log" ] && echo yes || echo no)"
@@ -185,6 +197,7 @@ check "held: the comment names the unpushed commit and the wait" "The Distributi
 no_path "held"
 check "held: prints the url" "held open https://github.com/o/r/issues/7" "$(printf '%s\n' "$out" | grep '^held open')"
 check "held: nothing recorded as the supervisor's" "no" "$([ -f "$record" ] && echo yes || echo no)"
+record_kept "held"
 reset OPEN '["afk"]'
 on_github "$dist" o/dist
 out=$(close --held)
@@ -193,6 +206,7 @@ check "held, on GitHub: names the Distribution repo by owner/name" "The Distribu
 - $code" "$(command cat "$work/gh-body")"
 reset OPEN '["afk"]'
 out=$(close --declined)
+record_kept "declined"
 check "declined, on GitHub: names the Distribution repo by owner/name" "The Distribution push was declined, so this ticket stays open and waits on the maintainer (hitl). The Distribution repo o/dist holds these commits its upstream lacks:
 
 - $code" "$(command cat "$work/gh-body")"
@@ -318,8 +332,12 @@ check "pushed, held: recorded for actions.sh" "2da1baa1 issue-close https://gith
     "$(awk '{ print $1, $3, $4 }' "$record")"
 
 reset OPEN '["afk"]'
+launched
+out=$(close --pushed --check)
+record_kept "pushed --check"
 out=$(close --pushed)
 check "pushed: exit 0" "exit=0" "$(last "$out")"
+record_gone "pushed"
 check "pushed: cites the grant" "ok grant: issue-close" "$(printf '%s\n' "$out" | grep '^ok grant')"
 check "pushed: closes with a comment" "issue view 7 --json state,labels,url
 issue close 7 --comment Closed after the Distribution push landed: the Distribution repo is even with its upstream at $code." \
@@ -346,12 +364,17 @@ check "actions: the close is the supervisor's, after the push" \
     "$(printf '%s\n' "$out" | grep '^issue-')"
 
 reset CLOSED '["afk"]'
+launched
 out=$(close --pushed)
+record_gone "pushed, already closed"
 check "pushed, already closed: no second close" "issue view 7 --json state,labels,url" "$(command cat "$work/gh-log")"
 check "pushed, already closed: not recorded as the supervisor's" "no" "$([ -f "$record" ] && echo yes || echo no)"
 
 reset OPEN '["afk"]'
+launched
 out=$(FAKE_GH_FAIL=1; export FAKE_GH_FAIL; close --pushed)
+record_kept "pushed, gh failure"
+command rm -f "$launch_record"
 check "pushed: gh failure exits 3" "exit=3" "$(last "$out")"
 check "pushed: gh failure records nothing" "no" "$([ -f "$record" ] && echo yes || echo no)"
 
@@ -384,8 +407,7 @@ check "plain-folder Distribution path: gh not called" "no" "$([ -f "$work/gh-log
 # The worker's launch record (#164) names the repo its launch checked, and
 # the close is held or let through by that repo, not by origin's doc as it
 # reads now (#239).
-launch_record=$(g "$proj" rev-parse --path-format=absolute --git-common-dir)/mp-supervise-launch-2da1baa1
-printf '%s\n' 2da1baa1 "distribution $dist" >"$launch_record"
+launched
 reset OPEN '["afk"]'
 out=$(close --pushed --approved --check)
 check "launch record names the Distribution repo: checked, not origin's" "exit=0" "$(last "$out")"
@@ -634,9 +656,12 @@ check "local pushed, unpushed: refused" "exit=2" "$(last "$out")"
 g "$lmdist" push -q origin main 2>/dev/null
 lreset
 before=$(g "$lm" rev-parse HEAD)
+lm_launch=$(g "$lm" rev-parse --path-format=absolute --git-common-dir)/mp-supervise-launch-2da1baa1
+printf '%s\n' 2da1baa1 "distribution $lmdist" >"$lm_launch"
 out=$(lclose --pushed)
 sha=$(g "$lm" rev-parse --short HEAD)
 check "local pushed: exit 0" "exit=0" "$(last "$out")"
+check "local pushed: the launch record is removed" "no" "$([ -f "$lm_launch" ] && echo yes || echo no)"
 check "local pushed: no grant needed" "skip grant: the tracker is Local Markdown, where the close is an edit to the ticket file, not a shared action" \
     "$(printf '%s\n' "$out" | grep 'grant')"
 check "local pushed: names the file and commit" "closed $tf at $sha" "$(printf '%s\n' "$out" | grep '^closed ')"

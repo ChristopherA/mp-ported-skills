@@ -75,7 +75,15 @@
 # close as a close on approval, and a close under the grant not at all
 # (#276). --held prints `held open
 # <url>`, --declined and --failed `kept open <url>`; they record nothing:
-# the ticket now waits on the maintainer. All are refused in a background
+# the ticket now waits on the maintainer.
+#
+# Once the close has landed (`closed` or `closed already`, on either
+# tracker), --pushed removes worker ID's launch record (#164,
+# marker_record_path), the last read of it (#239): the loop-end review runs
+# push.sh before it, and nothing reads the record after it. A held,
+# declined or failed ticket keeps its record, for the close that settles
+# it later, and so does one whose run ends with no close (a parked ticket,
+# or one with work left); those records stay in the git folder. All are refused in a background
 # session (CLAUDE_CODE_SESSION_ATTENDED=0), as push.sh and post.sh are,
 # though --check still runs there.
 #
@@ -181,6 +189,13 @@ elif [ "$(ticket_kind "$TICKET")" = local ]; then
     fail "--ticket '$TICKET' is a Local Markdown id, but $DIR's docs/agents/issue-tracker.md does not name a Local Markdown tracker (backend $backend)"
 fi
 REF=$(ticket_ref "$TICKET")
+
+# drop_launch_record: the close landed, so worker ID's launch record is read
+# no more (#239). A record that cannot be removed only stays behind.
+drop_launch_record() {
+    launch_record=$(marker_record_path "$DIR" "$ID" 2>/dev/null) || return 0
+    command rm -f "$launch_record"
+}
 
 failed=0
 ok() { printf 'ok %s\n' "$1"; }
@@ -398,6 +413,7 @@ if [ "$backend" = local ]; then
         fi
         if [ -n "$closed_line" ]; then
             echo "closed already: $ticket_path"
+            drop_launch_record
             exit 0
         fi
         printf 'Closed after %s: %s %s %s.\n' "$landed" "$repo_label" "$landed_at" "$head_line" >"$body"
@@ -408,6 +424,7 @@ if [ "$backend" = local ]; then
         record=$(records_path "$DIR" mp-supervise-posted)
         records_posted_write "$record" "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" issue-close "$ticket_path@$sha" $record_tag $approved_tag ||
             echo "note the close was not recorded in $record, so record.sh will count the worker's wait for it as a human's"
+        drop_launch_record
         exit 0
     fi
     if [ "$OUTCOME" = held ] && [ "$held" = 1 ]; then
@@ -491,10 +508,12 @@ if [ "$OUTCOME" = pushed ]; then
     if [ "$state" = CLOSED ]; then
         # Someone else closed it, so the close is not the supervisor's.
         echo "closed already: #$TICKET"
+        drop_launch_record
         exit 0
     fi
     run issue close "$TICKET" --comment "$(command cat "$body")"
     echo "closed $url"
+    drop_launch_record
     record=$(records_path "$DIR" mp-supervise-posted)
     records_posted_write "$record" "$ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" issue-close "$url" $record_tag $approved_tag ||
         echo "note the close was not recorded in $record, so record.sh will count the worker's wait for it as a human's"
