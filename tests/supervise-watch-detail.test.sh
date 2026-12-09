@@ -246,6 +246,18 @@ Ship it now?
 - Yes
 - No
   Hold it." "$(sed -n '/^question/,$p' "$detail")"
+# A block.questions left in state.json does not reach a block whose needs
+# line is not the job's question, such as a `Waiting on:` action.
+cp "$root/tests/fixtures/agents-json/job-question.json" "$cfg/jobs/9121ff49/state.json"
+transcript "Committed.
+
+\`Waiting on: the maintainer's push\`"
+check "asked: a Waiting on block, no note" "blocked input needed
+cwd $repo
+needs the maintainer's push
+detail $detail" "$(watch_as blocked)"
+check "asked: a Waiting on block, no question" "" "$(sed -n '/^question/p' "$detail")"
+transcript "I need one decision before I go on."
 jq '.block = null' "$root/tests/fixtures/agents-json/job-question.json" >"$cfg/jobs/9121ff49/state.json"
 check "asked: no block, no note and no question" "blocked input needed
 cwd $repo

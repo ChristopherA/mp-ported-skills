@@ -169,8 +169,9 @@
 #     characters with a line saying so when it was cut.
 #   - every other state prints every line; a `blocked question` with no
 #     needs line also prints the message, as an unsettled done does.
-#   - a blocked state whose job's state.json holds the question the worker
-#     waits on through AskUserQuestion (block.questions) adds it to the
+#   - a blocked state whose needs line is the job's `answer: ...` and whose
+#     state.json holds the question the worker waits on through
+#     AskUserQuestion (block.questions) adds it to the
 #     detail file after the message, under a `question:` line, every option's
 #     label and description whole, and prints a note saying so before the
 #     detail line: the job's needs line, which Claude Code cuts, stays as it
@@ -793,13 +794,15 @@ verdict() {
         return
     fi
     { printf '%s\nmessage:\n' "$1"; printf '%s' "$facts" | jq -r .text; } >"$DETAIL"
+    # Only a block whose needs line is the job's question (`needs answer: `)
+    # reads block.questions: one named by a `Waiting on:` line, a permission
+    # prompt or a signing hold is not that question, whatever state.json
+    # still holds.
     asked=""
-    case $1 in
-        "blocked signing approval"*) ;;
-        blocked*)
-            asked=$(asked_questions)
-            [ -z "$asked" ] || printf '%s\n' "$asked" >>"$DETAIL" ;;
-    esac
+    if printf '%s\n' "$1" | grep -q '^needs answer: '; then
+        asked=$(asked_questions)
+        [ -z "$asked" ] || printf '%s\n' "$asked" >>"$DETAIL"
+    fi
     message=""
     case $1 in
         done*)

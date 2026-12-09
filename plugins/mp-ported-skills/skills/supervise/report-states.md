@@ -13,11 +13,13 @@ Part of `/supervise`. `SKILL.md`, beside this file, sends a run here at the step
 
   A question asked through AskUserQuestion is not in the worker's transcript while it waits, so `last-message.sh` shows only the text before it, and Claude Code cuts the job's `needs` line, options and all, ending it mid-option with `…`. When the job's `state.json` holds the whole question, a watch with `--detail` adds it to the detail file under a `question:` line, every option's label after `- ` and its description indented below it, and prints `note the whole question, with every option and its description, is in the detail file` (#272). Read the question from there and put it to the maintainer as the worker asked it, every option with its description, and its `(Recommended)` mark where it has one; do not shorten it. With no such note, the `needs` line is all there is: say it is cut, give the options it shows, and say any after the `…` are not known.
 
-  Besides `claude attach ID`, a question can be answered by relay, which also works from a remote client, where `claude attach` does not run: the maintainer answers in this session, and the supervisor sends that answer to the worker as a follow-up (Follow-ups, in `SKILL.md`), then watches again as after a routine answer, with `--after <epoch>` from `resume.sh`'s `after` line, `--zone` and `--ticket N`, and goes on by the new watch's first line:
+  Besides `claude attach ID`, a question can be answered by relay, which also works from a remote client, where `claude attach` does not run: the maintainer answers in this session, and the supervisor sends that answer to the worker as a follow-up (Follow-ups, in `SKILL.md`). Write the prompt, `The maintainer's answer to "<question>": <choice>`, to `<scratchpad>/relay-ID.txt` with the Write tool, not into the command, since a quote, `$` or backtick in the question or the answer would break the shell's quoting or be expanded, and send it:
 
   ```sh
-  sh "${CLAUDE_SKILL_DIR}/scripts/resume.sh" --id ID --dir "<project folder>" --prompt "The maintainer's answer to \"<question>\": <choice>" </dev/null
+  sh "${CLAUDE_SKILL_DIR}/scripts/resume.sh" --id ID --dir "<project folder>" --prompt "$(cat "<scratchpad>/relay-ID.txt")" </dev/null
   ```
+
+  Then run the build watch again (step 3 in `SKILL.md`), as after a routine answer, adding `--after <epoch>` from `resume.sh`'s `after` line and keeping `--zone` and `--ticket N`, and go on by the new watch's first line.
 
   The answer is the maintainer's, word for word: send only what they chose or wrote, never a choice the supervisor made for them, so a question that changes the spec is still answered only by the maintainer. Relay a question only once it is put to the maintainer and answered; a `permission prompt` is not relayed, since a resume answers no prompt. List each relayed question and the maintainer's answer in the report.
 
