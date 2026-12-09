@@ -247,8 +247,10 @@ check "declined, held: says declined, no commit list" "The Distribution push was
 printf '%s\n' 'push project main -> origin/main' 'ok marker: no worker marker' 'fail clean: the tree has changes' \
     'ok distribution upstream: x' 'fail distribution sweep: 2 hits' '  README.md:3: hit' >"$work/check-out"
 reset OPEN '["hitl"]' "$hold_comment"
+launched
 out=$(close --failed "$work/check-out")
 check "failed, held: exit 0" "exit=0" "$(last "$out")"
+record_kept "failed"
 check "failed, held: comments only" "issue view 7 --json state,labels,url
 issue view 7 --json comments
 issue comment 7 --body-file $(sed -n 's/^issue comment 7 --body-file //p' "$work/gh-log")" "$(command cat "$work/gh-log")"

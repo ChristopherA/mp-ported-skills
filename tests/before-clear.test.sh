@@ -231,6 +231,17 @@ check "local, attended issue-close held: the note too" "0 note: the close waits:
 $local_line" "$rc $out"
 out=$(bc 0 issue-comment "$lrepo" 2>&1); rc=$?
 check "local, issue-comment with the Distribution repo ahead: no note" "0 $local_line" "$rc $out"
+# The checkout's marker names the worker, whose launch found no
+# Distribution repo: origin naming one now holds nothing (#239).
+lmarker=$(git -C "$lrepo" rev-parse --path-format=absolute --git-common-dir)/mp-supervise-worker
+printf 'c2a368ee\ndistribution\n' >"$lmarker"
+out=$(bc 0 issue-close "$lrepo" 2>&1); rc=$?
+check "local, issue-close, the worker's launch found none: no note" "0 $local_line" "$rc $out"
+printf 'c2a368ee\ndistribution %s\n' "$ldist" >"$lmarker"
+out=$(bc 0 issue-close "$lrepo" 2>&1); rc=$?
+check "local, issue-close, the worker's launch named it: the note" "0 note: the close waits: Distribution repo $ldist holds 1 commit its upstream lacks; do not add the Closed: line; list the close with the push, or unattended write it to the findings file
+$local_line" "$rc $out"
+command rm -f "$lmarker"
 
 # Usage errors.
 sh "$script" --action push --dir "$repo" --dir </dev/null >/dev/null 2>&1

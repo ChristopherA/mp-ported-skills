@@ -83,9 +83,10 @@
 # push.sh before it, and nothing reads the record after it. A held,
 # declined or failed ticket keeps its record, for the close that settles
 # it later, and so does one whose run ends with no close (a parked ticket,
-# or one with work left); those records stay in the git folder. All are refused in a background
-# session (CLAUDE_CODE_SESSION_ATTENDED=0), as push.sh and post.sh are,
-# though --check still runs there.
+# or one with work left); those records stay in the git folder.
+#
+# All are refused in a background session (CLAUDE_CODE_SESSION_ATTENDED=0),
+# as push.sh and post.sh are, though --check still runs there.
 #
 # On a Local Markdown tracker (docs/agents/issue-tracker.md, #235) the
 # ticket is a <feature-slug>#<NN> id and every outcome is an edit of its
@@ -217,9 +218,12 @@ REPO=""
 # The repo worker ID's launch checked, from its launch record, and origin's
 # doc only when the launch left none (marker_dist, #239): a doc changed on
 # origin after the launch must not move the close to another repo.
-if ! marker_dist "$DIR" "$ID" "$here/distribution.sh" 2>/dev/null; then
+marker_dist "$DIR" "$ID" "$here/distribution.sh" 2>/dev/null
+dist_rc=$?
+DIST=$marker_dist_repo
+if [ "$dist_rc" != 0 ]; then
     bad "distribution: distribution.sh failed in $DIR"
-elif DIST=$marker_dist_repo; [ -z "$DIST" ]; then
+elif [ -z "$DIST" ]; then
     if [ "$OUTCOME" = pushed ]; then
         REPO=$DIR
         ok "distribution: none named, so $DIR's own branch is checked"

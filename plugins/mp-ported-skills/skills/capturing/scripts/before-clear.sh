@@ -107,7 +107,14 @@ if [ "$rc" = 3 ]; then
     if [ "$ACTION" = issue-close ]; then
         . "$SCRIPT_DIR/../../../scripts/shared-action-classify.sh"
         classify_distribution_sh="$SCRIPT_DIR/../../supervise/scripts/distribution.sh"
-        classify_close_held "$DIR"
+        # The worker the checkout's marker names, whose launch record
+        # outranks origin's doc as it reads now (#239); none, origin's.
+        . "$SCRIPT_DIR/../../supervise/scripts/marker.sh"
+        holder=""
+        if marker=$(marker_path "$DIR" 2>/dev/null) && [ -f "$marker" ]; then
+            holder=$(marker_holder "$marker")
+        fi
+        classify_close_held "$DIR" "$holder"
         [ -z "$classify_held" ] ||
             printf 'note: the close waits: %s; do not add the Closed: line; list the close with the push, or unattended write it to the findings file\n' "$classify_held" >&2
     fi
