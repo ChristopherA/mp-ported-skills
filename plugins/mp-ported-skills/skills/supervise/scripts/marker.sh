@@ -53,8 +53,8 @@
 # ID's launch record. Exits 1 when neither holds a `distribution` line.
 #
 # marker_dist DIR ID DISTRIBUTION_SH: the one lookup of the Distribution repo
-# for worker ID (#287), which push.sh, actions.sh, record.sh and resume.sh
-# share, so one finish.sh run reads one repo. It sets marker_dist_repo to
+# for worker ID (#287), which push.sh, actions.sh, record.sh, resume.sh and
+# close.sh (#239) share, so one finish.sh run reads one repo. It sets marker_dist_repo to
 # the repo, empty for none, and marker_dist_from to where it came from:
 # `launch` (marker_launch_dist; a record naming none is none) or, only when
 # the launch left no `distribution` line or ID is empty, `origin` (running
