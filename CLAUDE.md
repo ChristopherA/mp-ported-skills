@@ -212,6 +212,8 @@ A `supervise` script that writes or reads a record in the Project's git folder, 
 
 The worker marker and its launch record resolve the same way, through `marker_path` and `marker_record_path` in `marker.sh` (#287). A script that needs worker ID's Distribution repo reads it with `marker_dist`, which gives the launch's repo and falls back to origin's only when the launch recorded none, never with `distribution.sh` alone: before #287, `record.sh` read origin while `actions.sh` read the launch record, so one `finish.sh` run could count commits in one repo and list branches in another.
 
+A change that deletes a record deletes it after its last reader in the whole run, found by `rg -n '<record name>|<its helper>' plugins` and placed in the order the skill text runs those scripts, not only in the script a brief names. `finish.sh` runs once per worker, before the loop-end review, whose `push.sh` and `close.sh` read the launch record: #239's brief put the removal in `finish.sh`, which would have sent both back to origin, and the record is removed by `close.sh --pushed` instead.
+
 ## gh api lists
 
 A `gh api` read of a list (sub-issues, comments, labels) passes `--paginate` with `per_page=100`. GitHub returns one page, 30 items by default, with no sign that more exist: #40's first page of sub-issues held only closed children, so a read for its open ones came back empty with exit 0.
