@@ -3151,11 +3151,11 @@ released c2a368ee in $work/dist2
 distribution $work/dist2 no" "$rc $out
 $(command cat "$dproj_record" 2>/dev/null) $([ -f "$dproj_marker" ] && echo yes || echo no)"
 out=$(resume_dist "$work/dproj-wt"); rc=$?
-check "resume dist: from a worktree, the launch record's repo is held" "0 after resumed c2a368ee
+check "resume dist: from a worktree, the launch record's repo is held, naming the main checkout" "0 after resumed c2a368ee
 c2a368ee
 distribution $work/dist2
 c2a368ee
-project $work/dproj-wt" "$rc $(printf '%s\n' "$out" | sed 's/ [0-9]*$//' | tr '\n' ' ' | sed 's/ $//')
+project $dproj" "$rc $(printf '%s\n' "$out" | sed 's/ [0-9]*$//' | tr '\n' ' ' | sed 's/ $//')
 $(command cat "$dproj_marker" "$dist2_marker" 2>/dev/null)"
 dgit "$dproj" worktree remove --force "$work/dproj-wt"
 command rm -f "$dist2_marker" "$dproj_record"
@@ -3182,6 +3182,19 @@ check "resume dist: no marker and no record reads origin, with a note" "0 note n
 c2a368ee
 project $dproj" "$rc $(printf '%s\n' "$out" | head -n 1)
 $(command cat "$dist_marker")"
+clear_markers
+# When origin cannot be read, the Distribution repo is unknown, not none
+# (#299): a note says so, and the Project's marker gets no distribution
+# line, so a later reader goes back to origin.
+name_dist '# Distribution repo
+'
+out=$(resume_dist); rc=$?
+check "resume dist: a failed origin read is unknown, with no distribution line" "0 note the Distribution repo of c2a368ee could not be read from origin, so it is not held read-only
+c2a368ee no" "$rc $(printf '%s\n' "$out" | head -n 1)
+$(command cat "$dproj_marker") $([ -f "$dist_marker" ] && echo yes || echo no)"
+check "resume dist: a failed origin read does not print none" "" "$(printf '%s\n' "$out" | grep 'none')"
+name_dist '../dist
+'
 clear_markers
 
 # The watch snapshots the Distribution repo, and a branch or worktree made
