@@ -3192,7 +3192,8 @@ out=$(resume_dist); rc=$?
 check "resume dist: a failed origin read is unknown, with no distribution line" "0 note the Distribution repo of c2a368ee could not be read from origin, so it is not held read-only
 c2a368ee no" "$rc $(printf '%s\n' "$out" | head -n 1)
 $(command cat "$dproj_marker") $([ -f "$dist_marker" ] && echo yes || echo no)"
-check "resume dist: a failed origin read does not print none" "" "$(printf '%s\n' "$out" | grep 'none')"
+check "resume dist: a failed origin read does not print it as read: none" "" \
+    "$(printf '%s\n' "$out" | grep 'read from origin: none$')"
 name_dist '../dist
 '
 clear_markers
