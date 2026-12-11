@@ -1,12 +1,10 @@
 #!/bin/sh
 # worktree.sh -- whether a folder is in a linked git worktree, and where its
-# repo's main checkout is, for the supervise scripts to source (#297), so
-# the linked-worktree test is written once (#243). main-checkout.sh,
-# distribution-repo.sh's distribution_check, record.sh, actions.sh and
-# resume.sh call it, as do the read-only hook (supervise-read-only.sh) and
-# the action classifier (shared-action-classify.sh) in the plugin's
-# scripts folder (#298); resuming's state.sh reaches it through
-# distribution-repo.sh.
+# repo's main checkout is (#297), so the linked-worktree test is written
+# once (#243). Any script in the plugin may source it: the supervise and
+# resuming scripts, and the hooks and the action classifier in the plugin's
+# scripts folder (#298). A script that sources distribution-repo.sh sources
+# this file too, since distribution_check calls worktree_linked.
 #
 # A folder is in a linked worktree when its --git-dir differs from its
 # --git-common-dir. Both are read with --path-format=absolute, since in a

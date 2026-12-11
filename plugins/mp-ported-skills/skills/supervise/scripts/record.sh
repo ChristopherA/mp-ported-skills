@@ -153,6 +153,7 @@
 set -u
 . "$(dirname -- "$0")/tracker.sh"
 . "$(dirname -- "$0")/ticket.sh"
+. "$(dirname -- "$0")/worktree.sh"
 
 ID=""
 SESSION=""
@@ -194,7 +195,6 @@ ticket_kind "$TICKET" >/dev/null || fail "--ticket needs an issue number or a <f
 [ -d "$DIR" ] || fail "not a directory: $DIR"
 [ -n "${CLAUDE_CONFIG_DIR:-}" ] || fail "CLAUDE_CONFIG_DIR is not set, so the worker's job is unknown"
 # From a linked worktree, the Project is its main checkout (worktree.sh).
-. "$(dirname -- "$0")/worktree.sh"
 if [ -z "$PROJECT" ]; then
     PROJECT=$DIR
     if worktree_linked "$DIR"; then
