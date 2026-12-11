@@ -898,11 +898,12 @@ while :; do
     now=$(date +%s)
     case $out in
         working*)
-            size=$(transcript_size "$(session_id_of "$list")")
+            sid=$(session_id_of "$list")
+            size=$(transcript_size "$sid")
             if [ -z "$size" ]; then
                 stall_size="" stall_since=$now
             elif [ "$size" != "$stall_size" ] || [ -n "$(signing_wait "$(pid_of "$list")")" ] ||
-                [ -n "$(background_of "$(session_id_of "$list")")" ]; then
+                [ -n "$(background_of "$sid")" ]; then
                 # A signing helper still waiting holds the transcript
                 # steady: the second watch after a blocked signing
                 # approval waits for it, not a hang (#196). So does a
