@@ -129,6 +129,7 @@
 set -u
 . "$(dirname -- "$0")/marker.sh"
 . "$(dirname -- "$0")/own-repo.sh"
+. "$(dirname -- "$0")/worktree.sh"
 . "$(dirname -- "$0")/records.sh"
 . "$(dirname -- "$0")/distribution-repo.sh"
 . "$(dirname -- "$0")/github.sh"

@@ -59,6 +59,7 @@ distribution="$supervise_scripts/distribution.sh"
 # The Distribution repo's path checks and the repo state read, shared with
 # launch.sh and push.sh (#209).
 . "$supervise_scripts/own-repo.sh"
+. "$supervise_scripts/worktree.sh"
 . "$supervise_scripts/distribution-repo.sh"
 # The park comment's heading, shared with launch.sh's prompt text (#158).
 . "$supervise_scripts/park.sh"

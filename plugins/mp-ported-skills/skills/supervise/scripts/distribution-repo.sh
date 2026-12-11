@@ -5,7 +5,7 @@
 # then refuses. Each caller reads the path itself (distribution.sh: the
 # launch and the push from origin's docs/agents/distribution-repo.md, the
 # readout from the working tree's) and words each reason its own way. The
-# caller sources own-repo.sh first.
+# caller sources own-repo.sh and worktree.sh first.
 
 # distribution_check <path> <project top>: exits 0, printing nothing, when
 # path is a repo's top (own_repo_top), in its main checkout, and not the
@@ -15,12 +15,13 @@
 distribution_check() {
     [ -d "$1" ] || { echo missing; return 1; }
     distribution_top=$(own_repo_top "$1") || { echo not-top; return 1; }
-    # A linked worktree's --git-dir differs from its --git-common-dir
-    # (main-checkout.sh, #79).
-    distribution_dirs=$(git -C "$distribution_top" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null) ||
-        { echo not-top; return 1; }
-    [ "$(printf '%s\n' "$distribution_dirs" | sed -n 1p)" = "$(printf '%s\n' "$distribution_dirs" | sed -n 2p)" ] ||
-        { echo linked-worktree; return 1; }
+    # Whether it is a linked worktree is worktree.sh's, shared with
+    # main-checkout.sh (#79, #297).
+    worktree_linked "$distribution_top"
+    case $? in
+        0) echo linked-worktree; return 1 ;;
+        2) echo not-top; return 1 ;;
+    esac
     [ "$distribution_top" != "$2" ] || { echo own-repo; return 1; }
 }
 

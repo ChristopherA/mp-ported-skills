@@ -190,6 +190,7 @@ set -u
 . "$(dirname -- "$0")/live.sh"
 . "$(dirname -- "$0")/park.sh"
 . "$(dirname -- "$0")/own-repo.sh"
+. "$(dirname -- "$0")/worktree.sh"
 . "$(dirname -- "$0")/protected.sh"
 . "$(dirname -- "$0")/distribution-repo.sh"
 . "$(dirname -- "$0")/tracker.sh"

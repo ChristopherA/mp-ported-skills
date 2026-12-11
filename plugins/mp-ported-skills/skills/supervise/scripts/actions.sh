@@ -222,6 +222,7 @@ hook_reason() {
 . "$SCRIPT_DIR/records.sh"
 . "$SCRIPT_DIR/marker.sh"
 . "$SCRIPT_DIR/own-repo.sh"
+. "$SCRIPT_DIR/worktree.sh"
 . "$SCRIPT_DIR/distribution-repo.sh"
 
 # The Distribution repo (#166): the launch's, else origin's, by
@@ -234,9 +235,9 @@ if marker_dist "$DIR" "$ID" "$SCRIPT_DIR/distribution.sh" 2>/dev/null; then
 else
     dist_unread="distribution.sh failed in $DIR, so the Distribution repo's branches were not read"
 fi
-# The Project's top, for the path check: a linked worktree's main checkout
-# is the first one git lists.
-dist_main=$(git -C "$DIR" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+# The Project's top, for the path check: the main checkout, also from a
+# linked worktree (worktree.sh).
+dist_main=$(worktree_main "$DIR" 2>/dev/null)
 if [ -n "$DIST_START" ] && [ -z "$dist_repo$dist_unread" ]; then
     fail "--dist-start given, but $DIR names no Distribution repo"
 fi

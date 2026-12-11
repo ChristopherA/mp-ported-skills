@@ -47,6 +47,7 @@ set -u
 . "$(dirname -- "$0")/tracker.sh"
 . "$(dirname -- "$0")/ticket.sh"
 . "$(dirname -- "$0")/own-repo.sh"
+. "$(dirname -- "$0")/worktree.sh"
 . "$(dirname -- "$0")/distribution-repo.sh"
 
 fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }

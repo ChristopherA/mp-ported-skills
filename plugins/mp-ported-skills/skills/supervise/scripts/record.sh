@@ -193,12 +193,13 @@ fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 ticket_kind "$TICKET" >/dev/null || fail "--ticket needs an issue number or a <feature-slug>#<NN> id, not '$TICKET'"
 [ -d "$DIR" ] || fail "not a directory: $DIR"
 [ -n "${CLAUDE_CONFIG_DIR:-}" ] || fail "CLAUDE_CONFIG_DIR is not set, so the worker's job is unknown"
-# A linked worktree's main checkout is the first one git lists.
+# From a linked worktree, the Project is its main checkout (worktree.sh).
+. "$(dirname -- "$0")/worktree.sh"
 if [ -z "$PROJECT" ]; then
     PROJECT=$DIR
-    dirs=$(git -C "$DIR" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null) &&
-        [ "$(printf '%s\n' "$dirs" | sed -n 1p)" != "$(printf '%s\n' "$dirs" | sed -n 2p)" ] &&
-        PROJECT=$(git -C "$DIR" worktree list --porcelain | sed -n '1s/^worktree //p')
+    if worktree_linked "$DIR"; then
+        PROJECT=$(worktree_main "$DIR")
+    fi
 fi
 [ -d "$PROJECT" ] || fail "not a directory: $PROJECT"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

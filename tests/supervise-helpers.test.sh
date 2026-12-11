@@ -6,7 +6,8 @@
 # sessions are live in a checkout), accept.sh (which next: step /supervise
 # takes) (#115), park.sh (how a parked ticket and worker are told apart)
 # (#158), transcript.sh (where a session's transcripts are) (#172),
-# own-repo.sh (whether a path is a repo of its own) (#167) and
+# own-repo.sh (whether a path is a repo of its own) (#167), worktree.sh
+# (a linked worktree and its main checkout) (#297) and
 # distribution-repo.sh (a Distribution repo's path checks and state) (#209),
 # github.sh (a repo's GitHub owner/name) (#288) and background.sh (which
 # background tasks a worker started and has not finished) (#248).
@@ -452,6 +453,45 @@ check "own-repo: a relative path to a repo's top passes, resolved" "0 $work/own/
 check "own-repo: a plain folder inside a repo fails" "1 " "$(own "$work/own/repo/sub")"
 check "own-repo: a folder in no repo fails" "1 " "$(own "$work/own/plain")"
 check "own-repo: a missing folder fails" "1 " "$(own "$work/own/gone")"
+
+# --- worktree.sh (#297) ------------------------------------------------------
+# Whether a folder is in a linked worktree, and its repo's main checkout.
+. "$scripts/worktree.sh"
+wl() { # <dir>: worktree_linked's status and output
+    out=$(worktree_linked "$1"); printf '%s %s' "$?" "$out"
+}
+wm() { # <dir>: worktree_main's status and output
+    out=$(worktree_main "$1" 2>/dev/null); printf '%s %s' "$?" "$out"
+}
+wg() { git -C "$work/wt/main" -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
+mkdir -p "$work/wt/main/sub" "$work/wt/plain"
+git -C "$work/wt/main" init -q -b main
+wg commit --allow-empty -m seed
+wg worktree add "$work/wt/linked" -b linked
+mkdir -p "$work/wt/linked/sub"
+check "worktree: the main checkout is not linked" "1 " "$(wl "$work/wt/main")"
+check "worktree: a subfolder of the main checkout is not linked" "1 " "$(wl "$work/wt/main/sub")"
+check "worktree: a linked worktree is linked" "0 " "$(wl "$work/wt/linked")"
+check "worktree: a subfolder of a linked worktree is linked" "0 " "$(wl "$work/wt/linked/sub")"
+check "worktree: a folder in no repo is neither" "2 " "$(wl "$work/wt/plain")"
+check "worktree: a missing folder is neither" "2 " "$(wl "$work/wt/gone")"
+check "worktree: the main checkout's main checkout" "0 $work/wt/main" "$(wm "$work/wt/main")"
+check "worktree: a subfolder's main checkout is its top" "0 $work/wt/main" "$(wm "$work/wt/main/sub")"
+check "worktree: a linked worktree's main checkout" "0 $work/wt/main" "$(wm "$work/wt/linked")"
+check "worktree: a linked worktree's subfolder's main checkout" "0 $work/wt/main" "$(wm "$work/wt/linked/sub")"
+check "worktree: a folder in no repo has none" "1 " "$(wm "$work/wt/plain")"
+check "worktree: no error text of its own" "" "$(worktree_main "$work/wt/plain" 2>&1 | grep -v '^fatal: ')"
+# The linked-worktree test is written once: no other script compares a
+# folder's git folder with its common git folder itself.
+check "worktree: no script compares --git-dir with --git-common-dir but worktree.sh" "" \
+    "$(grep -l -e '--git-dir --git-common-dir' "$root/plugins/mp-ported-skills/skills"/*/scripts/*.sh \
+        "$root/plugins/mp-ported-skills/scripts"/*.sh | grep -v '/worktree\.sh$')"
+# distribution_check calls worktree_linked, so every script that sources
+# distribution-repo.sh sources worktree.sh too.
+for f in $(grep -l '/distribution-repo\.sh"$' "$root/plugins/mp-ported-skills/skills"/*/scripts/*.sh); do
+    grep -q '/worktree\.sh"$' "$f"; rc=$?
+    check "worktree: ${f#"$root/plugins/mp-ported-skills/skills/"} sources worktree.sh" 0 "$rc"
+done
 
 # --- distribution-repo.sh -----------------------------------------------------
 . "$scripts/distribution-repo.sh"
