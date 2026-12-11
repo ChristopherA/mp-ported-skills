@@ -5,8 +5,8 @@
 # Runs the command string from hooks.json, as Claude Code does, with a
 # PreToolUse payload on stdin, CLAUDE_CODE_SESSION_ATTENDED set as Claude
 # Code sets it, and CLAUDE_PLUGIN_ROOT pointed at this checkout. The worker's
-# marker is the file launch.sh writes at `git rev-parse --git-path
-# mp-supervise-worker`. Touches nothing outside its own mktemp directory.
+# marker is the file launch.sh writes in the repo's main git folder
+# (marker.sh's marker_path). Touches nothing outside its own mktemp directory.
 #
 # Usage: sh tests/supervise-read-only.test.sh
 
@@ -39,7 +39,7 @@ entry='.hooks.PreToolUse[] | select(.hooks[0].command | test("supervise-read-onl
 hook_cmd=$(jq -r "$entry | .hooks[0].command" "$hooks")
 
 # A Project checkout a worker holds, a second checkout nobody holds, and a
-# linked worktree of the first, which is a checkout of its own.
+# linked worktree of the first, which the hook does not hold.
 project="$work/project"
 other="$work/other"
 for d in "$project" "$other"; do
@@ -120,6 +120,18 @@ check "git -C another checkout" "" "$(bash_in "$project" "git -C $other commit -
 check "cd to another checkout first" "" "$(bash_in "$project" "cd $other && git commit -m m")"
 check "git commit in another checkout" "" "$(bash_in "$other" 'git commit -m m')"
 check "git commit in a linked worktree" "" "$(bash_in "$work/linked" 'git commit -m m')"
+# A linked worktree of a held Project is not held, though its marker sits in
+# the main git folder it shares (#287): a worktree has its own files and its
+# own branch, so the maintainer can keep working there during a run
+# (#293, #298). The main checkout stays held from a session in the worktree.
+mkdir -p "$work/linked/sub"
+check "a session in a linked worktree: Write there" "" "$(edit Write "$work/linked" "$work/linked/new.txt")"
+check "a session in a linked worktree: git commit from a subfolder" "" "$(bash_in "$work/linked/sub" 'git commit -m m')"
+check "a session in a linked worktree: git switch there" "" "$(bash_in "$work/linked" 'git switch -c other')"
+check "a session in a linked worktree: Edit in the main checkout is refused" "deny" \
+    "$(edit Edit "$work/linked" "$project/README")"
+check "a session in a linked worktree: git -C the main checkout is refused" "deny" \
+    "$(bash_in "$work/linked" "git -C $project commit -m m")"
 
 # The refusal names the worker, claude attach, and how to clear a stale
 # marker.

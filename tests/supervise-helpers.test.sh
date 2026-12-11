@@ -481,6 +481,24 @@ check "worktree: a linked worktree's main checkout" "0 $work/wt/main" "$(wm "$wo
 check "worktree: a linked worktree's subfolder's main checkout" "0 $work/wt/main" "$(wm "$work/wt/linked/sub")"
 check "worktree: a folder in no repo has none" "1 " "$(wm "$work/wt/plain")"
 check "worktree: no error text of its own" "" "$(worktree_main "$work/wt/plain" 2>&1 | grep -v '^fatal: ')"
+# A caller that names its own git (worktree_git, marker_git) has it run in
+# place of the git on PATH, here a fake that fails (#298).
+# The real git, not worker-bin's wrapper, which a worker-style run puts
+# first on PATH and which would find the fake git again.
+real_git=$(PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/worker-bin$' | paste -sd : -) && command -v git)
+mkdir -p "$work/failbin"
+printf '#!/bin/sh\nexit 1\n' >"$work/failbin/git"
+chmod +x "$work/failbin/git"
+on_failbin() { (PATH="$work/failbin:$PATH" && "$@"); }
+check "caller git: the fake git on PATH is the one found" "$work/failbin/git" "$(on_failbin command -v git)"
+check "caller git: without worktree_git, the git on PATH runs" "2 " "$(on_failbin wl "$work/wt/linked")"
+check "caller git: worktree_linked runs worktree_git" "0 " "$(worktree_git=$real_git && on_failbin wl "$work/wt/linked")"
+check "caller git: worktree_main runs worktree_git" "0 $work/wt/main" "$(worktree_git=$real_git && on_failbin wm "$work/wt/linked")"
+check "caller git: without marker_git, the git on PATH runs" "1" "$(on_failbin marker_path "$work/wt/linked" >/dev/null 2>&1; echo $?)"
+check "caller git: marker_path runs marker_git" "$(marker_path "$work/wt/main")" \
+    "$(marker_git=$real_git && on_failbin marker_path "$work/wt/linked")"
+check "caller git: marker_record_path runs marker_git" "$(marker_record_path "$work/wt/main" c2a368ee)" \
+    "$(marker_git=$real_git && on_failbin marker_record_path "$work/wt/linked" c2a368ee)"
 # The linked-worktree test is written once: no other script compares a
 # folder's git folder with its common git folder itself.
 check "worktree: no script compares --git-dir with --git-common-dir but worktree.sh" "" \
@@ -666,9 +684,13 @@ check "records: no script writes or splits a post or watch line of its own" "" \
     "$(cd "$scripts" && grep -nE '>> *"\$(record|posted|watched)"|awk .*"\$(posted|watched)"' \
         post.sh close.sh watch.sh actions.sh record.sh)"
 # The record line is written and read only through records.sh, and every
-# record path resolved there.
-check "records: no script resolves a record path of its own" "" \
-    "$(grep -l 'git-path mp-supervise-\(pushed\|posted\|watched\)' "$skills"/*/scripts/*.sh)"
+# record path resolved there; the worker marker and the launch record only
+# through marker.sh (#298). --git-path names a linked worktree's own git
+# folder, where none of them is. The search covers the plugin's top-level
+# scripts, where the hooks and the classifier live, too.
+check "records: no script resolves a record, marker or launch record path of its own" "" \
+    "$(grep -l 'git-path mp-supervise-\(pushed\|posted\|watched\|worker\|launch\)' \
+        "$skills"/*/scripts/*.sh "$root"/plugins/mp-ported-skills/scripts/*.sh | grep -v '/skills/supervise/scripts/marker\.sh$')"
 for f in push.sh actions.sh record.sh post.sh close.sh watch.sh; do
     grep -q 'records\.sh"' "$scripts/$f"; rc=$?
     check "records: $f sources records.sh" 0 "$rc"

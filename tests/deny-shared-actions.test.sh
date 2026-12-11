@@ -365,6 +365,13 @@ check "push grant alone: with no marker, a session in the Distribution repo read
 printf 'c2a368ee\nproject %s\n' "$hproj" >"$(git -C "$hdist" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
 check "push grant alone: with the worker's marker, a session in the Distribution repo is refused" "deny" \
     "$(decision 0 auto "git push origin main" "$hdist")"
+# The marker sits in the repo's main git folder (#287), so a session in a
+# linked worktree of the Distribution repo finds the Project there, and the
+# push is named by the main checkout's path (#298).
+dgit_in "$hdist" worktree add -q "$outside/hdist-wt" -b hdist-wt
+check "push grant alone: from a linked worktree of the Distribution repo, the push is a Distribution repo push" \
+    "A background session cannot run 'git push in Distribution repo $hdist_real' (#278): a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves." \
+    "$(reason 0 auto "git push origin main" "$outside/hdist-wt")"
 printf '## Grants\n\n- distribution-push\n' >"$hproj/docs/agents/supervision.md"
 dgit_in "$hproj" commit -q -am 'distribution-push only'
 seed_push "$hproj"
@@ -420,6 +427,45 @@ seed_push "$hproj"
 dgit_in "$hproj" commit -q --allow-empty -m 'unpushed Project commit'
 check "issue-close grant, a plain-folder Distribution path: the close is refused (#278)" "deny" \
     "$(decision 0 auto 'gh issue close 186' "$hproj")"
+
+# classify_close_held, as answer.sh and before-clear.sh call it: the
+# Project's marker sits in its main git folder (#287), so a close is held
+# from a linked worktree of the Project as from its main checkout (#298).
+# The Project's committed doc names no repo here, so only the marker's
+# `distribution` line can hold it.
+held_in() { # <dir> [<id>] [<PATH>]: classify_held for a close in <dir>
+    (
+        [ -z "${3:-}" ] || PATH=$3
+        . "$CLAUDE_PLUGIN_ROOT/scripts/shared-action-classify.sh"
+        classify_git_cmd=$real_git
+        classify_distribution_sh="$CLAUDE_PLUGIN_ROOT/skills/supervise/scripts/distribution.sh"
+        classify_close_held "$1" "${2:-}"
+        printf '%s' "$classify_held"
+    )
+}
+# The real git, not worker-bin's wrapper, which a worker-style run puts
+# first on PATH and which would find the fake git again.
+real_git=$(PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/worker-bin$' | paste -sd : -) && command -v git)
+dgit_in "$hproj" worktree add -q "$outside/hproj-wt" -b hproj-wt
+dgit_in "$hdist" commit -q --allow-empty -m 'unpushed Distribution commit'
+hproj_marker=$(git -C "$hproj" rev-parse --path-format=absolute --git-path mp-supervise-worker)
+printf 'c2a368ee\ndistribution %s\n' "$hdist" >"$hproj_marker"
+check "held close: with no worker id, held from the Project's main checkout" \
+    "Distribution repo $hdist_real holds 1 commit its upstream lacks" "$(held_in "$hproj")"
+check "held close: with no worker id, held from a linked worktree of the Project" \
+    "Distribution repo $hdist_real holds 1 commit its upstream lacks" "$(held_in "$outside/hproj-wt")"
+# Every marker read runs the caller's git (classify_git_cmd), never the git
+# on PATH, which here is a fake that fails: the launch's marker is read
+# through marker.sh with the worker's id, so origin is never asked.
+mkdir -p "$outside/failbin"
+printf '#!/bin/sh\nexit 1\n' >"$outside/failbin/git"
+chmod +x "$outside/failbin/git"
+check "held close: the fake git on PATH is the one found" "$outside/failbin/git" \
+    "$(PATH="$outside/failbin:$PATH"; command -v git)"
+check "held close: the launch's marker is read with the caller's git" \
+    "Distribution repo $hdist_real holds 1 commit its upstream lacks" \
+    "$(held_in "$outside/hproj-wt" c2a368ee "$outside/failbin:$PATH")"
+command rm -f "$hproj_marker"
 
 ungranted=$(mktemp -d)
 git init -q -b main "$ungranted"

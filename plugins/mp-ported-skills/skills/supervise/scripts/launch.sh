@@ -154,8 +154,8 @@
 # docs/agents/triage-labels.md (#140). It reports those and
 # docs/agents/supervision.md on origin's default branch, present or not, on
 # `setup:` lines on stderr. Once the session passes its checks, it writes
-# the session's id to the marker
-# `git rev-parse --git-path mp-supervise-worker`, which keeps an attended
+# the session's id to the marker in the repo's main git folder
+# (marker.sh's marker_path), which keeps an attended
 # session read-only in the checkout (scripts/supervise-read-only.sh) until
 # release.sh removes it.
 #

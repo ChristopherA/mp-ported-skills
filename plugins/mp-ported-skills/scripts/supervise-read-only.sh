@@ -2,9 +2,9 @@
 # supervise-read-only.sh -- PreToolUse hook: keep an attended session
 # read-only in a checkout a supervised worker holds (#76).
 #
-# /supervise's launch.sh writes a marker naming the worker's id at
-# `git rev-parse --git-path mp-supervise-worker` in the Project's checkout,
-# and its release.sh removes it once the worker is stopped or removed. While
+# /supervise's launch.sh writes a marker naming the worker's id in the
+# Project's main git folder (marker.sh's marker_path, #287), and its
+# release.sh removes it once the worker is stopped or removed. While
 # the marker is there, this hook refuses, in an attended session, a file edit
 # (Edit, Write, NotebookEdit) whose target lies in that checkout, and a Bash
 # command that runs git commit, merge, rebase, checkout, switch, reset or
@@ -19,8 +19,13 @@
 #
 # The checkout is the one git finds from the edited file's nearest existing
 # folder, or, for Bash, from the session's cwd as changed by `cd` and
-# `git -C` in the command. A linked worktree is a checkout of its own, with
-# its own marker path.
+# `git -C` in the command. Only a repo's main checkout is held. A linked
+# worktree of a held Project is not, although marker_path finds the same
+# marker from it: a worktree has its own files and its own branch, so the
+# maintainer can keep working there during a run, as a Remote Control
+# session started with `--spawn worktree` does (#293, #298). So the hook
+# asks worktree.sh first and skips a linked worktree on purpose; reading the
+# marker through marker_path alone would hold it.
 #
 # Detection: a background worker has CLAUDE_CODE_SESSION_ATTENDED=0 in its
 # own process env (see deny-shared-actions.sh); every other session,
@@ -41,8 +46,10 @@
 
 [ "${CLAUDE_CODE_SESSION_ATTENDED:-1}" = 0 ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0
-# marker_holder, the one read of the marker's worker id (#239).
+# marker_path and marker_holder, the one read of the marker's worker id
+# (#239), and worktree_linked (#298).
 . "$(dirname -- "$0")/../skills/supervise/scripts/marker.sh"
+. "$(dirname -- "$0")/../skills/supervise/scripts/worktree.sh"
 input=$(cat)
 
 field() { printf '%s' "$input" | jq -r "$1 // empty" 2>/dev/null; }
@@ -60,10 +67,13 @@ resolve() {
     esac
 }
 
-# held <folder>: when a worker's marker is in the folder's checkout, set
-# worker and checkout and succeed.
+# held <folder>: when the folder is in its repo's main checkout and a
+# worker's marker is in the repo, set worker and checkout and succeed. A
+# folder in a linked worktree, or in no repo, is never held.
 held() {
-    marker=$(git -C "$1" rev-parse --path-format=absolute --git-path mp-supervise-worker 2>/dev/null) || return 1
+    worktree_linked "$1"
+    [ $? = 1 ] || return 1
+    marker=$(marker_path "$1" 2>/dev/null) || return 1
     [ -s "$marker" ] || return 1
     worker=$(marker_holder "$marker")
     checkout=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || checkout=$1

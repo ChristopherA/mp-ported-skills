@@ -13,6 +13,10 @@
 # Usage:
 #   . "$(dirname -- "$0")/worktree.sh"
 #
+# worktree_git: the git both functions run, set by a caller that names its
+# own, as the action classifier passes its classify_git_cmd (#298); plain
+# `git` when unset.
+#
 # worktree_linked DIR exits 0 when DIR is in a linked worktree, 1 when it is
 # in its repo's main checkout, and 2 when it is in no git repo (a missing
 # folder included). It prints nothing.
@@ -23,12 +27,12 @@
 # no git repo. Error text beyond git's is the caller's.
 
 worktree_linked() {
-    worktree_dirs=$(git -C "$1" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null) || return 2
+    worktree_dirs=$("${worktree_git:-git}" -C "$1" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null) || return 2
     [ "$(printf '%s\n' "$worktree_dirs" | sed -n 1p)" != "$(printf '%s\n' "$worktree_dirs" | sed -n 2p)" ]
 }
 
 worktree_main() {
-    worktree_list=$(git -C "$1" worktree list --porcelain) || return 1
+    worktree_list=$("${worktree_git:-git}" -C "$1" worktree list --porcelain) || return 1
     worktree_top=$(printf '%s\n' "$worktree_list" | sed -n '1s/^worktree //p')
     [ -n "$worktree_top" ] || return 1
     printf '%s\n' "$worktree_top"

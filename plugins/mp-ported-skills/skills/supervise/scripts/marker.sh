@@ -62,12 +62,16 @@
 # globals. Returns 1, with marker_dist_from `origin` and the script's
 # stderr passed on, when origin's read fails.
 
+# marker_git: the git every function here runs, set by a caller that names
+# its own, as the action classifier passes its classify_git_cmd (#298), so
+# a wrapper is not called back through itself; plain `git` when unset.
+#
 # marker_git_dir DIR: the absolute path of DIR's repo's main git folder.
 # It resolves as records_path in records.sh does, but keeps git's error on
 # stderr, which marker_path's callers report, and saves each of the many
 # scripts that source this file from sourcing records.sh too.
 marker_git_dir() {
-    marker_common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir) || return 1
+    marker_common=$("${marker_git:-git}" -C "$1" rev-parse --path-format=absolute --git-common-dir) || return 1
     [ -n "$marker_common" ] || return 1
     printf '%s\n' "$marker_common"
 }
