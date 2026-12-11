@@ -466,6 +466,23 @@ check "held close: the launch's marker is read with the caller's git" \
     "Distribution repo $hdist_real holds 1 commit its upstream lacks" \
     "$(held_in "$outside/hproj-wt" c2a368ee "$outside/failbin:$PATH")"
 command rm -f "$hproj_marker"
+# distribution.sh reads a relative Distribution path against the folder it
+# is given, so the classifier gives it the Project's main checkout: from a
+# linked worktree away from the Project, where `../hdist` names nothing,
+# the repo is still found, with no marker and no worker id (#298).
+command rm -f "$(git -C "$hdist" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
+printf '../hdist\n' >"$hproj/docs/agents/distribution-repo.md"
+dgit_in "$hproj" commit -q -am 'dist is ../hdist again'
+seed_push "$hproj"
+mkdir -p "$outside/deep"
+dgit_in "$hproj" worktree add -q "$outside/deep/hproj-wt" -b hproj-deep
+check "held close: with no marker or id, held from the Project's main checkout" \
+    "Distribution repo $hdist_real holds 1 commit its upstream lacks" "$(held_in "$hproj")"
+check "held close: with no marker or id, held from a linked worktree away from the Project" \
+    "Distribution repo $hdist_real holds 1 commit its upstream lacks" "$(held_in "$outside/deep/hproj-wt")"
+check "push from a linked worktree away from the Project: a push into the Distribution repo names it" \
+    "A background session cannot run 'git push in Distribution repo $hdist_real' (#278): a supervised worker commits only, whatever docs/agents/supervision.md grants (docs/adr/0009). Commit your work and end your turn; /supervise lists it for the maintainer's review when the loop ends, and pushes, closes and posts what the maintainer approves." \
+    "$(reason 0 auto "git -C $hdist push origin main" "$outside/deep/hproj-wt")"
 
 ungranted=$(mktemp -d)
 git init -q -b main "$ungranted"

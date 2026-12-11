@@ -167,19 +167,30 @@ classify_url_local() {
     case "${1%%/*}" in *:*) return 1 ;; esac
 }
 
-# classify_marker <dir>: the path of <dir>'s repo's worker marker, in its
-# main git folder, by marker.sh's marker_path with the caller's git; empty
-# when <dir> is in no repo. classify_main_top <dir>: the top folder of
-# <dir>'s repo's main checkout, by worktree.sh's worktree_main, likewise.
-# Both read the helpers beside classify_distribution_sh, in a subshell, so
-# their globals stay out of the caller's (#298).
-classify_marker() {
-    (. "${classify_distribution_sh%/*}/marker.sh" && marker_git=${classify_git_cmd:-git} &&
-        marker_path "$1") 2>/dev/null
+# classify_helper <file> <function> [<arg>...]: runs <function> from the
+# supervise helper <file> (marker.sh, worktree.sh) beside
+# classify_distribution_sh, with the caller's git (classify_git_cmd) as
+# the helpers' marker_git and worktree_git, so a wrapper is not called back
+# through itself. It runs in a subshell, so the helpers' globals stay out
+# of the caller's, and with stderr dropped; its status is <function>'s
+# (#298).
+classify_helper() {
+    (
+        _chf=$1
+        shift
+        . "${classify_distribution_sh%/*}/$_chf" &&
+            marker_git=${classify_git_cmd:-git} worktree_git=${classify_git_cmd:-git} &&
+            "$@"
+    ) 2>/dev/null
 }
+
+# classify_main_top <dir>: the top folder of <dir>'s repo's main checkout,
+# resolved, by worktree.sh's worktree_main; fails when <dir> is in no repo.
+# distribution.sh reads a relative path against the folder it is given, so
+# both classify_distribution and classify_close_held hand it this one.
 classify_main_top() {
-    (. "${classify_distribution_sh%/*}/worktree.sh" && worktree_git=${classify_git_cmd:-git} &&
-        worktree_main "$1") 2>/dev/null
+    _cmt=$(classify_helper worktree.sh worktree_main "$1") || return 1
+    CDPATH= cd -- "$_cmt" 2>/dev/null && pwd -P
 }
 
 # classify_distribution: after classify_git matched a push, name it as a
@@ -195,8 +206,10 @@ classify_main_top() {
 # origin, so a marker a worker rewrote cannot make another repo one. The
 # repo is named by its main checkout's top folder, which is what
 # distribution.sh prints, so a push from a linked worktree of the
-# Distribution repo is one too, and the marker is read from the repo's main
-# git folder, where launch.sh writes it (#298). The caller sets
+# Distribution repo is one too, the marker is read from the repo's main
+# git folder, where launch.sh writes it, and distribution.sh runs on the
+# Project's main checkout, so a session in a linked worktree of the
+# Project finds a relative Distribution path too (#298). The caller sets
 # classify_distribution_sh to distribution.sh's path, with marker.sh and
 # worktree.sh beside it, and classify_session; with no distribution.sh
 # this does nothing.
@@ -204,17 +217,15 @@ classify_distribution() {
     [ -f "${classify_distribution_sh:-}" ] || return 0
     case "$matched" in "git push"* | "git subtree push"*) ;; *) return 0 ;; esac
     _ctop=$(classify_main_top "$classify_dir") || return 0
-    _ctop=$(CDPATH= cd -- "$_ctop" 2>/dev/null && pwd -P) || return 0
-    _cmarker=$(classify_marker "$_ctop")
+    _cmarker=$(classify_helper marker.sh marker_path "$_ctop")
     _cproj=""
     [ ! -f "$_cmarker" ] || _cproj=$(sed -n 's/^project //p' "$_cmarker" | head -n 1)
     for _cp in "$_cproj" "${classify_session:-}"; do
         [ -n "$_cp" ] && [ -d "$_cp" ] || continue
         _cp=$(CDPATH= cd -- "$_cp" && pwd -P) || continue
         _cptop=$(classify_main_top "$_cp") || continue
-        _cptop=$(CDPATH= cd -- "$_cptop" 2>/dev/null && pwd -P) || continue
         [ "$_cptop" != "$_ctop" ] || continue
-        if [ "$(sh "$classify_distribution_sh" --dir "$_cp" </dev/null 2>/dev/null)" = "$_ctop" ]; then
+        if [ "$(sh "$classify_distribution_sh" --dir "$_cptop" </dev/null 2>/dev/null)" = "$_ctop" ]; then
             matched="$matched in Distribution repo $_ctop"
             classify_dir=$_cp
             return 0
@@ -229,8 +240,9 @@ classify_distribution() {
 # commits its upstream lacks, or has no upstream to compare with; and
 # classify_held_repo to that repo's path. A path that is not a repo of its
 # own (a plain folder inside another repo) is passed over. The
-# Project is <dir>'s repo, or the one its worker marker names (`project
-# <path>`, from a session in the Distribution repo); its Distribution repos
+# Project is the main checkout of <dir>'s repo, or the one its worker
+# marker names (`project <path>`, from a session in the Distribution
+# repo); its Distribution repos
 # are the one distribution.sh reads from origin and the one the Project's
 # marker records (`distribution <path>`). A marker can only add a repo to
 # check, never remove the committed one. With <id>, the worker whose close
@@ -238,18 +250,19 @@ classify_distribution() {
 # record (`mp-supervise-launch-<id>`, #164) is read by marker.sh's
 # marker_launch_dist alone, so a doc changed on origin after the launch
 # neither holds nor lets through the close (#239); origin and the marker
-# are read as above only when the launch left no `distribution` line. The
+# are read as above only when the launch left no `distribution` line.
 # Every marker is read from its repo's main git folder through marker.sh,
-# so a close is held from a linked worktree of the Project as from its main
-# checkout (#298). The caller sets classify_distribution_sh, with marker.sh
+# and distribution.sh runs on the main checkout, so a close is held from a
+# linked worktree of the Project as from its main checkout (#298). The
+# caller sets classify_distribution_sh, with marker.sh and worktree.sh
 # beside it; with no distribution.sh nothing is held.
 classify_close_held() {
     classify_held=""
     classify_held_repo=""
     [ -f "${classify_distribution_sh:-}" ] || return 0
     _cg=${classify_git_cmd:-git}
-    _ctop=$("$_cg" -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
-    _cmarker=$(classify_marker "$_ctop")
+    _ctop=$(classify_main_top "$1") || return 0
+    _cmarker=$(classify_helper marker.sh marker_path "$_ctop")
     _cprojects=$_ctop
     [ ! -f "$_cmarker" ] || _cprojects="$_cprojects
 $(sed -n 's/^project //p' "$_cmarker" | head -n 1)"
@@ -259,15 +272,14 @@ $(sed -n 's/^project //p' "$_cmarker" | head -n 1)"
 '
     for _cp in $_cprojects; do
         [ -d "$_cp" ] || continue
-        if [ -n "${2:-}" ] && _cl=$(. "${classify_distribution_sh%/*}/marker.sh" &&
-            marker_git=$_cg && marker_launch_dist "$_cp" "$2" 2>/dev/null); then
+        if [ -n "${2:-}" ] && _cl=$(classify_helper marker.sh marker_launch_dist "$_cp" "$2"); then
             _cdists="$_cdists
 $_cl"
             continue
         fi
         _cdists="$_cdists
 $(sh "$classify_distribution_sh" --dir "$_cp" </dev/null 2>/dev/null)"
-        _cpm=$(classify_marker "$_cp")
+        _cpm=$(classify_helper marker.sh marker_path "$_cp")
         [ ! -f "$_cpm" ] || _cdists="$_cdists
 $(sed -n 's/^distribution //p' "$_cpm" | head -n 1)"
     done
