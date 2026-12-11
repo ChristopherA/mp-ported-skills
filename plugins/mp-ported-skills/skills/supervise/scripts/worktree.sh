@@ -2,8 +2,9 @@
 # worktree.sh -- whether a folder is in a linked git worktree, and where its
 # repo's main checkout is, for the supervise scripts to source (#297), so
 # the linked-worktree test is written once (#243). main-checkout.sh,
-# distribution-repo.sh's distribution_check, record.sh and actions.sh call
-# it; resuming's state.sh reaches it through distribution-repo.sh.
+# distribution-repo.sh's distribution_check, record.sh, actions.sh and
+# resume.sh call it; resuming's state.sh reaches it through
+# distribution-repo.sh.
 #
 # A folder is in a linked worktree when its --git-dir differs from its
 # --git-common-dir. Both are read with --path-format=absolute, since in a

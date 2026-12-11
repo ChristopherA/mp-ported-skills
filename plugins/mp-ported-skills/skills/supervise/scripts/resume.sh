@@ -38,7 +38,12 @@
 # repo is the one the launch checked (#164): from DIR's marker while it
 # names the worker, or else from the launch record release.sh left
 # (marker.sh), with none when the launch had none. With neither, it is read
-# from origin with distribution.sh, and a `note` line says so.
+# from origin with distribution.sh, and a `note` line says so. When that
+# read fails, the repo is unknown, not none (#299): a `note` line says it
+# could not be read, and the Project's marker is written with no
+# `distribution` line, so a later reader reads origin again. The
+# Distribution repo's `project` line names the Project's main checkout
+# (worktree.sh), as launch.sh writes it, even when DIR is a linked worktree.
 #
 # Before a resume that holds the worker again after its marker was released,
 # it records its protected files afresh (protected.sh, #190), so the next
@@ -99,6 +104,7 @@ done
 [ -n "${CLAUDE_CONFIG_DIR:-}" ] || fail "CLAUDE_CONFIG_DIR is not set, so the session's job is unknown"
 DIR=$(CDPATH= cd -- "$DIR" && pwd -P)
 . "$(dirname -- "$0")/marker.sh"
+. "$(dirname -- "$0")/worktree.sh"
 . "$(dirname -- "$0")/agents.sh"
 . "$(dirname -- "$0")/settle.sh"
 . "$(dirname -- "$0")/live.sh"
@@ -181,17 +187,35 @@ while [ "$try" -lt "$TRIES" ]; do
         # the other repo, as launch.sh writes them. The repo is the one the
         # launch checked, from DIR's marker or the launch record (#164), so
         # a fetch since cannot repoint it.
-        marker_dist "$DIR" "$ID" "$(dirname -- "$0")/distribution.sh" 2>/dev/null
-        dist=$marker_dist_repo
-        [ "$marker_dist_from" = launch ] ||
-            echo "note no Distribution repo was recorded at $ID's launch, so it was read from origin: ${dist:-none}"
+        # A failed read of origin leaves the repo unknown (#299): the
+        # Project's marker gets no `distribution` line, the form marker.sh
+        # reads as "launch recorded nothing", so a later reader reads
+        # origin again rather than a recorded none.
+        if marker_dist "$DIR" "$ID" "$(dirname -- "$0")/distribution.sh" 2>/dev/null; then
+            dist=$marker_dist_repo dist_known=1
+            [ "$marker_dist_from" = launch ] ||
+                echo "note no Distribution repo was recorded at $ID's launch, so it was read from origin: ${dist:-none}"
+        else
+            dist="" dist_known=""
+            echo "note the Distribution repo of $ID could not be read from origin, so it is not held read-only"
+        fi
         if [ -n "$dist" ]; then
+            # The `project` line names the Project's main checkout, as
+            # launch.sh writes it, whatever folder DIR names (#299).
+            main=$(worktree_main "$DIR" 2>/dev/null) || main=$DIR
             dist_marker=$(marker_path "$dist" 2>/dev/null) &&
-                marker_write "$dist_marker" "$ID" project "$DIR" ||
+                marker_write "$dist_marker" "$ID" project "$main" ||
                 echo "note the marker for $ID was not written in Distribution repo $dist, so it is not held read-only"
         fi
-        marker=$(marker_path "$DIR" 2>/dev/null) &&
-            marker_write "$marker" "$ID" distribution "$dist" ||
+        if marker=$(marker_path "$DIR" 2>/dev/null); then
+            if [ -n "$dist_known" ]; then
+                marker_write "$marker" "$ID" distribution "$dist"
+            else
+                printf '%s\n' "$ID" >"$marker"
+            fi
+        else
+            false
+        fi ||
             echo "note the marker for $ID was not written in $DIR, so the checkout is not held read-only"
         echo "after $resumed_at"
         echo "resumed $ID"
