@@ -329,5 +329,21 @@ cwd /work/project
 reading 108% of zone
 due: background task bsig1 is cut" "$(zwatch)"
 
+# --- a background command the worker waits on is no hang (#295) ----------------
+# The worker started the suite as a background command and waits for its
+# notification; no signing helper runs (ps fails here). Its transcript holds
+# steady past --stall, and the watch goes on to its timeout.
+zone_transcript 90000
+out=$(sh "$scripts/watch.sh" --id c2a368ee --stall 0 --interval 0 --timeout 1 </dev/null 2>&1; echo "rc $?")
+check "background: a command still running is no hang" "working
+cwd /work/project
+rc 124" "$out"
+# Once its notification is written, a steady transcript is a hang again.
+jq -cn '{type: "user", isSidechain: false, origin: {kind: "task-notification"},
+    message: {role: "user", content: "<task-notification>\n<task-id>bsig1</task-id>\n<status>completed</status>\n</task-notification>"}}' \
+    >>"$cfg/projects/-work-project/$wsid.jsonl"
+out=$(sh "$scripts/watch.sh" --id c2a368ee --stall 0 --interval 0 --timeout 1 </dev/null 2>&1 | sed -n 1p)
+check "background: once the command is done, a steady transcript is a hang" "hang" "$out"
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -8,7 +8,11 @@
 #                      entered a worktree or another folder
 #   done               its turn ended; the session is still live
 #   hang               still working, but its transcript has not grown in
-#                      --stall seconds (#58): report it, leave it running
+#                      --stall seconds (#58): report it, leave it running.
+#                      Never while a commit signing helper it started waits
+#                      (#196, below), nor while a background command or
+#                      async agent it started has not finished, as
+#                      background.sh reads them (#295): it waits on those
 #   blocked <what>     waiting on a human: `permission prompt`, `input needed`,
 #                      or `question` when claude agents names no waitingFor:
 #                      the worker asked in plain text (#85)
@@ -139,7 +143,8 @@
 #
 # DIR is the Project folder the worker was launched in. Without it, a working
 # session is working wherever it runs. --stall is how long the transcript
-# may hold steady before a poll reports hang (default 1800); --file never
+# may hold steady before a poll reports hang (default 1800), counted only
+# while no signing helper or background task of the worker's runs; --file never
 # reports it, since it has only one snapshot to look at. --after is the
 # `after` line resume.sh prints: a watch that follows a resume passes it, so
 # the turn that ended before the resume is not read as the resumed one's end
@@ -484,6 +489,15 @@ transcript_size() {
         total=$((total + sz))
     done
     echo "$total"
+}
+
+# background_of <session id>: the background commands and async agents the
+# worker started and has not finished (background.sh), space-separated, or
+# empty when there are none or its transcript cannot be read.
+background_of() {
+    main=$(transcript_of "$1")
+    [ -n "$main" ] || return 0
+    jq -rs "$background_defs"'background_running | unique | join(" ")' "$main" 2>/dev/null
 }
 
 # lock_reason <worktree path>: its "locked" reason in $repo, or empty when
@@ -887,10 +901,13 @@ while :; do
             size=$(transcript_size "$(session_id_of "$list")")
             if [ -z "$size" ]; then
                 stall_size="" stall_since=$now
-            elif [ "$size" != "$stall_size" ] || [ -n "$(signing_wait "$(pid_of "$list")")" ]; then
+            elif [ "$size" != "$stall_size" ] || [ -n "$(signing_wait "$(pid_of "$list")")" ] ||
+                [ -n "$(background_of "$(session_id_of "$list")")" ]; then
                 # A signing helper still waiting holds the transcript
                 # steady: the second watch after a blocked signing
-                # approval waits for it, not a hang (#196).
+                # approval waits for it, not a hang (#196). So does a
+                # background command or async agent the worker started
+                # and waits on, such as the full suite (#295).
                 stall_size=$size stall_since=$now
             elif [ $((now - stall_since)) -ge "$STALL" ]; then
                 out=$(printf '%s\n' "$out" | sed '1s/.*/hang/')
