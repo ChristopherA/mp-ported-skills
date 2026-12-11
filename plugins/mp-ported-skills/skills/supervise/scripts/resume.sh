@@ -192,11 +192,11 @@ while [ "$try" -lt "$TRIES" ]; do
         # reads as "launch recorded nothing", so a later reader reads
         # origin again rather than a recorded none.
         if marker_dist "$DIR" "$ID" "$(dirname -- "$0")/distribution.sh" 2>/dev/null; then
-            dist=$marker_dist_repo dist_known=1
+            dist=$marker_dist_repo dist_key=distribution
             [ "$marker_dist_from" = launch ] ||
                 echo "note no Distribution repo was recorded at $ID's launch, so it was read from origin: ${dist:-none}"
         else
-            dist="" dist_known=""
+            dist="" dist_key=""
             echo "note the Distribution repo of $ID could not be read from origin, so it is not held read-only"
         fi
         if [ -n "$dist" ]; then
@@ -207,15 +207,10 @@ while [ "$try" -lt "$TRIES" ]; do
                 marker_write "$dist_marker" "$ID" project "$main" ||
                 echo "note the marker for $ID was not written in Distribution repo $dist, so it is not held read-only"
         fi
-        if marker=$(marker_path "$DIR" 2>/dev/null); then
-            if [ -n "$dist_known" ]; then
-                marker_write "$marker" "$ID" distribution "$dist"
-            else
-                printf '%s\n' "$ID" >"$marker"
-            fi
-        else
-            false
-        fi ||
+        # With the repo unknown, the key is empty and the marker names the
+        # worker alone (marker.sh).
+        marker=$(marker_path "$DIR" 2>/dev/null) &&
+            marker_write "$marker" "$ID" "$dist_key" "$dist" ||
             echo "note the marker for $ID was not written in $DIR, so the checkout is not held read-only"
         echo "after $resumed_at"
         echo "resumed $ID"

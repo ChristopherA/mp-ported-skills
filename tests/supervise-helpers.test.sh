@@ -242,6 +242,15 @@ marker_write "$work/w2" c2a368ee distribution
 check "marker_write: the id, then the line, read back by marker_field" "c2a368ee 0 /d c2a368ee 0 " \
     "$(marker_holder "$work/w1") $(v=$(marker_field "$work/w1" distribution); echo "$? $v") $(marker_holder "$work/w2") $(v=$(marker_field "$work/w2" distribution); echo "$? $v")"
 check "marker_write: fails when the file cannot be written" "1" "$(marker_write "$work/nodir/m" x distribution 2>/dev/null; echo $?)"
+# With no KEY, the marker names the worker alone: no `distribution` line,
+# which marker_launch_dist reads as a launch that recorded nothing (#299).
+marker_write "$work/w3" c2a368ee
+check "marker_write: with no key, the id alone, with no distribution line" "c2a368ee
+1" "$(command cat "$work/w3"; marker_field "$work/w3" distribution >/dev/null; echo $?)"
+marker_write "$work/w4" c2a368ee "" /ignored
+check "marker_write: with an empty key, the id alone" "c2a368ee" "$(command cat "$work/w4")"
+check "marker_write: with no key, fails when the file cannot be written" "1" \
+    "$(marker_write "$work/nodir/m" x 2>/dev/null; echo $?)"
 
 # --- settle.sh -------------------------------------------------------------
 . "$scripts/settle.sh"

@@ -42,8 +42,11 @@
 # marker_line KEY [VALUE] prints a `KEY VALUE` line, or a bare `KEY` line
 # for an empty VALUE: the form marker_field reads.
 #
-# marker_write FILE ID KEY [VALUE] writes a marker naming worker ID, with
-# one marker_line after it, and fails when FILE cannot be written.
+# marker_write FILE ID [KEY [VALUE]] writes a marker naming worker ID, with
+# one marker_line after it, and fails when FILE cannot be written. With no
+# KEY, or an empty one, it names the worker alone, with no `distribution`
+# line: the form marker_launch_dist reads as a launch that recorded
+# nothing, which resume.sh writes when origin's read failed (#299).
 #
 # marker_record_path DIR ID prints the absolute path of worker ID's launch
 # record in DIR, whether or not it exists, and fails as marker_path does.
@@ -97,7 +100,7 @@ marker_line() {
 }
 
 marker_write() {
-    { printf '%s\n' "$2"; marker_line "$3" "${4:-}"; } >"$1"
+    { printf '%s\n' "$2"; [ -z "${3:-}" ] || marker_line "$3" "${4:-}"; } >"$1"
 }
 
 marker_record_path() {
