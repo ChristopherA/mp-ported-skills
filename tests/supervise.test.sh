@@ -1360,12 +1360,20 @@ not_launched "a linked worktree" "Error: $(linked_why linked-branch); not launch
 check "step: a linked worktree stops before state.sh" \
     "stop: $(linked_why linked-branch)" \
     "$(sh "$scripts/step.sh" "$linked" </dev/null)"
+mc() { # <args...> -- main-checkout.sh's status, stdout and stderr
+    out=$(sh "$scripts/main-checkout.sh" "$@" </dev/null 2>&1); echo "$? $out"
+}
+check "main-checkout: a linked worktree exits 1, saying why" "1 $(linked_why linked-branch)" "$(mc "$linked")"
+check "main-checkout: the main checkout passes, silently" "0 " "$(mc "$project")"
+check "main-checkout: a folder in no repo passes, silently" "0 " "$(mc "$work/not-a-repo")"
+check "main-checkout: no DIR exits 2" "2 Error: usage: main-checkout.sh DIR" "$(mc)"
 mkdir -p "$linked/sub"
 echo x >"$linked/sub/file"
 project_git -C "$linked" add sub
 project_git -C "$linked" commit -m sub
 out=$(launch_dir "$linked/sub" --ticket 56 2>&1); rc=$?
 not_launched "a subfolder of a linked worktree" "Error: $(linked_why linked-branch); not launched"
+check "main-checkout: a subfolder of a linked worktree exits 1, naming its top" "1 $(linked_why linked-branch)" "$(mc "$linked/sub")"
 project_git worktree remove --force "$linked"
 project_git branch -D linked-branch
 # With the main checkout on another branch, a worktree can hold the default
