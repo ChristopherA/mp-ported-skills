@@ -3194,6 +3194,17 @@ c2a368ee no" "$rc $(printf '%s\n' "$out" | head -n 1)
 $(command cat "$dproj_marker") $([ -f "$dist_marker" ] && echo yes || echo no)"
 check "resume dist: a failed origin read does not print it as read: none" "" \
     "$(printf '%s\n' "$out" | grep 'read from origin: none$')"
+# The release reads origin too, for the marker the resume wrote with no
+# distribution line, and a failed read leaves the Distribution repo's
+# marker in place, unknown, not none (#300).
+command rm -f "$dproj_record"
+echo c2a368ee >"$dist_marker"
+out=$(sh "$scripts/release.sh" --dir "$dproj" --id c2a368ee </dev/null 2>&1); rc=$?
+check "release dist: a failed origin read is unknown, its marker left in place" "0 note the Distribution repo of c2a368ee could not be read from origin, so its marker, if any, is left in place
+released c2a368ee yes" "$rc $out $([ -f "$dist_marker" ] && echo yes || echo no)"
+check "release dist: a failed origin read does not print it as read: none" "" \
+    "$(printf '%s\n' "$out" | grep 'read from origin: none$')"
+command rm -f "$dproj_record"
 name_dist '../dist
 '
 clear_markers

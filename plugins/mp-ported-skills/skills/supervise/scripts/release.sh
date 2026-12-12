@@ -17,7 +17,9 @@
 # push.sh holds the repo the launch checked, not what origin names by then.
 # With neither a `distribution` line nor a record, the repo is read with
 # distribution.sh, and a `note` line says so when DIR's marker is there, as
-# one from before the line existed. The Distribution repo's marker is
+# one from before the line existed. When that read fails, the repo is
+# unknown, not none (#300): a `note` line says it could not be read, and no
+# Distribution repo marker is touched. The Distribution repo's marker is
 # removed first when it names ID, and left, with an error, when it names
 # another worker, as DIR's is.
 #
@@ -67,9 +69,15 @@ if dist=$(marker_launch_dist "$DIR" "$ID"); then
 else
     # With no marker either, nothing of the launch is left to keep: the read
     # only finds a Distribution repo marker left behind.
-    dist=$(sh "$(dirname -- "$0")/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null)
-    [ ! -f "$marker" ] ||
-        echo "note no Distribution repo was recorded at $ID's launch, so it was read from origin: ${dist:-none}"
+    # A failed read leaves the repo unknown, not none (#300), so any marker
+    # there is left in place, with a note, whether or not DIR's is there.
+    if dist=$(sh "$(dirname -- "$0")/distribution.sh" --dir "$DIR" </dev/null 2>/dev/null); then
+        [ ! -f "$marker" ] ||
+            echo "note no Distribution repo was recorded at $ID's launch, so it was read from origin: ${dist:-none}"
+    else
+        dist=""
+        echo "note the Distribution repo of $ID could not be read from origin, so its marker, if any, is left in place"
+    fi
 fi
 dist_released=""
 if [ -n "$dist" ] && dist_marker=$(marker_path "$dist" 2>/dev/null) &&
