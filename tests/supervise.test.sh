@@ -2869,8 +2869,13 @@ check "distribution: origin read unchanged after the working-tree checks" "$dist
 # From a linked worktree outside the Project's parent folder, where `../dist`
 # names another folder, a relative path is read from the Project's main
 # checkout, as from the Project folder (#301).
-far_wt="$work/far/away/dproj-far"
-mkdir -p "$work/far/away"
+# The worktree goes in a folder of its own, outside $work, and is removed
+# with it on exit; the resume checks below use it again.
+far_dir=$(mktemp -d)
+far_dir=$(CDPATH= cd -- "$far_dir" && pwd -P)
+trap 'command rm -rf "$work" "$far_dir"' EXIT
+far_wt="$far_dir/away/dproj-far"
+mkdir -p "$far_dir/away"
 dgit "$dproj" worktree add -q --detach "$far_wt" HEAD
 check "distribution: from a linked worktree away from the Project, read from the main checkout" "$dist" \
     "$(sh "$scripts/distribution.sh" --dir "$far_wt" </dev/null 2>&1)"
