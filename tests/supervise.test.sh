@@ -3204,6 +3204,12 @@ check "release dist: a failed origin read is unknown, its marker left in place" 
 released c2a368ee yes" "$rc $out $([ -f "$dist_marker" ] && echo yes || echo no)"
 check "release dist: a failed origin read does not print it as read: none" "" \
     "$(printf '%s\n' "$out" | grep 'read from origin: none$')"
+# With DIR's marker gone too, the failed read still says so: a Distribution
+# repo marker may be left behind.
+command rm -f "$dproj_record"
+out=$(sh "$scripts/release.sh" --dir "$dproj" --id c2a368ee </dev/null 2>&1); rc=$?
+check "release dist: a failed origin read with no marker is unknown, its marker left in place" "0 note the Distribution repo of c2a368ee could not be read from origin, so its marker, if any, is left in place
+no marker in $dproj yes" "$rc $out $([ -f "$dist_marker" ] && echo yes || echo no)"
 command rm -f "$dproj_record"
 name_dist '../dist
 '
