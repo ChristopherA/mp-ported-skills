@@ -186,8 +186,9 @@ classify_helper() {
 
 # classify_main_top <dir>: the top folder of <dir>'s repo's main checkout,
 # resolved, by worktree.sh's worktree_main; fails when <dir> is in no repo.
-# distribution.sh reads a relative path against the folder it is given, so
-# both classify_distribution and classify_close_held hand it this one.
+# It names a repo as distribution.sh prints it, and finds the marker's repo.
+# distribution.sh reads a relative path from the main checkout itself
+# (#301), whatever folder it is given.
 classify_main_top() {
     _cmt=$(classify_helper worktree.sh worktree_main "$1") || return 1
     CDPATH= cd -- "$_cmt" 2>/dev/null && pwd -P
@@ -207,9 +208,10 @@ classify_main_top() {
 # repo is named by its main checkout's top folder, which is what
 # distribution.sh prints, so a push from a linked worktree of the
 # Distribution repo is one too, the marker is read from the repo's main
-# git folder, where launch.sh writes it, and distribution.sh runs on the
-# Project's main checkout, so a session in a linked worktree of the
-# Project finds a relative Distribution path too (#298). The caller sets
+# git folder, where launch.sh writes it, and distribution.sh reads a
+# relative path from the Project's main checkout, so a session in a linked
+# worktree of the Project finds a relative Distribution path too (#298,
+# #301). The caller sets
 # classify_distribution_sh to distribution.sh's path, with marker.sh and
 # worktree.sh beside it, and classify_session; with no distribution.sh
 # this does nothing.
@@ -252,8 +254,9 @@ classify_distribution() {
 # neither holds nor lets through the close (#239); origin and the marker
 # are read as above only when the launch left no `distribution` line.
 # Every marker is read from its repo's main git folder through marker.sh,
-# and distribution.sh runs on the main checkout, so a close is held from a
-# linked worktree of the Project as from its main checkout (#298). The
+# and distribution.sh reads a relative path from the main checkout, so a
+# close is held from a linked worktree of the Project as from its main
+# checkout (#298, #301). The
 # caller sets classify_distribution_sh, with marker.sh and worktree.sh
 # beside it; with no distribution.sh nothing is held.
 classify_close_held() {

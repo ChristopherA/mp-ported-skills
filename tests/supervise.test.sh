@@ -2866,6 +2866,17 @@ out=$(wt_distribution 2>&1); rc=$?
 check "distribution --working-tree: no file prints nothing, with no note" "0 " "$rc $out"
 dgit "$dproj" checkout -- docs
 check "distribution: origin read unchanged after the working-tree checks" "$dist" "$(distribution 2>&1)"
+# From a linked worktree outside the Project's parent folder, where `../dist`
+# names another folder, a relative path is read from the Project's main
+# checkout, as from the Project folder (#301).
+far_wt="$work/far/away/dproj-far"
+mkdir -p "$work/far/away"
+dgit "$dproj" worktree add -q --detach "$far_wt" HEAD
+check "distribution: from a linked worktree away from the Project, read from the main checkout" "$dist" \
+    "$(sh "$scripts/distribution.sh" --dir "$far_wt" </dev/null 2>&1)"
+check "distribution --working-tree: from that worktree, read from the main checkout" "$dist" \
+    "$(sh "$scripts/distribution.sh" --dir "$far_wt" --working-tree </dev/null 2>&1)"
+dgit "$dproj" worktree remove --force "$far_wt"
 
 # launch.sh checks the Distribution repo as it checks the Project.
 dist_marker=$(git -C "$dist" rev-parse --path-format=absolute --git-path mp-supervise-worker)
@@ -3182,6 +3193,18 @@ check "resume dist: no marker and no record reads origin, with a note" "0 note n
 c2a368ee
 project $dproj" "$rc $(printf '%s\n' "$out" | head -n 1)
 $(command cat "$dist_marker")"
+clear_markers
+# The same from a linked worktree away from the Project: origin's relative
+# path is read from the main checkout, so the same repo is held (#301).
+dgit "$dproj" worktree add -q --detach "$far_wt" HEAD
+out=$(resume_dist "$far_wt"); rc=$?
+check "resume dist: from a worktree away from the Project, with no record, origin's repo is held" "0 note no Distribution repo was recorded at c2a368ee's launch, so it was read from origin: $dist
+c2a368ee
+distribution $dist
+c2a368ee
+project $dproj" "$rc $(printf '%s\n' "$out" | head -n 1)
+$(command cat "$dproj_marker" "$dist_marker" 2>/dev/null)"
+dgit "$dproj" worktree remove --force "$far_wt"
 clear_markers
 # When origin cannot be read, the Distribution repo is unknown, not none
 # (#299): a note says so, and the Project's marker gets no distribution

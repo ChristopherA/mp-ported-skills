@@ -4,7 +4,10 @@
 #
 # A Project whose code is committed to a separate repo cloned beside it
 # names that repo in docs/agents/distribution-repo.md, at its repo's top:
-# one line giving its path, relative to that top or absolute. The worker
+# one line giving its path, relative to that top or absolute. A relative
+# path is read from the top of the Project's main checkout (worktree.sh's
+# worktree_main), whatever folder DIR names, so a linked worktree away
+# from the Project reads the same repo as its main checkout (#301). The worker
 # still runs in the Project folder, so `gh` reads the Project's tracker, and
 # edits and commits in the Distribution repo by path.
 #
@@ -27,11 +30,13 @@
 #   distribution.sh --dir DIR [--working-tree]
 #
 # Prints the repo's absolute path (resolved when it exists, joined to the
-# repo's top when it does not, so a caller can name it as missing) and exits
+# main checkout's top when it does not, so a caller can name it as missing) and exits
 # 0; prints nothing and exits 0 when the Project names none. Exits 1 when the
 # committed file holds no path line, or DIR is not a git checkout.
 
 set -u
+
+. "$(dirname -- "$0")/worktree.sh"
 
 DIR=""
 WORKING_TREE=0
@@ -66,9 +71,11 @@ if [ -z "$default" ]; then
 fi
 default=${default:-main}
 
-# The file sits at the repo's top, as supervision.md does, and a relative
-# path is read from there.
+# The file sits at the repo's top, as supervision.md does. A relative path
+# is read from the main checkout's top, not DIR's (#301).
 top=$(git -C "$DIR" rev-parse --show-toplevel)
+main=$(worktree_main "$DIR") && main=$(CDPATH= cd -- "$main" && pwd -P) ||
+    fail "the main checkout of $DIR could not be found"
 where="on origin/$default"
 if [ "$WORKING_TREE" = 1 ]; then
     where="in the working tree"
@@ -90,7 +97,7 @@ case $line in
     /*) path=$line ;;
     '~') path=$HOME ;;
     '~/'*) path="$HOME/${line#\~/}" ;;
-    *) path="$top/$line" ;;
+    *) path="$main/$line" ;;
 esac
 if [ -d "$path" ]; then
     path=$(CDPATH= cd -- "$path" && pwd -P)

@@ -466,10 +466,10 @@ check "held close: the launch's marker is read with the caller's git" \
     "Distribution repo $hdist_real holds 1 commit its upstream lacks" \
     "$(held_in "$outside/hproj-wt" c2a368ee "$outside/failbin:$PATH")"
 command rm -f "$hproj_marker"
-# distribution.sh reads a relative Distribution path against the folder it
-# is given, so the classifier gives it the Project's main checkout: from a
-# linked worktree away from the Project, where `../hdist` names nothing,
-# the repo is still found, with no marker and no worker id (#298).
+# distribution.sh reads a relative Distribution path from the Project's main
+# checkout (#301): from a linked worktree away from the Project, where
+# `../hdist` names nothing, the repo is still found, with no marker and no
+# worker id (#298).
 command rm -f "$(git -C "$hdist" rev-parse --path-format=absolute --git-path mp-supervise-worker)"
 printf '../hdist\n' >"$hproj/docs/agents/distribution-repo.md"
 dgit_in "$hproj" commit -q -am 'dist is ../hdist again'
