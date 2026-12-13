@@ -422,7 +422,10 @@ check "distribution-repo worktree write: exit 0" "0" "$rc"
 check "distribution-repo worktree write: same file as the main checkout" "$main_file" "$(cat "$(dist_file "$wt")" 2>/dev/null)"
 check "distribution-repo worktree write: supervise reads the path" "$real_dist/wt" \
     "$(sh "$plugin/skills/supervise/scripts/distribution.sh" --dir "$wt" --working-tree)"
-setup "$v1" "$p" --project-dir "$wt" distribution-repo write "$dist/wt"
+# A file the main checkout wrote, already in the worktree, names the repo:
+# a relative answer from the worktree is the same one.
+printf '%s\n' "$main_file" > "$(dist_file "$wt")"
+setup "$v1" "$p" --project-dir "$wt" distribution-repo write ../wt
 check "distribution-repo worktree write same: already" "distribution-repo: already names ../wt" "$out"
 setup "$v1" "$p" --project-dir "$wt" report
 check "distribution-repo worktree: report names the path" "    names ../wt" "$(printf '%s\n' "$out" | grep '^    names ')"

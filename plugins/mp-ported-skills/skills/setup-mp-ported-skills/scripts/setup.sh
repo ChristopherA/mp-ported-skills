@@ -136,15 +136,19 @@ supervision_doc_state() { [ -f "$supervision_doc" ] && echo present || echo abse
 dist_top=$(git -C "$proj" rev-parse --show-toplevel 2>/dev/null) || dist_top=""
 dist_doc="$dist_top/docs/agents/distribution-repo.md"
 dist_read="$plugin_root/skills/supervise/scripts/distribution.sh"
-# dist_base: the top folder of the Project's main checkout, resolved, which
+# dist_main: the top folder of the Project's main checkout, resolved, which
 # a relative path is read, written and suggested from, as distribution.sh
 # reads it (#301), whatever folder the Project folder is: from a linked
 # worktree away from the Project, dist_top would name other folders (#302).
+# Empty when the main checkout cannot be found (moved or deleted), where
+# distribution.sh cannot read a relative path either: a relative write is
+# refused and the report suggests nothing. The file itself, and the
+# CLAUDE.md a suggestion reads, stay dist_top's: the working tree changed.
 . "$plugin_root/skills/supervise/scripts/worktree.sh"
-dist_base=""
+dist_main=""
 if [ -n "$dist_top" ]; then
-    dist_base=$(worktree_main "$dist_top" 2>/dev/null) && dist_base=$(CDPATH= cd -- "$dist_base" 2>/dev/null && pwd -P) ||
-        dist_base=$(CDPATH= cd -- "$dist_top" && pwd -P)
+    dist_main=$(worktree_main "$dist_top" 2>/dev/null) && dist_main=$(CDPATH= cd -- "$dist_main" 2>/dev/null && pwd -P) ||
+        dist_main=""
 fi
 distribution_repo_state() { [ -n "$dist_top" ] && [ -f "$dist_doc" ] && echo present || echo absent; }
 # dist_named: the path the working tree's file names, resolved, or nothing.
@@ -154,7 +158,7 @@ dist_named() { sh "$dist_read" --dir "$dist_top" --working-tree 2>/dev/null || t
 # resolved, when it is a git checkout of its own; else prints nothing. A
 # folder inside another repo passes `rev-parse --git-dir`, so compare tops.
 dist_resolve() {
-    case $1 in /*) _p=$1 ;; *) _p="$dist_base/$1" ;; esac
+    case $1 in /*) _p=$1 ;; *) [ -n "$dist_main" ] || return 0; _p="$dist_main/$1" ;; esac
     [ -d "$_p" ] || return 0
     _p=$(CDPATH= cd -- "$_p" && pwd -P)
     [ "$(git -C "$_p" rev-parse --show-toplevel 2>/dev/null)" = "$_p" ] && printf '%s\n' "$_p"
@@ -164,9 +168,10 @@ dist_resolve() {
 # dist_relative <resolved path>: as the file writes it, relative to the
 # main checkout's top when it is beside or below it, else absolute.
 dist_relative() {
-    _parent=$(dirname -- "$dist_base")
+    [ -n "$dist_main" ] || { printf '%s\n' "$1"; return 0; }
+    _parent=$(dirname -- "$dist_main")
     case $1 in
-        "$dist_base"/*) printf '%s\n' "${1#"$dist_base"/}" ;;
+        "$dist_main"/*) printf '%s\n' "${1#"$dist_main"/}" ;;
         "$_parent"/*) printf '../%s\n' "${1#"$_parent"/}" ;;
         *) printf '%s\n' "$1" ;;
     esac
@@ -179,7 +184,8 @@ dist_relative() {
 # a git checkout of its own. The -dev name is the main checkout's, since a
 # linked worktree's folder has a name of its own.
 dist_suggest() {
-    _base=$(basename -- "$dist_base")
+    [ -n "$dist_main" ] || return 0
+    _base=$(basename -- "$dist_main")
     case $_base in
         ?*-dev)
             _r=$(dist_resolve "../${_base%-dev}")
@@ -453,10 +459,12 @@ distribution-repo)
         echo "distribution-repo: removed. With no file, this Project's code lives in this repo, once the removal is committed and pushed."
         exit 0
     fi
+    case $dist_arg in /*) ;; *) [ -n "$dist_main" ] || refuse "  ! the main checkout of $dist_top could not be found, so $dist_arg  cannot be read as a path relative to it; give an absolute path
+" ;; esac
     target=$(dist_resolve "$dist_arg")
-    [ -n "$target" ] || refuse "  ! $dist_arg  is not a git checkout of its own, relative to $dist_base
+    [ -n "$target" ] || refuse "  ! $dist_arg  is not a git checkout of its own, relative to $dist_main
 "
-    [ "$target" != "$(CDPATH= cd -- "$dist_top" && pwd -P)" ] && [ "$target" != "$dist_base" ] || refuse "  ! $dist_arg  is this Project's own repo; with no file, the code lives here
+    [ "$target" != "$(CDPATH= cd -- "$dist_top" && pwd -P)" ] && [ "$target" != "$dist_main" ] || refuse "  ! $dist_arg  is this Project's own repo; with no file, the code lives here
 "
     rel=$(dist_relative "$target")
     if [ -f "$dist_doc" ] && [ "$(dist_named)" = "$target" ]; then
