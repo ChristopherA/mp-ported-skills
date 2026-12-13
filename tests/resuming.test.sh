@@ -707,9 +707,13 @@ command rm -f "$FAKE_GH/deps-54.json"
 issues "$(list "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent)" "$(issue 54 ready-for-agent,parked 1)")"
 printf '[{"number":52,"state":"open"}]' >"$FAKE_GH/deps-54.json"
 command rm -f "$work/gh.log"
-FAKE_GH_LOG="$work/gh.log" run >/dev/null
+out=$(FAKE_GH_LOG="$work/gh.log" run)
 check "queue: case 2, a parked ticket's links are not read" "" "$(grep 'issues/54/dependencies' "$work/gh.log")"
 command rm -f "$FAKE_GH/deps-54.json" "$work/gh.log"
+# That check's FAKE_GH_LOG is set for its own run only: a later run logs nothing.
+run >/dev/null
+check "queue: case 2, the parked check's gh log does not reach later runs" "absent" \
+    "$([ -e "$work/gh.log" ] && echo present || echo absent)"
 
 issues "$(list "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent)")"
 agents "$(list "$(row aa11 stopped null)" "$(row bb22 done null)" "$(row cc33 working 12 /elsewhere)" \
