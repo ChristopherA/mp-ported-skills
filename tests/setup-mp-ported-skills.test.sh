@@ -402,6 +402,34 @@ check "distribution-repo on: exit 2" "2" "$rc"
 setup "$v1" "$p" --project-dir "$dist/app$sfx" supervision-doc write ../app
 check "supervision-doc write with a path: exit 2" "2" "$rc"
 
+# From a linked worktree outside the Project's parent folder (#302), a
+# relative path is read, written and suggested from the main checkout, as
+# distribution.sh reads it: the same suggestion, file and refusals as there.
+mkrepo "$dist/wt$sfx"; mkrepo "$dist/wt"
+git -C "$dist/wt$sfx" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+mkdir -p "$work/away"
+git -C "$dist/wt$sfx" worktree add -q "$work/away/linked" -b linked
+wt="$work/away/linked"
+setup "$v1" "$p" --project-dir "$dist/wt$sfx" report
+main_suggest=$(printf '%s\n' "$out" | grep 'suggested:')
+has "distribution-repo: main checkout suggests its sibling" "suggested: ../wt  (a git checkout beside this -dev folder)" "$main_suggest"
+setup "$v1" "$p" --project-dir "$wt" report
+check "distribution-repo worktree: same suggestion as the main checkout" "$main_suggest" "$(printf '%s\n' "$out" | grep 'suggested:')"
+setup "$v1" "$p" --project-dir "$dist/wt$sfx" distribution-repo write ../wt
+main_file=$(cat "$(dist_file "$dist/wt$sfx")")
+setup "$v1" "$p" --project-dir "$wt" distribution-repo write ../wt
+check "distribution-repo worktree write: exit 0" "0" "$rc"
+check "distribution-repo worktree write: same file as the main checkout" "$main_file" "$(cat "$(dist_file "$wt")" 2>/dev/null)"
+check "distribution-repo worktree write: supervise reads the path" "$real_dist/wt" \
+    "$(sh "$plugin/skills/supervise/scripts/distribution.sh" --dir "$wt" --working-tree)"
+setup "$v1" "$p" --project-dir "$wt" distribution-repo write "$dist/wt"
+check "distribution-repo worktree write same: already" "distribution-repo: already names ../wt" "$out"
+setup "$v1" "$p" --project-dir "$wt" report
+check "distribution-repo worktree: report names the path" "    names ../wt" "$(printf '%s\n' "$out" | grep '^    names ')"
+setup "$v1" "$p" --project-dir "$wt" distribution-repo write .
+check "distribution-repo worktree write the Project itself: exit 1" "1" "$rc"
+has "distribution-repo worktree write the Project itself: says why" "this Project's own repo" "$out"
+
 # --- errors -------------------------------------------------------------------
 p="$work/badjson"; mkdir -p "$p"; printf '{not json\n' > "$p/settings.json"
 setup "$v1" "$p" titles on

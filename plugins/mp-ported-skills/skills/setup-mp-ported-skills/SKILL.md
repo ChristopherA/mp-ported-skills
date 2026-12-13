@@ -40,7 +40,7 @@ sh "${CLAUDE_SKILL_DIR}/scripts/setup.sh" [--project-dir DIR] supervision-doc wr
 sh "${CLAUDE_SKILL_DIR}/scripts/setup.sh" [--project-dir DIR] distribution-repo <write PATH|remove> </dev/null
 ```
 
-For the Distribution repo, `write PATH` takes the path relative to the Project repo's top or absolute, and leaves a file that already names that repo as it is; `remove` is the answer changed to no. A path that is not a git checkout of its own is refused: show the message, and ask for another path or no.
+For the Distribution repo, `write PATH` takes the path relative to the top of the Project repo's main checkout (from a linked worktree too, as `/supervise` reads it) or absolute, and leaves a file that already names that repo as it is; `remove` is the answer changed to no. A path that is not a git checkout of its own is refused: show the message, and ask for another path or no.
 
 Pass only the flags the user said yes to. Exit 1 means it refused and wrote nothing: its `!` lines name what needs a yes and the flag that gives it. Ask that one question, and on a yes run it again with the flag. Show what it prints.
 

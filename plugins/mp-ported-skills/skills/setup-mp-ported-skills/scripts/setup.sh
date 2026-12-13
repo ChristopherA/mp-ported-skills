@@ -136,15 +136,25 @@ supervision_doc_state() { [ -f "$supervision_doc" ] && echo present || echo abse
 dist_top=$(git -C "$proj" rev-parse --show-toplevel 2>/dev/null) || dist_top=""
 dist_doc="$dist_top/docs/agents/distribution-repo.md"
 dist_read="$plugin_root/skills/supervise/scripts/distribution.sh"
+# dist_base: the top folder of the Project's main checkout, resolved, which
+# a relative path is read, written and suggested from, as distribution.sh
+# reads it (#301), whatever folder the Project folder is: from a linked
+# worktree away from the Project, dist_top would name other folders (#302).
+. "$plugin_root/skills/supervise/scripts/worktree.sh"
+dist_base=""
+if [ -n "$dist_top" ]; then
+    dist_base=$(worktree_main "$dist_top" 2>/dev/null) && dist_base=$(CDPATH= cd -- "$dist_base" 2>/dev/null && pwd -P) ||
+        dist_base=$(CDPATH= cd -- "$dist_top" && pwd -P)
+fi
 distribution_repo_state() { [ -n "$dist_top" ] && [ -f "$dist_doc" ] && echo present || echo absent; }
 # dist_named: the path the working tree's file names, resolved, or nothing.
 dist_named() { sh "$dist_read" --dir "$dist_top" --working-tree 2>/dev/null || true; }
 
-# dist_resolve <path>: the path, relative to the Project's top or absolute,
+# dist_resolve <path>: the path, relative to the main checkout's top or absolute,
 # resolved, when it is a git checkout of its own; else prints nothing. A
 # folder inside another repo passes `rev-parse --git-dir`, so compare tops.
 dist_resolve() {
-    case $1 in /*) _p=$1 ;; *) _p="$dist_top/$1" ;; esac
+    case $1 in /*) _p=$1 ;; *) _p="$dist_base/$1" ;; esac
     [ -d "$_p" ] || return 0
     _p=$(CDPATH= cd -- "$_p" && pwd -P)
     [ "$(git -C "$_p" rev-parse --show-toplevel 2>/dev/null)" = "$_p" ] && printf '%s\n' "$_p"
@@ -152,11 +162,11 @@ dist_resolve() {
 }
 
 # dist_relative <resolved path>: as the file writes it, relative to the
-# Project's top when it is beside or below it, else absolute.
+# main checkout's top when it is beside or below it, else absolute.
 dist_relative() {
-    _parent=$(dirname -- "$dist_top")
+    _parent=$(dirname -- "$dist_base")
     case $1 in
-        "$dist_top"/*) printf '%s\n' "${1#"$dist_top"/}" ;;
+        "$dist_base"/*) printf '%s\n' "${1#"$dist_base"/}" ;;
         "$_parent"/*) printf '../%s\n' "${1#"$_parent"/}" ;;
         *) printf '%s\n' "$1" ;;
     esac
@@ -166,9 +176,10 @@ dist_relative() {
 # "<relative path>  (<why>)", or nothing. A -dev folder's sibling without
 # the suffix comes first, then the first `../name` on a CLAUDE.md line that
 # says the code is cloned there or names a distribution repo. Either must be
-# a git checkout of its own.
+# a git checkout of its own. The -dev name is the main checkout's, since a
+# linked worktree's folder has a name of its own.
 dist_suggest() {
-    _base=$(basename -- "$dist_top")
+    _base=$(basename -- "$dist_base")
     case $_base in
         ?*-dev)
             _r=$(dist_resolve "../${_base%-dev}")
@@ -443,9 +454,9 @@ distribution-repo)
         exit 0
     fi
     target=$(dist_resolve "$dist_arg")
-    [ -n "$target" ] || refuse "  ! $dist_arg  is not a git checkout of its own, relative to $dist_top
+    [ -n "$target" ] || refuse "  ! $dist_arg  is not a git checkout of its own, relative to $dist_base
 "
-    [ "$target" != "$(CDPATH= cd -- "$dist_top" && pwd -P)" ] || refuse "  ! $dist_arg  is this Project's own repo; with no file, the code lives here
+    [ "$target" != "$(CDPATH= cd -- "$dist_top" && pwd -P)" ] && [ "$target" != "$dist_base" ] || refuse "  ! $dist_arg  is this Project's own repo; with no file, the code lives here
 "
     rel=$(dist_relative "$target")
     if [ -f "$dist_doc" ] && [ "$(dist_named)" = "$target" ]; then
