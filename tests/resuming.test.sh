@@ -707,7 +707,7 @@ command rm -f "$FAKE_GH/deps-54.json"
 issues "$(list "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent)" "$(issue 54 ready-for-agent,parked 1)")"
 printf '[{"number":52,"state":"open"}]' >"$FAKE_GH/deps-54.json"
 command rm -f "$work/gh.log"
-out=$(FAKE_GH_LOG="$work/gh.log" run)
+(FAKE_GH_LOG="$work/gh.log" run) >/dev/null
 check "queue: case 2, a parked ticket's links are not read" "" "$(grep 'issues/54/dependencies' "$work/gh.log")"
 command rm -f "$FAKE_GH/deps-54.json" "$work/gh.log"
 # That check's FAKE_GH_LOG is set for its own run only: a later run logs nothing.
