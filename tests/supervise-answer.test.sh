@@ -448,6 +448,67 @@ last_says 'Proceed with api#90?'
 run
 not_routine "github: a slugged id is another ticket" "it names a ticket other than #90"
 
+# --- a question still waiting in the job's state.json (#294) ---------------
+# Claude Code writes a pending AskUserQuestion to the transcript only once it
+# is answered, so while it waits the question is in the job's state.json,
+# under block.questions, as job-question.json was recorded from a live
+# session (#272).
+job="$cfg/jobs/9121ff49/state.json"
+job_asks() { # <question> -- job-question.json, asking that question instead
+    mkdir -p "$cfg/jobs/9121ff49"
+    jq --arg q "$1" '.block.questions[0].question = $q | .needs = "answer: \($q) (Yes · …"' \
+        "$agents/job-question.json" >"$job"
+}
+only_prompt() { : | transcript; }
+
+only_prompt
+job_asks 'Proceed with #90?'
+run
+check "job question: a routine confirmation" "0 question Proceed with #90?
+rule ticket
+$(answer_for 'Proceed with #90?' "$confirm")" "$(rc) $(out)"
+
+# The text before the call does not hide it.
+{ said m1 'Reading the ticket.'; said m2 'Plan: move the reader into a helper.'; } | transcript
+run
+check "job question: read over the text before it" "0 rule ticket" "$(rc) $(sed -n 2p "$work/out")"
+
+only_prompt
+mkdir -p "$cfg/jobs/9121ff49"
+cp "$agents/job-question.json" "$job"
+run
+not_routine "job question: the recorded one" \
+    "it is not one the policy decides: only confirming #90 or a granted shared action is"
+check "job question: the recorded one, read" \
+    "question Which storage layout should the release notes use for the archived per-version changelog sections going forward?" \
+    "$(sed -n 1p "$work/out")"
+
+jq '.block.questions += [{"question": "Push after?", "options": []}]' "$agents/job-question.json" >"$job"
+run
+not_routine "job question: two questions" "it asks 2 questions at once"
+
+# A transcript that holds the call is read as today, whatever state.json holds.
+{ said m1 'Reading the ticket.'; asked m2 '[{"question": "Should I call it --overwrite instead?"}]'; } | transcript
+job_asks 'Proceed with #90?'
+run
+not_routine "job question: the transcript's call comes first" \
+    "it is not one the policy decides: only confirming #90 or a granted shared action is"
+check "job question: the transcript's question" "question Should I call it --overwrite instead?" "$(sed -n 1p "$work/out")"
+
+# A needs that is not the job's question, an unreadable state.json or none
+# gives today's result.
+only_prompt
+job_asks 'Proceed with #90?'
+jq '.needs = "permission: Bash git push"' "$job" >"$work/job" && command mv "$work/job" "$job"
+run
+not_routine "job question: needs not an answer" "its last message holds no text and no question"
+printf '{"needs": "answer: Proceed with #90?", "block": ' >"$job"
+run
+not_routine "job question: state.json unreadable" "its last message holds no text and no question"
+command rm -rf "$cfg/jobs"
+run
+not_routine "job question: no state.json" "its last message holds no text and no question"
+
 # --- errors ----------------------------------------------------------------
 last_says 'Proceed with #90?'
 (agents_file=''; run)

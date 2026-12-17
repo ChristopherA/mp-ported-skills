@@ -9,8 +9,9 @@
 # own-repo.sh (whether a path is a repo of its own) (#167), worktree.sh
 # (a linked worktree and its main checkout) (#297) and
 # distribution-repo.sh (a Distribution repo's path checks and state) (#209),
-# github.sh (a repo's GitHub owner/name) (#288) and background.sh (which
-# background tasks a worker started and has not finished) (#248).
+# github.sh (a repo's GitHub owner/name) (#288), background.sh (which
+# background tasks a worker started and has not finished) (#248) and
+# asked.sh (the question a job waits on, from its state.json) (#294).
 #
 # Sources each helper and runs its function against a scratch repo and a
 # fake `claude` first on PATH. The fake logs each call and answers
@@ -803,6 +804,27 @@ check "findings: a live check without --apply" null "$(fm findings_live_check_of
 check "findings: the worker, by its id's start" true "$(fm 'findings_of_worker("c2a3")' '{"session": "c2a368ee-1"}')"
 check "findings: another worker" false "$(fm 'findings_of_worker("0th")' '{"session": "c2a368ee-1"}')"
 check "findings: no session" false "$(fm 'findings_of_worker("c2a3")' '{"session": null}')"
+
+# --- asked.sh (#294) ---------------------------------------------------------
+. "$scripts/asked.sh"
+recorded="$root/tests/fixtures/agents-json/job-question.json"
+aq="$work/asked-state.json"
+check "asked json: the recorded question" \
+    "1 Which storage layout should the release notes use for the archived per-version changelog sections going forward?" \
+    "$(asked_questions_json "$recorded" | jq -r '"\(length) \(.[0].question)"')"
+jq '.needs = "permission: Bash"' "$recorded" >"$aq"
+check "asked json: another needs" "" "$(asked_questions_json "$aq")"
+jq 'del(.needs)' "$recorded" >"$aq"
+check "asked json: no needs" "" "$(asked_questions_json "$aq")"
+jq '.block.questions = []' "$recorded" >"$aq"
+check "asked json: no questions" "" "$(asked_questions_json "$aq")"
+printf '{"needs": "answer: x", "block": ' >"$aq"
+check "asked json: unreadable" "0 " "$(out=$(asked_questions_json "$aq"); echo "$? $out")"
+check "asked json: missing" "0 " "$(out=$(asked_questions_json "$work/none.json"); echo "$? $out")"
+check "asked text: the recorded question" "question:
+Which storage layout should the release notes use for the archived per-version changelog sections going forward?
+- Keep one long CHANGELOG file at the repository root (Recommended)" \
+    "$(asked_questions "$recorded" | sed -n 1,3p)"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

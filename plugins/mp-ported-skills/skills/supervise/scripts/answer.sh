@@ -6,7 +6,10 @@
 # sessionId in any project folder as last-message.sh finds it. The question
 # is, in this order:
 #   - a pending AskUserQuestion call in that message, when it asks exactly
-#     one question;
+#     one question; when the transcript holds none, the one the job's
+#     state.json holds under block.questions while its needs is `answer: `,
+#     since Claude Code writes the call to the transcript only once it is
+#     answered (#294);
 #   - a last line `Waiting on: <command>`, as launch.sh tells a worker to end
 #     on a shared action it believes no grant covers;
 #   - the last sentence of its text, when the text ends on it and holds no
@@ -87,6 +90,7 @@ REF=$(ticket_ref "$TICKET")
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/agents.sh"
 . "$SCRIPT_DIR/transcript.sh"
+. "$SCRIPT_DIR/asked.sh"
 
 not_routine() { printf 'not routine: %s\n' "$1"; exit 2; }
 errors=$(mktemp)
@@ -108,9 +112,14 @@ sid=$(printf '%s' "$agents" | jq -r --arg id "$ID" '
 [ -n "$sid" ] || fail "claude agents lists no background session $ID"
 transcript=$(transcript_of "$sid") || fail "no transcript for worker $ID (session $sid) under $CLAUDE_CONFIG_DIR/projects"
 
+# The questions the job waits on, as a JSON array, or null when it waits on
+# none or its state.json cannot be read.
+pending=$(asked_questions_json "$CLAUDE_CONFIG_DIR/jobs/$ID/state.json")
+[ -n "$pending" ] || pending=null
+
 # One JSON value: the question, the kind it reads as, the action for a grant
 # question, or why it is not routine.
-read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" '
+read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" --argjson pending "$pending" '
     def norm: gsub("[*`_]"; "") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
     # A gh api link of a sub-issue (a POST, or no method with a field, to
     # sub_issues) or reorder (a PATCH to sub_issues/priority), the two forms
@@ -169,7 +178,9 @@ read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" '
     | ($said | last | .value.message.id // null) as $mid
     | [$said[] | select(if $mid == null then . == ($said | last) else .value.message.id == $mid end)
        | .value.message.content[]? | objects] as $blocks
-    | ([$blocks[] | select(.type == "tool_use" and .name == "AskUserQuestion") | .input.questions // []] | last) as $ask
+    # A call the transcript holds comes first; one still waiting is only in
+    # state.json of the job, read into $pending.
+    | ([$blocks[] | select(.type == "tool_use" and .name == "AskUserQuestion") | .input.questions // []] | last // $pending) as $ask
     | ([$blocks[] | select(.type == "text") | .text // empty] | join("\n\n") | sub("[\\s*_]+$"; "")) as $text
     | ([$text | split("\n")[] | select(test("\\S"))] | last // "") as $lastline
     | if $ask != null then

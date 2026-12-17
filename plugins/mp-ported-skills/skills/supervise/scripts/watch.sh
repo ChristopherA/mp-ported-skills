@@ -253,6 +253,7 @@ fail() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 . "$(dirname -- "$0")/background.sh"
 . "$(dirname -- "$0")/records.sh"
 . "$(dirname -- "$0")/ticket.sh"
+. "$(dirname -- "$0")/asked.sh"
 if [ -n "$DIR" ]; then
     [ -d "$DIR" ] || fail "not a directory: $DIR"
     DIR=$(CDPATH= cd -- "$DIR" && pwd -P)
@@ -776,22 +777,6 @@ unsettled() {
     fi
 }
 
-# asked_questions: the question the worker is waiting on through
-# AskUserQuestion, whole, from the job's state.json. Claude Code cuts the
-# job's `needs` line, options and all, but keeps every question under
-# block.questions while it waits (#272). Prints a `question:` block per
-# question: its text, then each option's label after `- ` and its
-# description indented below; nothing when the job holds none.
-asked_questions() {
-    asked_job="$CLAUDE_CONFIG_DIR/jobs/$ID/state.json"
-    [ -f "$asked_job" ] || return 0
-    jq -r '.block.questions? // empty | arrays | .[]
-        | "question\(if .multiSelect == true then " (choose any number)" else "" end):",
-          (.question // ""),
-          (.options // [] | .[] | "- \(.label // "")",
-            (.description // empty | select(. != "") | "  \(.)"))' "$asked_job" 2>/dev/null
-}
-
 # verdict <report lines> <agents json>: the report as it is without
 # --detail; with it, the report and the last message written to DETAIL and
 # the verdict printed, as the header says.
@@ -814,7 +799,7 @@ verdict() {
     # still holds.
     asked=""
     if printf '%s\n' "$1" | grep -q '^needs answer: '; then
-        asked=$(asked_questions)
+        asked=$(asked_questions "$CLAUDE_CONFIG_DIR/jobs/$ID/state.json")
         [ -z "$asked" ] || printf '%s\n' "$asked" >>"$DETAIL"
     fi
     message=""
