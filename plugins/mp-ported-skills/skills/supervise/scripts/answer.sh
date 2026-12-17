@@ -114,12 +114,12 @@ transcript=$(transcript_of "$sid") || fail "no transcript for worker $ID (sessio
 
 # The questions the job waits on, as a JSON array, or null when it waits on
 # none or its state.json cannot be read.
-pending=$(asked_questions_json "$CLAUDE_CONFIG_DIR/jobs/$ID/state.json")
-[ -n "$pending" ] || pending=null
+job_questions=$(asked_questions_json "$CLAUDE_CONFIG_DIR/jobs/$ID/state.json")
+[ -n "$job_questions" ] || job_questions=null
 
 # One JSON value: the question, the kind it reads as, the action for a grant
 # question, or why it is not routine.
-read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" --argjson pending "$pending" '
+read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" --argjson job_questions "$job_questions" '
     def norm: gsub("[*`_]"; "") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
     # A gh api link of a sub-issue (a POST, or no method with a field, to
     # sub_issues) or reorder (a PATCH to sub_issues/priority), the two forms
@@ -179,8 +179,8 @@ read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" --argjson pending "$pending"
     | [$said[] | select(if $mid == null then . == ($said | last) else .value.message.id == $mid end)
        | .value.message.content[]? | objects] as $blocks
     # A call the transcript holds comes first; one still waiting is only in
-    # state.json of the job, read into $pending.
-    | ([$blocks[] | select(.type == "tool_use" and .name == "AskUserQuestion") | .input.questions // []] | last // $pending) as $ask
+    # state.json of the job, read into $job_questions.
+    | ([$blocks[] | select(.type == "tool_use" and .name == "AskUserQuestion") | .input.questions // []] | last // $job_questions) as $ask
     | ([$blocks[] | select(.type == "text") | .text // empty] | join("\n\n") | sub("[\\s*_]+$"; "")) as $text
     | ([$text | split("\n")[] | select(test("\\S"))] | last // "") as $lastline
     | if $ask != null then
