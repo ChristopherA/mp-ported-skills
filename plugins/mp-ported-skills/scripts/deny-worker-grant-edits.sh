@@ -252,17 +252,63 @@ tokens() {
             }
             w = ""; inw = 0
         }
+        # The case statements open in a paren scan (#291), so that the )
+        # ending a case pattern is not read as a closing paren. The same
+        # functions sit in deny-worker-grant-edits.sh and
+        # shared-action-classify.sh. A stack: cp_d[k] the depth case k
+        # opened at, cp_s[k] where it is: subj (its word next), in (the
+        # word in next), pat (a pattern list), body (the commands of an
+        # arm). cp_w is the unquoted word being read and cp_wq whether any
+        # of it was quoted, cp_cmd whether it stands where a command
+        # starts, cp_ps whether a pattern list starts there.
+        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0 }
+        # case_word: the word just ended, at depth dep. A quoted word is
+        # never a reserved word.
+        function case_word(dep,   top, kw) {
+            if (cp_w == "" && !cp_wq) return
+            top = (cp_n && cp_d[cp_n] == dep); kw = (cp_wq ? "" : cp_w)
+            if (top && cp_s[cp_n] == "subj") cp_s[cp_n] = "in"
+            else if (top && cp_s[cp_n] == "in") { if (kw == "in") { cp_s[cp_n] = "pat"; cp_ps = 1 } else cp_n-- }
+            else if (top && cp_s[cp_n] == "pat") { if (cp_ps && kw == "esac") cp_n--; cp_ps = 0 }
+            else if (cp_cmd && kw == "case") { cp_d[++cp_n] = dep; cp_s[cp_n] = "subj" }
+            else if (cp_cmd && kw == "esac" && top && cp_s[cp_n] == "body") cp_n--
+            cp_cmd = (cp_cmd && kw ~ /^(then|do|else|elif|if|while|until|!|[{]|time)$/)
+            cp_w = ""; cp_wq = 0
+        }
+        # case_char: whether c, an unquoted character at depth dep with nx
+        # after it, is a paren that opens or ends a case pattern, and so
+        # does not count. Any other character adds to the word or ends it.
+        function case_char(c, nx, dep,   top) {
+            if (!index(" \t\n;&|()<>", c)) { cp_w = cp_w c; return 0 }
+            case_word(dep)
+            top = (cp_n && cp_d[cp_n] == dep)
+            if (top && cp_s[cp_n] == "pat") {
+                if (c == ")") { cp_s[cp_n] = "body"; cp_cmd = 1; return 1 }
+                if (c == "(" && cp_ps) { cp_ps = 0; return 1 }
+                return 0
+            }
+            if (c == ";" && top && cp_s[cp_n] == "body" && (nx == ";" || nx == "&")) { cp_s[cp_n] = "pat"; cp_ps = 1; cp_cmd = 0; return 0 }
+            if (c == ")") while (cp_n && cp_d[cp_n] >= dep) cp_n--
+            if (index(";&|()\n", c)) cp_cmd = 1
+            return 0
+        }
         # balanced: the text from i, an opening paren, to its closing one,
         # with i left on the closing one. A paren inside quotes or after a
-        # backslash does not count.
+        # backslash does not count, nor one that opens or ends a case
+        # pattern.
         function balanced(   b, depth, bq) {
-            b = ""; depth = 0; bq = ""
+            b = ""; depth = 0; bq = ""; case_reset()
             for (; i <= n; i++) {
                 c = substr(s, i, 1); b = b (c == "\n" ? nl : c)
                 if (bq == sq) { if (c == sq) bq = ""; continue }
-                if (c == "\\" && i < n && bq != sq) { i++; c = substr(s, i, 1); b = b (c == "\n" ? nl : c); continue }
+                if (c == "\\" && i < n && bq != sq) {
+                    i++; c = substr(s, i, 1); b = b (c == "\n" ? nl : c)
+                    if (bq == "" && c != "\n") cp_wq = 1
+                    continue
+                }
                 if (bq == "\"") { if (c == "\"") bq = ""; continue }
-                if (c == sq || c == "\"") { bq = c; continue }
+                if (c == sq || c == "\"") { bq = c; cp_wq = 1; continue }
+                if (depth && case_char(c, substr(s, i + 1, 1), depth)) continue
                 if (c == "(") depth++
                 else if (c == ")" && --depth == 0) break
             }

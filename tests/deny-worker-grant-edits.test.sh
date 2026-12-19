@@ -308,6 +308,47 @@ check "\$(...) in a heredoc with a \\escaped delimiter is data: allowed" "" \
 \$(echo x > $cfg/rules/a.md)
 EOF" "$repo" "$cfg")"
 
+# A case pattern's ) inside a substitution does not close it (#291): the
+# commands in each arm are scanned.
+check "case arm in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto 'echo "$(case x in a) echo x > $CLAUDE_CONFIG_DIR/rules/a.md;; esac)"' "$repo" "$cfg")"
+check "case arm in an unquoted \$(...): deny" "deny" \
+    "$(bdecision 0 auto "v=\$(case x in a) echo x > $cfg/rules/a.md;; esac)" "$repo" "$cfg")"
+check "case arm in a process substitution: deny" "deny" \
+    "$(bdecision 0 auto "cat <(case x in a) echo x > $cfg/rules/a.md;; esac)" "$repo" "$cfg")"
+check "case pattern list a|b) in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case x in a|b) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "case second arm after ;; in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case x in a) :;; b) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "case arm after ;& in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case x in a) :;& b) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "nested case in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case x in a) case y in b) :;; esac; echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "case over lines in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case x in
+  a)
+    echo x > $cfg/rules/a.md
+    ;;
+esac)\"" "$repo" "$cfg")"
+check "case with a (a) pattern in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case x in (a) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "case arms that only read, in \"\$(...)\": allowed" "" \
+    "$(bdecision 0 auto "echo \"\$(case x in a) cat $cfg/rules/a.md;; b|c) ls $cfg/rules;; esac)\" > $job/tmp/o" "$repo" "$cfg")"
+check "the substitution closes after esac: text after it in quotes is data: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$(case x in a) :;; esac) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+check "a case word that is an argument opens no case: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$(echo case x in a) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+check "a quoted case word opens no case: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$('case' x in a) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+# The case functions are the same text in both scanners.
+case_block() { # <file>: its case functions, from their comment to balanced
+    awk '/# The case statements open in a paren scan/ { on = 1 } /# balanced: / { on = 0 } on' "$1"
+}
+case_block "$CLAUDE_PLUGIN_ROOT/scripts/deny-worker-grant-edits.sh" >"$job/tmp/case-hook"
+case_block "$CLAUDE_PLUGIN_ROOT/scripts/shared-action-classify.sh" >"$job/tmp/case-classify"
+if [ -s "$job/tmp/case-hook" ] && cmp -s "$job/tmp/case-hook" "$job/tmp/case-classify"; then same=yes; else same=no; fi
+check "the case functions match in the hook and the classifier" yes "$same"
+
 check "a relative target after a cd: deny" "deny" \
     "$(bdecision 0 auto "cd docs/agents && echo x > supervision.md" "$repo" "$cfg")"
 check "a relative target from a session in the folder: deny" "deny" \

@@ -947,6 +947,32 @@ check "a push after an unclosed quote is refused" "deny" \
     "$(decision 0 auto 'echo "abc; git push')"
 check "a push after a word holding # is refused" "deny" "$(decision 0 auto 'a#b; git push')"
 check "a push in a process substitution is refused" "deny" "$(decision 0 auto 'tee >(git push) < f')"
+# A case pattern's ) inside a substitution does not close it (#291).
+check "a push in a case arm in a substitution is refused" "deny" \
+    "$(decision 0 auto 'echo "$(case x in a|b) git push;; esac)"')"
+check "a push in a case arm in a process substitution is refused" "deny" \
+    "$(decision 0 auto 'tee >(case x in a) git push;; esac) < f')"
+segs_of() { # <command>: command_segments, separators shown as | and @
+    (
+        . "$CLAUDE_PLUGIN_ROOT/scripts/shared-action-classify.sh"
+        command_segments "$1" | tr '\036\035' '|@'
+    )
+}
+check "command_segments: a case arm in \"\$(...)\" is a command of its own" "nofollow
+case|x|in|a
+echo|x|>|f
+esac
+echo|@" "$(segs_of 'echo "$(case x in a) echo x > f;; esac)"')"
+check "command_segments: case arms after ;; and ;& in \$(...)" "nofollow
+case|x|in|a
+:
+b
+echo|x|>|f
+esac
+v=@" "$(segs_of 'v=$(case x in a) :;& b) echo x > f;; esac)')"
+check "command_segments: a case word as an argument opens no case" "nofollow
+echo|case|x|in|a
+echo|@ > f" "$(segs_of 'echo "$(echo case x in a) > f"')"
 check "a push in eval's quoted words is refused" "deny" "$(decision 0 auto "eval 'git push'")"
 check "eval of a substitution is refused" "deny" "$(decision 0 auto 'eval "$(printf %s "git push")"')"
 check "eval's unquoted words are one command" "deny" "$(decision 0 auto 'eval git push origin main')"
