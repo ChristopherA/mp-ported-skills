@@ -159,10 +159,12 @@ distribution_repo_state() { [ -n "$dist_top" ] && [ -f "$dist_doc" ] && echo pre
 # dist_named: the path the working tree's file names, resolved, or nothing.
 dist_named() { sh "$dist_read" --dir "$dist_top" --working-tree 2>/dev/null || true; }
 
+# dist_path <path>: the path as given when absolute, else under the main
+# checkout's top; nothing when that top is unknown.
+dist_path() { case $1 in /*) printf '%s\n' "$1" ;; *) [ -z "$dist_main" ] || printf '%s\n' "$dist_main/$1" ;; esac; }
 # dist_resolve <path>: the path, relative to the main checkout's top or absolute,
 # resolved, when it is a git checkout of its own (own_repo_top); else prints
 # nothing.
-dist_path() { case $1 in /*) printf '%s\n' "$1" ;; *) [ -z "$dist_main" ] || printf '%s\n' "$dist_main/$1" ;; esac; }
 dist_resolve() {
     _p=$(dist_path "$1")
     [ -z "$_p" ] || own_repo_top "$_p" || true
@@ -473,10 +475,11 @@ distribution-repo)
     # the || keeps it running and the reason decides.
     reason=$(distribution_check "$(dist_path "$dist_arg")" "$own" || :)
     if [ -n "$reason" ]; then
+        case $dist_arg in /*) where="" ;; *) where=", relative to $dist_main" ;; esac
         case $reason in
-            missing) refuse "  ! $dist_arg  does not exist, relative to $dist_main
+            missing) refuse "  ! $dist_arg  does not exist$where
 " ;;
-            not-top) refuse "  ! $dist_arg  is not a git checkout of its own, relative to $dist_main
+            not-top) refuse "  ! $dist_arg  is not a git checkout of its own$where
 " ;;
             linked-worktree) refuse "  ! $dist_arg  is a linked worktree; name its repo's main checkout, as /supervise's launch refuses a linked worktree
 " ;;

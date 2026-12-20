@@ -369,6 +369,9 @@ setup "$v1" "$p" --project-dir "$dist/app$sfx" distribution-repo write ../outer/
 check "distribution-repo write folder inside a repo: exit 1" "1" "$rc"
 setup "$v1" "$p" --project-dir "$dist/app$sfx" distribution-repo write ../missing
 check "distribution-repo write missing: exit 1" "1" "$rc"
+has "distribution-repo write missing: says why" "../missing  does not exist, relative to" "$out"
+setup "$v1" "$p" --project-dir "$dist/app$sfx" distribution-repo write "$dist/missing"
+check "distribution-repo write missing absolute: no relative-to" "  ! $dist/missing  does not exist" "$(printf '%s\n' "$out" | grep '^  ! ')"
 setup "$v1" "$p" --project-dir "$dist/app$sfx" distribution-repo write .
 check "distribution-repo write the Project itself: exit 1" "1" "$rc"
 has "distribution-repo write the Project itself: says why" "this Project's own repo" "$out"

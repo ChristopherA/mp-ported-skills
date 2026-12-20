@@ -1,7 +1,7 @@
 #!/bin/sh
-# distribution-repo.sh -- sourced by launch.sh, push.sh and resuming's
-# state.sh: the checks on a Distribution repo's path and the read of its
-# state (#209), and launch.sh's read of whether the profile trusts it (#268), one copy, so /next cannot offer a /supervise that the launch
+# distribution-repo.sh -- sourced by launch.sh, push.sh, resuming's
+# state.sh and setup-mp-ported-skills' setup.sh (#303), among others:
+# the checks on a Distribution repo's path and the read of its state (#209), and launch.sh's read of whether the profile trusts it (#268), one copy, so /next cannot offer a /supervise that the launch
 # then refuses. Each caller reads the path itself (distribution.sh: the
 # launch and the push from origin's docs/agents/distribution-repo.md, the
 # readout from the working tree's) and words each reason its own way. The
