@@ -752,6 +752,13 @@ gap_ticket
 tk_run ticket_set_header "$gap" Closed >/dev/null
 check "ticket_set_header: removes a line past a blank line" "" "$(tk_run ticket_header "$gap" Closed)"
 check "ticket_set_header: one Closed line removed, none left" "0" "$(grep -c '^Closed:' "$gap")"
+printf '# One\n\nStatus: ready-for-agent\n\nBlocked by: 02\n\nNote: body\n' >"$gap"
+tk_run ticket_set_header "$gap" 'Blocked by' >/dev/null
+check "ticket_set_header: a removal past a blank line leaves one blank line" "# One
+
+Status: ready-for-agent
+
+Note: body" "$(command cat "$gap")"
 gap_ticket
 tk_run ticket_set_header "$gap" 'Part of' '01-t' >/dev/null
 check "ticket_set_header: an added line goes after the last header line" "Labels: parked

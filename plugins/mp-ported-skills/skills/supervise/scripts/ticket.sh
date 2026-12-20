@@ -156,13 +156,16 @@ ticket_set_header() {
         match($0, /^[A-Z][A-Za-z -]*:/) && $0 !~ /^##/ {
             k = substr($0, 1, RLENGTH - 1)
             if (k != "Priority" && (ph != "gap" || k ~ ("^(" keys ")$"))) {
-                flush(); ph = "head"
+                # A removed line past a blank line takes the blank lines
+                # after it along, so the ones held before it stand alone.
+                if (k == key && set != 3 && held != "") { dropping = 1; next }
+                flush(); ph = "head"; dropping = 0
                 if (k == key) { put(); next }
                 print; next
             }
         }
         /^[[:space:]]*$/ && ph == "pre" { print; next }
-        /^[[:space:]]*$/ && (ph == "head" || ph == "gap") { ph = "gap"; held = held $0 "\n"; next }
+        /^[[:space:]]*$/ && (ph == "head" || ph == "gap") { ph = "gap"; if (!dropping) held = held $0 "\n"; next }
         { put(); flush(); ph = "rest"; print }
         END { if (ph != "rest") { put(); flush() } }' "$1" >"$ticket_set_tmp" &&
         cat "$ticket_set_tmp" >"$1"
