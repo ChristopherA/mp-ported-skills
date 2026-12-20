@@ -176,6 +176,7 @@ detail $detail" "$(watch)"
 sleep 60 >"$work/bash-7.output" 2>&1 </dev/null &
 holder=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do lsof -t -w -- "$work/bash-7.output" >/dev/null 2>&1 && break; sleep 0.2; done
+check "the test's holder holds bash-7.output" "0" "$(lsof -t -w -- "$work/bash-7.output" >/dev/null 2>&1; echo $?)"
 transcript "The suite passed; its result files show no failure." "$moved"
 check "moved: a process holds its output, so still running" "done
 cwd $repo

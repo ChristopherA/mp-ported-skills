@@ -278,6 +278,7 @@ due" "$(due)"
 sleep 60 >"$work/bbij1.output" 2>&1 </dev/null &
 holder=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do lsof -t -w -- "$work/bbij1.output" >/dev/null 2>&1 && break; sleep 0.2; done
+check "the test's holder holds bbij1.output" "0" "$(lsof -t -w -- "$work/bbij1.output" >/dev/null 2>&1; echo $?)"
 check "due: a moved command whose output is held still runs" "68% of zone
 not due: background task bbij1 is running" "$(due)"
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null

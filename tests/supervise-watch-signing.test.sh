@@ -355,6 +355,7 @@ check "background: a moved command nobody holds the output of is done, so a hang
 sleep 60 >"$work/bsig1.output" 2>&1 </dev/null &
 holder=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do lsof -t -w -- "$work/bsig1.output" >/dev/null 2>&1 && break; sleep 0.2; done
+check "the test's holder holds bsig1.output" "0" "$(lsof -t -w -- "$work/bsig1.output" >/dev/null 2>&1; echo $?)"
 out=$(sh "$scripts/watch.sh" --id c2a368ee --stall 0 --interval 0 --timeout 1 </dev/null 2>&1; echo "rc $?")
 check "background: a moved command whose output is held is no hang" "working
 cwd /work/project

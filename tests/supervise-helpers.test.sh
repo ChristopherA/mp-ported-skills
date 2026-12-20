@@ -866,17 +866,20 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 check "background live: the test's holder holds its file" "1" "$held_seen"
 live_of() { background_live "$1"; }
-check "background live: a file nobody holds is finished" "" \
-    "$(live_of '[{"id":"b1","path":"'"$bgl"'/done.output"}]')"
-check "background live: a file that is gone is finished" "" \
-    "$(live_of '[{"id":"b1","path":"'"$bgl"'/gone.output"}]')"
+# The finished cases expect empty output, so they also check the status: a
+# missing background_live prints nothing too.
+live_rc() { background_live "$1"; echo "rc $?"; }
+check "background live: a file nobody holds is finished" "rc 0" \
+    "$(live_rc '[{"id":"b1","path":"'"$bgl"'/done.output"}]')"
+check "background live: a file that is gone is finished" "rc 0" \
+    "$(live_rc '[{"id":"b1","path":"'"$bgl"'/gone.output"}]')"
 check "background live: a file a process holds is running" "b2" \
     "$(live_of '[{"id":"b2","path":"'"$bgl"'/held.output"}]')"
 check "background live: no recorded file is running" "b3 a1" \
     "$(live_of '[{"id":"b3","path":null},{"id":"a1","path":null}]')"
 check "background live: in order, each once, the finished left out" "b2 b3" \
     "$(live_of '[{"id":"b1","path":"'"$bgl"'/done.output"},{"id":"b2","path":"'"$bgl"'/held.output"},{"id":"b3","path":null},{"id":"b2","path":"'"$bgl"'/held.output"}]')"
-check "background live: none pending" "" "$(live_of '[]')"
+check "background live: none pending" "rc 0" "$(live_rc '[]')"
 kill "$bgl_holder" 2>/dev/null; wait "$bgl_holder" 2>/dev/null
 
 # --- findings-match.sh ---------------------------------------------------------

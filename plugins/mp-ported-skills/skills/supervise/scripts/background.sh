@@ -28,7 +28,8 @@
 #   background_running   the same tasks' ids
 #
 # background_live <pending json>: of background_pending's tasks, the ids of
-# those that may still run, space-separated, in order, each once.
+# those that may still run, space-separated, in order, each once; nothing
+# when none may.
 #
 # Usage:
 #   . "$(dirname -- "$0")/background.sh"
@@ -76,5 +77,5 @@ background_live() {
     done <<EOF
 $background_live_rows
 EOF
-    printf '%s\n' "$background_live_ids"
+    [ -z "$background_live_ids" ] || printf '%s\n' "$background_live_ids"
 }
