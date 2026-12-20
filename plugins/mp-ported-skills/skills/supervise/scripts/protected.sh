@@ -32,8 +32,9 @@
 # plugins/installed_plugins.json names that folder, since an update marks
 # the version it replaces and the catalog then names the new one (#307).
 # A .orphaned_at added to a version folder an install names is reported,
-# and so is every added one when the catalog is missing or cannot be
-# parsed; one removed or rewritten while its folder stays is reported too.
+# and so is every added one when the catalog is missing, cannot be parsed
+# or names no installPath; one removed or rewritten while its folder stays
+# is reported too.
 # Any other file added, changed or removed inside a version folder present
 # both times is reported.
 # The hook guards the whole profile directory; this record watches only the
@@ -73,10 +74,10 @@
 # commit since the record also changed it. When the record is missing or
 # incomplete, or the files cannot be read now, it prints one
 # `note ... not checked` line instead, never nothing. It prints nothing
-# when nothing changed. When the plugin catalog cannot be read and a
-# .orphaned_at was added, it prints, after the change lines and not in
-# place of them (unlike the `note ... not checked` line, which replaces
-# the output), one
+# when nothing changed. When the plugin catalog is missing, cannot be
+# parsed or names no installPath, and a .orphaned_at was added, it prints,
+# after the change lines and not in place of them (unlike the
+# `note ... not checked` line, which replaces the output), one
 #   note the plugin catalog could not be read for <id>, so every added .orphaned_at is reported
 
 protected_project_list() {
@@ -160,15 +161,17 @@ protected_record() {
 # <m>/<p>/<v>) of each version folder that CONFIG's
 # plugins/installed_plugins.json names as installed, at any scope, to OUT.
 # Each installPath has its symlinks resolved and CONFIG stripped from its
-# front; one outside CONFIG names no tag. Fails when the catalog is missing
-# or cannot be parsed.
+# front; one outside CONFIG names no tag. Fails when the catalog is missing,
+# cannot be parsed, or names no installPath (`{}`, or a shape it does not
+# know), so a catalog it cannot use never reads as one naming nothing.
 protected_installed() {
     : >"$2" || return 1
     [ -f "$1/plugins/installed_plugins.json" ] || return 1
     jq -r 'if type != "object" then error("not an object") else . end
         | (.plugins // {}) | if type != "object" then error("no plugins object") else . end
         | .[] | arrays | .[] | objects | .installPath | strings' \
-        "$1/plugins/installed_plugins.json" >"$2.paths" 2>/dev/null || { rm -f "$2.paths"; return 1; }
+        "$1/plugins/installed_plugins.json" >"$2.paths" 2>/dev/null &&
+        grep -q . "$2.paths" || { rm -f "$2.paths"; return 1; }
     protected_cfg_real=$(CDPATH= cd -- "$1" 2>/dev/null && pwd -P) || protected_cfg_real=$1
     while IFS= read -r protected_path; do
         [ -n "$protected_path" ] || continue
@@ -227,7 +230,8 @@ protected_compare() {
     # .orphaned_at (the cache dropping an orphaned version). The .orphaned_at
     # is left out only on a version folder no install in the plugin catalog
     # names (#307): an update marks the version it replaces, and the catalog
-    # then names the new one. With no readable catalog, none is left out.
+    # then names the new one. With no catalog that names an install, none is
+    # left out.
     protected_no_catalog=0
     protected_installed "$protected_cfg" "$protected_tmp/installed" || protected_no_catalog=1
     if ! awk -v no_catalog="$protected_no_catalog" -v installed="$protected_tmp/installed" \

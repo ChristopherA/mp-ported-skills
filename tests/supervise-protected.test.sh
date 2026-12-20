@@ -48,7 +48,10 @@ printf '{}\n' >"$cfg/settings.json"
 printf 'rule\n' >"$cfg/rules/r.md"
 printf 'hook\n' >"$cfg/hooks/h.sh"
 printf 'skill\n' >"$cfg/plugins/cache/m/p/1.0/skills/a.md"
-printf '{}\n' >"$cfg/plugins/installed_plugins.json"
+# The catalog names p@m at 2.0, the version an update installed, so a
+# .orphaned_at on 1.0 is the one that update wrote.
+printf '{"version":2,"plugins":{"p@m":[{"scope":"user","installPath":"%s","version":"2.0"}]}}\n' \
+    "$cfg/plugins/cache/m/p/2.0" >"$cfg/plugins/installed_plugins.json"
 printf 'clone\n' >"$cfg/plugins/marketplaces/m/f"
 printf 't\n' >"$cfg/projects/-x/s.jsonl"
 printf 'm\n' >"$cfg/projects/-x/memory/m.md"
@@ -308,6 +311,20 @@ $catalog_note" "$(cmp_out)"
 fresh
 printf '{"plugins":' >"$cfg/plugins/installed_plugins.json"
 check "with a catalog that is not JSON and no .orphaned_at added, no line" "" "$(cmp_out)"
+
+fresh
+printf '{}\n' >"$cfg/plugins/installed_plugins.json"
+printf '1794877496287' >"$cfg/plugins/cache/m/p/1.0/.orphaned_at"
+check "with an empty catalog, an added .orphaned_at is listed, with the note" \
+    "protected-file added ungranted: $cfg/plugins/cache/m/p/1.0/.orphaned_at
+$catalog_note" "$(cmp_out)"
+
+fresh
+printf '{"plugins":{"p@m":{"installPath":"%s"}}}\n' "$cfg/plugins/cache/m/p/2.0" >"$cfg/plugins/installed_plugins.json"
+printf '1794877496287' >"$cfg/plugins/cache/m/p/1.0/.orphaned_at"
+check "with a catalog of another shape, an added .orphaned_at is listed, with the note" \
+    "protected-file added ungranted: $cfg/plugins/cache/m/p/1.0/.orphaned_at
+$catalog_note" "$(cmp_out)"
 
 # A protected name that is a symlink is followed.
 fresh
