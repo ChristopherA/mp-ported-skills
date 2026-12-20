@@ -38,6 +38,8 @@ Run the full suite before `/code-review` starts its reviewers or after they repo
 
 Run the plain suite and the worker-style suite one after the other, never side by side. Under the load of both, `tests/live-worker-cleanup.test.sh`'s INT checks read exit 1 and `past the signal`, then passed when run alone (#235). A failure seen only in a parallel run is not evidence about the change.
 
+When a suite run passes the Bash tool's 10-minute limit and moves to the background, wait for its `<task-notification>`, which ends your wait when the run ends. A polling loop started to wait for it can outlive the session: in #294 a worker's `until [ -f /dev/null ] && grep -q worker-done ...` never ended, because `/dev/null` is no regular file, and its shell, itself a background task, still held `watch.sh`'s turn end unsettled and ran on for days after the worker stopped. To read the result early, read the run's own output file once.
+
 After any edit to a skill's text (`SKILL.md` or a file beside it), run the whole suite again, not only the tests the change touched. Several test files check a skill's wording phrase by phrase, and they are not the ones named after the script you changed: in #158, a review fix to `loop.md` broke `tests/supervise-relabel-route.test.sh` after the full suite had passed, the touched tests passed again, and the failure was pushed.
 
 A session that continues a ticket from an earlier worker's red test commit checks each failing expectation against the brief before making it green; a failing check is not yet a spec. In #129, one red check expected a queue the brief's own rule could not produce, and only the build showed it; the fixture was rewritten to test what its name said.
