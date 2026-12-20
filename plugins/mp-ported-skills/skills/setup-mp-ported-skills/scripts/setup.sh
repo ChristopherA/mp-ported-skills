@@ -234,7 +234,7 @@ sl_read() {
             [ -f "$SL_STAMP" ] && sl_detail="$sl_detail    scripts/$f  missing
 " ;;
         behind) sl_copy="$sl_copy $f"
-            sl_detail="$sl_detail    scripts/$f  behind this plugin's $SL_VERSION; the next session start updates it, in every project in the profile
+            sl_detail="$sl_detail    scripts/$f  behind this plugin's $SL_VERSION; the next session start that loads the plugin updates it, for every project in the profile
 " ;;
         newer)
             sl_detail="$sl_detail    scripts/$f  from $SL_S_VERSION, later than this plugin's $SL_VERSION
