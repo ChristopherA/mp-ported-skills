@@ -12,7 +12,17 @@
 #                      Never while a commit signing helper it started waits
 #                      (#196, below), nor while a background command or
 #                      async agent it started has not finished, as
-#                      background.sh reads them (#295): it waits on those
+#                      background.sh reads them (#295): it waits on those,
+#                      unless one such command has run past
+#                      --background-limit seconds and the transcript has had
+#                      no new row in that time (#309). Then it reports hang
+#                      with a `background <task> pid <pid> has run <etime> at
+#                      <cpu>% CPU: <command>` line for each process holding
+#                      the command's output file that has run that long,
+#                      found with lsof and ps, and a note that the command is
+#                      the worker's own and the worker was left running. A
+#                      command with no recorded output file, no holder, or no
+#                      lsof or ps to ask is waited on as before
 #   blocked <what>     waiting on a human: `permission prompt`, `input needed`,
 #                      or `question` when claude agents names no waitingFor:
 #                      the worker asked in plain text (#85)
@@ -132,7 +142,7 @@
 # so it adds only the first note.
 #
 # Usage:
-#   watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] [--interval SECONDS] [--timeout SECONDS] [--stall SECONDS]
+#   watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] [--interval SECONDS] [--timeout SECONDS] [--stall SECONDS] [--background-limit SECONDS]
 #       poll while working (and, with --wait-blocked, while blocked as
 #       above); on timeout print the last
 #       one and exit 124
@@ -145,7 +155,11 @@
 # session is working wherever it runs. --stall is how long the transcript
 # may hold steady before a poll reports hang (default 1800), counted only
 # while no signing helper or background task of the worker's runs; --file never
-# reports it, since it has only one snapshot to look at. --after is the
+# reports it, since it has only one snapshot to look at. --background-limit
+# (default 1800) is how long a background command may run, with no new row
+# in the transcript in that time, before a poll reports it as hang (#309);
+# the transcript's age is its newest file's modification time, so a command
+# that ran away before the watch started is reported at its first poll. --after is the
 # `after` line resume.sh prints: a watch that follows a resume passes it, so
 # the turn that ended before the resume is not read as the resumed one's end
 # (#122). With it, a done needs a turn end in the transcript stamped at or
@@ -219,6 +233,7 @@ TICKET_GIVEN=""
 INTERVAL=30
 TIMEOUT=14400
 STALL=1800
+BG_LIMIT=1800
 
 need_value() { [ $# -ge 2 ] || { printf 'Error: %s needs a value\n' "$1" >&2; exit 1; }; }
 while [ $# -gt 0 ]; do
@@ -238,9 +253,10 @@ while [ $# -gt 0 ]; do
         --interval) need_value "$@"; INTERVAL="$2"; shift 2 ;;
         --timeout)  need_value "$@"; TIMEOUT="$2"; shift 2 ;;
         --stall)    need_value "$@"; STALL="$2"; shift 2 ;;
+        --background-limit) need_value "$@"; BG_LIMIT="$2"; shift 2 ;;
         --help)
-            printf 'Usage: watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] [--interval S] [--timeout S] [--stall S] | watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] --file PATH | watch.sh --dir DIR --snapshot\n'
-            printf 'Prints: working, moved, done, blocked signing approval, parked, capture-due, hang, blocked <what>, stopped, gone or unknown <state>; then cwd, reading, needs, helper, after, question, worktree, branch and commit lines.\n'
+            printf 'Usage: watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] [--interval S] [--timeout S] [--stall S] [--background-limit S] | watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] --file PATH | watch.sh --dir DIR --snapshot\n'
+            printf 'Prints: working, moved, done, blocked signing approval, parked, capture-due, hang, blocked <what>, stopped, gone or unknown <state>; then cwd, reading, needs, helper, background, after, question, worktree, branch and commit lines.\n'
             exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 1 ;;
     esac
@@ -289,6 +305,7 @@ fi
 case $INTERVAL in '' | *[!0-9]*) fail "--interval needs whole seconds, not '$INTERVAL'" ;; esac
 case $TIMEOUT in '' | *[!0-9]*) fail "--timeout needs whole seconds, not '$TIMEOUT'" ;; esac
 case $STALL in '' | *[!0-9]*) fail "--stall needs whole seconds, not '$STALL'" ;; esac
+case $BG_LIMIT in '' | *[!0-9]*) fail "--background-limit needs whole seconds, not '$BG_LIMIT'" ;; esac
 case $AFTER in *[!0-9]*) fail "--after needs epoch seconds, not '$AFTER'" ;; esac
 case $HELD in *[!0-9]*) fail "--held needs the pid on a helper line, not '$HELD'" ;; esac
 [ -z "$HELD" ] || [ -n "$ZONE" ] || fail "--held is read only with --zone"
@@ -501,6 +518,63 @@ background_of() {
     main=$(transcript_of "$1")
     [ -n "$main" ] || return 0
     background_live "$(jq -cs "$background_defs"'background_pending | unique_by(.id)' "$main" 2>/dev/null)"
+}
+
+# mtime_of <file>: its modification time in epoch seconds, or nothing.
+mtime_of() {
+    m=$(stat -c %Y -- "$1" 2>/dev/null) || m=$(stat -f %m -- "$1" 2>/dev/null) || m=""
+    case $m in '' | *[!0-9]*) ;; *) echo "$m" ;; esac
+}
+
+# runaway_of <session id> <now>: when the worker's transcript, subagents'
+# included, has had no new row in --background-limit seconds, a `background
+# <task> pid <pid> has run <etime> at <cpu>% CPU: <command>` line for each
+# process holding the output file of a background command it started and
+# has not finished (background.sh) that has run that long too, then a note
+# (#309). Nothing otherwise: a command with no recorded output file, no
+# holder, or no lsof or ps to ask cannot be named, and is waited on (#295).
+runaway_of() {
+    main=$(transcript_of "$1")
+    [ -n "$main" ] || return 0
+    newest=""
+    for t in "$main" "$(transcript_subagents_dir "$main")"/*.jsonl; do
+        [ -f "$t" ] || continue
+        m=$(mtime_of "$t")
+        [ -n "$m" ] || continue
+        [ -n "$newest" ] && [ "$newest" -ge "$m" ] || newest=$m
+    done
+    [ -n "$newest" ] || return 0
+    quiet=$(($2 - newest))
+    [ "$quiet" -ge "$BG_LIMIT" ] || return 0
+    runaway_tab=$(printf '\t')
+    runaway_rows=$(jq -rs "$background_defs"'background_pending | unique_by(.id) | .[]
+        | select(.path) | [.id, .path] | @tsv' "$main" 2>/dev/null)
+    runaway_lines=""
+    while IFS=$runaway_tab read -r runaway_id runaway_path; do
+        [ -n "$runaway_id" ] && [ -e "$runaway_path" ] || continue
+        runaway_pids=$(lsof -t -w -- "$runaway_path" 2>/dev/null | tr -s '\n' ',' | sed 's/^,//; s/,$//')
+        [ -n "$runaway_pids" ] || continue
+        found=$(ps -o pid=,etime=,pcpu=,command= -p "$runaway_pids" </dev/null 2>/dev/null |
+            awk -v id="$runaway_id" -v want=",$runaway_pids," -v limit="$BG_LIMIT" '
+                index(want, "," $1 ",") == 0 { next }
+                {
+                    days = 0; clock = $2
+                    if (split($2, d, "-") == 2) { days = d[1]; clock = d[2] }
+                    n = split(clock, c, ":")
+                    secs = days * 86400 + (n == 3 ? c[1] * 3600 + c[2] * 60 + c[3] : c[1] * 60 + c[2])
+                    if (secs < limit) next
+                    cmd = $0
+                    sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+[^ \t]+[ \t]*/, "", cmd)
+                    printf "background %s pid %s has run %s at %s%% CPU: %s\n", id, $1, $2, $3, substr(cmd, 1, 120)
+                }')
+        [ -z "$found" ] || runaway_lines="${runaway_lines:+$runaway_lines
+}$found"
+    done <<EOF
+$runaway_rows
+EOF
+    [ -n "$runaway_lines" ] || return 0
+    printf '%s\n' "$runaway_lines"
+    printf "note the worker's own background command has run past %ss while its transcript has not grown in %ss; the worker was left running\n" "$BG_LIMIT" "$quiet"
 }
 
 # lock_reason <worktree path>: its "locked" reason in $repo, or empty when
@@ -890,13 +964,24 @@ while :; do
             size=$(transcript_size "$sid")
             if [ -z "$size" ]; then
                 stall_size="" stall_since=$now
-            elif [ "$size" != "$stall_size" ] || [ -n "$(signing_wait "$(pid_of "$list")")" ] ||
-                [ -n "$(background_of "$sid")" ]; then
+            elif [ -n "$(signing_wait "$(pid_of "$list")")" ]; then
                 # A signing helper still waiting holds the transcript
                 # steady: the second watch after a blocked signing
-                # approval waits for it, not a hang (#196). So does a
-                # background command or async agent the worker started
-                # and waits on, such as the full suite (#295).
+                # approval waits for it, not a hang (#196).
+                stall_size=$size stall_since=$now
+            elif [ -n "$(background_of "$sid")" ]; then
+                # So does a background command or async agent the worker
+                # started and waits on, such as the full suite (#295),
+                # unless a command has run past --background-limit with
+                # no new transcript row in that time (#309). That reads
+                # the transcript's age, not the last poll's size, so it
+                # runs from the first poll.
+                stall_size=$size stall_since=$now
+                runaway=$(runaway_of "$sid" "$now")
+                if [ -n "$runaway" ]; then
+                    out=$(printf '%s\n%s\n' "$(printf '%s\n' "$out" | sed '1s/.*/hang/')" "$runaway")
+                fi
+            elif [ "$size" != "$stall_size" ]; then
                 stall_size=$size stall_since=$now
             elif [ $((now - stall_since)) -ge "$STALL" ]; then
                 out=$(printf '%s\n' "$out" | sed '1s/.*/hang/')
