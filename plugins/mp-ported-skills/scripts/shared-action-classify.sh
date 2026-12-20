@@ -600,11 +600,12 @@ command_segments() {
 # command_segments' lines, for the hook and actions.sh (#292).
 # each_segment <fn> <segments> does the same over output command_segments
 # already printed, for a caller that reads its follow line too. fn runs in
-# this shell, with the caller's IFS, set -f, and each_command_line holding
-# the line as printed (its words joined by $classify_rs, an empty last word
+# this shell, with the caller's IFS, under set -f, and each_command_line
+# holding the line as printed (its words joined by $classify_rs, an empty last word
 # kept). fn returns to go on to the next command; a caller that must stop
 # early sets a flag fn checks. Its globals hold one walk at a time, so fn
-# walks again only in a subshell.
+# walks again only in a subshell. The walk ends with set +f, whatever the
+# caller had.
 each_command() {
     each_segment "$1" "$(command_segments "$2")"
 }

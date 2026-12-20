@@ -149,7 +149,7 @@ scan_nested() {
 # scan_command <word>...: one simple command of scan's text, as
 # each_segment hands it over (each_command_line its line), adding the
 # match from the part before it to matches first. Runs with IFS a
-# newline and set -f, as scan sets them.
+# newline, as scan sets it, under each_segment's set -f.
 scan_command() {
     # Every part is scanned, not only up to the first match (#191).
     scan_collect
@@ -359,10 +359,8 @@ scan() {
     follow_cd=""
     [ "${_segs%%"$nl"*}" != follow ] || follow_cd=yes
     IFS=$nl
-    set -f
     each_segment scan_command "$_segs"
     scan_collect
-    set +f
     IFS=$oldIFS
 }
 

@@ -300,11 +300,6 @@ gh_write_words() {
     echo yes
 }
 
-# Each simple command the shell would run from a command is read with
-# each_command, in the classifier the hook shares (#104, #292).
-actions_nl='
-'
-
 # gh_write <command>: whether a command in it is such a gh write, read only
 # where it runs, as the hook reads it.
 gh_write() {
@@ -659,7 +654,7 @@ if [ -n "$sid" ]; then
                 case "$ops" in
                     push\ * | *', push '*)
                         printf '%s\n' "$parts" | grep -qE '^git (push|subtree push|send-pack)' ||
-                            parts="$parts${parts:+$actions_nl}git push$actions_tab-- $ops" ;;
+                            parts="$parts${parts:+$classify_nl}git push$actions_tab-- $ops" ;;
                 esac
                 if [ "$(printf '%s' "$parts" | grep -c '')" -gt 1 ]; then
                     # Each shared part has its own line and citation (#191),
