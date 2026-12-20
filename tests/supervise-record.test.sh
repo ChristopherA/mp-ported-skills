@@ -433,7 +433,8 @@ check "settled: the record counts the capture" "1 capture" "$(field 'captures an
 # worker, and the build's push wait it answered is not a human's (#131).
 check "settled: no wait on a human, no typed message" "none" "$(field 'human interventions' "$out")"
 # The build turn ends on its push wait and takes the one cost-state row; the
-# capture opens a second turn, which no row closes.
+# capture opens a second turn, which no row closes. The split is the same
+# before #252, so this pins it through the shared turn rules.
 check "settled: the record shows two turns and the one push" \
     "  - turn 1, /mattpocock-skills:implement: 2026-09-29T06:01:25Z to 2026-09-29T06:14:24Z (13 min), 5 API calls, 3 by the worker and 2 by its subagents, 443k tokens, \$8.45
   - turn 2, /mp-ported-skills:capturing: 2026-09-29T06:20:00Z to 2026-09-29T06:21:01Z (1 min), 1 API call, 1 by the worker and 0 by its subagents, 101k tokens, cost unknown
@@ -992,6 +993,12 @@ prompt_content '[{"type":"text","text":"with an image"},{"type":"image","source"
 mixed=$(PATH="$work/bin:$PATH" sh "$scripts/record.sh" --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null)
 check "mixed prompt: text beside an image opens a turn labelled by its text" \
     "$(turns_of "$out" | sed 's/^  - turn 4, "typed text"/  - turn 4, "with an image"/')" "$(turns_of "$mixed")"
+check "mixed prompt: it is typed" "5 messages typed into the session" "$(field 'human interventions' "$mixed")"
+# Text beside a tool result is the harness answering a call, not a prompt;
+# this passes on the code before #252 too, and pins that reading.
+prompt_content '[{"type":"tool_result","tool_use_id":"t1","content":"ok"},{"type":"text","text":"with a result"}]'
+mixed=$(PATH="$work/bin:$PATH" sh "$scripts/record.sh" --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null)
+check "tool result prompt: text beside a tool result opens no turn" "7" "$(turns_of "$mixed" | grep -c .)"
 prompt_content '[{"type":"text","text":""}]'
 mixed=$(PATH="$work/bin:$PATH" sh "$scripts/record.sh" --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null)
 check "empty prompt: opens no turn" "7" "$(turns_of "$mixed" | grep -c .)"

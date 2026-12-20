@@ -262,8 +262,9 @@ note() { notes="${notes}- note: $1
 . "$SCRIPT_DIR/findings-match.sh"
 
 # Shared jq definitions: time, size and money as the record prints them, a
-# transcript's API calls, one per request in the order first written (dedupe
-# keeps every other row), the prompt-row and turn-end tests, and watch.sh's
+# transcript's API calls, one per request in the order first written
+# (dedupe_calls drops the repeats and keeps every other row), the prompt-row
+# and turn-end tests, and watch.sh's
 # `asks` (its QUESTION_JQ, kept the same): true for a text whose last
 # non-blank line, less trailing markdown, ends on a question mark, and
 # park.sh's park_question.
@@ -278,12 +279,12 @@ def size: if . >= 1000000 then "\(. / 100000 | round / 10 | tostring | if test("
     elif . >= 1000 then "\(. / 1000 | round)k" else tostring end;
 def money: (. * 100 | round) as $c | "$\($c / 100 | floor).\($c % 100 | tostring | if length < 2 then "0" + . else . end)";
 def is_call: .type == "assistant" and .message.usage != null;
-def dedupe: reduce .[] as $r ({seen: {}, list: []};
+def dedupe_calls: reduce .[] as $r ({seen: {}, list: []};
         if $r | is_call | not then .list += [$r]
         else ($r.requestId // $r.message.id // "") as $k
             | if $k != "" and .seen[$k] then . else .seen[$k] = true | .list += [$r] end end)
     | .list;
-def calls: dedupe | map(select(is_call));
+def calls: dedupe_calls | map(select(is_call));
 # A prompt row: a user row nobody marked meta that is no background
 # agent'"'"'s report (#138).
 def prompt_row: .type == "user" and (.isMeta // false | not) and (.origin.kind? != "task-notification");
@@ -432,7 +433,7 @@ read_worker() {
            # calls and cost-state rows up to the next such prompt. A turn
            # with no calls yet gives way to the next prompt, so a /clear or
            # /plugin before a prompt opens no turn of its own.
-           turns: (reduce ($rows | dedupe)[] as $r ({closed: true, list: []};
+           turns: (reduce ($rows | dedupe_calls)[] as $r ({closed: true, list: []};
                (.list | length - 1) as $n
                | ($r | text) as $t
                | if ($r | prompt_row) and $t != null then
