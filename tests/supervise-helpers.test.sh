@@ -18,8 +18,11 @@
 # `agents --json --all` with the next of the lists agents.1, agents.2, ...
 # in its folder, staying on the last, and fails when FAKE_AGENTS_FAIL is
 # set. With FAKE_AGENTS_HANG=N, its first N such calls print part of a
-# list, ignore TERM, ALRM, HUP and INT, and sleep for 601 seconds. With each list N it writes roster.N, when there is one, as the
-# daemon's roster file, so the roster changes with the list. The
+# list, ignore TERM, ALRM, HUP and INT, and sleep for 601 seconds
+# through hang-sleep, a link to sleep in this run's folder, so the checks
+# count and kill only this run's hung call, never a parallel run's (#250).
+# With each list N it writes roster.N, when there is one, as the daemon's
+# roster file, so the roster changes with the list. The
 # settle-time case runs on a fake `date` and `sleep` (#92). Touches
 # nothing outside its own mktemp directory.
 #
@@ -59,7 +62,7 @@ case "\$*" in
                 echo \$((h + 1)) >"$work/hangs"
                 trap '' TERM ALRM HUP INT
                 printf '[{"partial'
-                sleep 601
+                "$work/hang-sleep" 601
             fi
         fi
         n=\$(command cat "$work/count" 2>/dev/null || echo 0)
@@ -73,6 +76,14 @@ case "\$*" in
 esac
 EOF
 chmod +x "$work/bin/claude"
+ln -s /bin/sleep "$work/hang-sleep"
+# This run's hung calls: how many run, and kill them.
+hung_count() { ps -axo command= | grep -cxF "$work/hang-sleep 601"; }
+hung_kill() {
+    for p in $(ps -axo pid=,command= | awk -v c="$work/hang-sleep 601" '{ p = $1; sub(/^ *[0-9]+ /, ""); if ($0 == c) print p }'); do
+        kill -9 "$p" 2>/dev/null
+    done
+}
 PATH="$work/bin:$PATH"
 [ "$(command -v claude)" = "$work/bin/claude" ] || {
     echo "FAIL the fake claude is not the one found; not running the rest"
@@ -142,7 +153,7 @@ out=$( (export FAKE_AGENTS_HANG=1 MP_AGENTS_TIMEOUT=1; agents_list 2>&1; echo "r
 t1=$(date +%s)
 check "agents list: a hung call returns 124 and prints nothing" "rc=124" "$out"
 check "agents list: a hung call ends within the limit and a second" "yes" "$( [ $((t1 - t0)) -le 2 ] && echo yes || echo "no, $((t1 - t0))s")"
-check "agents list: nothing of the hung call is left running" "0" "$(ps -axo command= | grep -c '^sleep 601$')"
+check "agents list: nothing of the hung call is left running" "0" "$(hung_count)"
 # Stopping the reader (a TERM to the perl parent, as a stopped watch sends)
 # ends the hung call too: it runs in a process group of its own, which a
 # signal to the caller's group does not reach.
@@ -150,12 +161,12 @@ lists '[{"id":"a1"}]'
 (export FAKE_AGENTS_HANG=1 MP_AGENTS_TIMEOUT=30; agents_list >/dev/null 2>&1) &
 reader=$!
 i=0
-while [ "$i" -lt 50 ] && [ "$(ps -axo command= | grep -c '^sleep 601$')" -eq 0 ]; do sleep 0.1; i=$((i + 1)); done
+while [ "$i" -lt 50 ] && [ "$(hung_count)" -eq 0 ]; do sleep 0.1; i=$((i + 1)); done
 pkill -TERM -P "$reader" perl
 wait "$reader"
 sleep 1
-check "agents list: a TERM to the reader ends the hung call" "0" "$(ps -axo command= | grep -c '^sleep 601$')"
-pkill -9 -f '^sleep 601$' 2>/dev/null
+check "agents list: a TERM to the reader ends the hung call" "0" "$(hung_count)"
+hung_kill
 out=$( (export FAKE_AGENTS_HANG=1 MP_AGENTS_TIMEOUT=1; agents_list >/dev/null; agents_list) )
 check "agents list: the call after a hung one answers" '[{"id":"a1"}]' "$out"
 # Every script reads the list through agents_list: a call of its own has

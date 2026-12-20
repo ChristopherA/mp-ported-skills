@@ -711,8 +711,10 @@ case "$1" in
         [ -n "${FAKE_AGENTS_FAIL:-}" ] && { echo "daemon unreachable" >&2; exit 1; }
         # FAKE_AGENTS_HANG=N: the first N reads hang, ignoring every signal
         # but KILL, as a real `claude agents` call did for 14h40m (#240).
+        # The sleep runs through a link in this run's folder, so the check
+        # after it counts only this run's hung read (#250).
         if [ -n "${FAKE_AGENTS_HANG:-}" ] && [ "$n" -le "$FAKE_AGENTS_HANG" ]; then
-            trap '' TERM ALRM HUP INT; printf '[{"partial'; sleep 601
+            trap '' TERM ALRM HUP INT; printf '[{"partial'; "$FAKE_HANG_SLEEP" 601
         fi
         [ -z "${FAKE_GROW:-}" ] || echo '{}' >>"$FAKE_GROW"
         f=$(sed -n "${n}p" "$fake/seq"); [ -n "$f" ] || f=$(tail -n 1 "$fake/seq")
@@ -822,7 +824,8 @@ fi
 # list and --no-chrome, as a live `claude --bg` job recorded them on 2.1.289.
 jq '.respawnFlags = ["--disallowedTools", "EnterWorktree,Artifact,Workflow,ScheduleWakeup,SendFeedback", "--no-chrome", "--settings", "{\"worktree\":{\"bgIsolation\":\"none\"}}"] + .respawnFlags[2:]' \
     "$fixtures/job-state.json" >"$work/job-launched.json"
-export FAKE_DIR="$fake" FAKE_JOB="$work/job-launched.json"
+ln -s /bin/sleep "$work/hang-sleep"
+export FAKE_DIR="$fake" FAKE_JOB="$work/job-launched.json" FAKE_HANG_SLEEP="$work/hang-sleep"
 reset_fake() { command rm -rf "$fake" "$cfg/jobs" "$cfg/daemon"; mkdir -p "$fake"; }
 
 # --- watch.sh polling -----------------------------------------------------
@@ -939,7 +942,7 @@ out=$( (export FAKE_AGENTS_HANG=99 MP_AGENTS_TIMEOUT=1; PATH="$work/bin:$PATH" s
 t1=$(date +%s)
 check "poll: reads hung 3 times in a row exit 1 naming the call" "1 Error: claude agents --json --all did not answer in 1s, 3 times in a row" "$rc $out"
 check "poll: hung reads exit within 3 limits and 2 polls" "yes" "$( [ $((t1 - t0)) -le 7 ] && echo yes || echo "no, $((t1 - t0))s")"
-check "poll: nothing of a hung read is left running" "0" "$(ps -axo command= | grep -c '^sleep 601$')"
+check "poll: nothing of a hung read is left running" "0" "$(ps -axo command= | grep -cxF "$work/hang-sleep 601")"
 
 # --stall (#58): a transcript that never grows across polls is reported as
 # a hang, left running, well before the outer --timeout.
