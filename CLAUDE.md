@@ -194,7 +194,7 @@ A single quote inside a jq filter that the shell holds in single quotes is writt
 
 ## Walking command_segments
 
-A function that walks `command_segments`' lines with `IFS=$classify_rs; set -- $seg` overwrites its own arguments, so it saves the ones it still needs first, or calls `each_command` in `actions.sh`. Text built back from words for a nested scan joins them with `IFS=' '` set around `"$*"`, because `"$*"` joins with IFS's first character. In #104, `push_targets` read its recorded branch as unset after the loop, and the hook's `eval` joined its words with the newline the loop's IFS held, so `eval git push` read as two commands and ran until the review.
+Walk `command_segments`' lines with `each_command` (or `each_segment`, given output already printed) in `shared-action-classify.sh`, the one walker the hook and `actions.sh` share (#292); `tests/deny-shared-actions.test.sh` fails on another loop that sets `IFS=$classify_rs` before a `set --`. The function it runs gets each command's words as its own arguments, in this shell, with the caller's IFS, so a caller that needs its own arguments there hands them over in variables. A loop that splits a line inline with `set --` overwrites its function's arguments instead. Text built back from words for a nested scan joins them with `IFS=' '` set around `"$*"`, because `"$*"` joins with IFS's first character. In #104, `push_targets` read its recorded branch as unset after the loop, and the hook's `eval` joined its words with the newline the loop's IFS held, so `eval git push` read as two commands and ran until the review.
 
 ## Checking a path is a repo
 

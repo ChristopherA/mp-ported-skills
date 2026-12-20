@@ -300,31 +300,8 @@ gh_write_words() {
     echo yes
 }
 
-# each_command <fn> <command>: runs fn on the words of each simple command
-# the shell would run from the command (command_segments, in the classifier
-# the hook shares), printing what each run prints, so a command named only
-# in a heredoc's body or a quoted argument is not read as one (#104).
-each_command() {
-    _ec_fn=$1
-    _ec=$(command_segments "$2")
-    case "$_ec" in
-        *"$actions_nl"*) _ec=${_ec#*"$actions_nl"} ;;
-        *) return 0 ;;
-    esac
-    _ec_ifs=$IFS
-    IFS=$actions_nl
-    set -f
-    for _ec_seg in $_ec; do
-        IFS=$classify_rs
-        # shellcheck disable=SC2086
-        set -- $_ec_seg
-        IFS=$_ec_ifs
-        "$_ec_fn" "$@"
-        IFS=$actions_nl
-    done
-    set +f
-    IFS=$_ec_ifs
-}
+# Each simple command the shell would run from a command is read with
+# each_command, in the classifier the hook shares (#104, #292).
 actions_nl='
 '
 

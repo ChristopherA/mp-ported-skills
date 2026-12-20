@@ -593,6 +593,44 @@ command_segments() {
         awk -v rs="$classify_rs" '{ o = ""; for (k = 1; k <= NF; k++) o = o (k > 1 ? rs : "") $k; if (NF) print o }'
 }
 
+# each_command <fn> <command>: runs fn on the words of each simple command
+# the shell would run from the command (command_segments), in order,
+# printing what each run prints, so a command named only in a heredoc's
+# body or a quoted argument is not read as one (#104). The one walker of
+# command_segments' lines, for the hook and actions.sh (#292).
+# each_segment <fn> <segments> does the same over output command_segments
+# already printed, for a caller that reads its follow line too. fn runs in
+# this shell, with the caller's IFS, set -f, and each_command_line holding
+# the line as printed (its words joined by $classify_rs, an empty last word
+# kept). fn returns to go on to the next command; a caller that must stop
+# early sets a flag fn checks. Its globals hold one walk at a time, so fn
+# walks again only in a subshell.
+each_command() {
+    each_segment "$1" "$(command_segments "$2")"
+}
+each_segment() {
+    _ec_fn=$1
+    _ec=$2
+    case "$_ec" in
+        *"$classify_nl"*) _ec=${_ec#*"$classify_nl"} ;;
+        *) return 0 ;;
+    esac
+    _ec_ifs=$IFS
+    IFS=$classify_nl
+    set -f
+    for each_command_line in $_ec; do
+        IFS=$classify_rs
+        # shellcheck disable=SC2086
+        set -- $each_command_line
+        IFS=$_ec_ifs
+        "$_ec_fn" "$@"
+    done
+    set +f
+    IFS=$_ec_ifs
+}
+classify_nl='
+'
+
 # segment_text <segment>: one of command_segments' lines as one line of
 # text, its words joined by spaces, a word holding anything but plain word
 # characters in single quotes, a newline or tab inside a word shown as a

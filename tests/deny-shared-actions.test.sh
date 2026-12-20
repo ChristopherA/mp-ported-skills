@@ -975,6 +975,35 @@ check "a push in a case arm whose word holds a substitution is refused" "deny" \
 check "command_segments: a case word as an argument opens no case" "nofollow
 echo|case|x|in|a
 echo|@ > f" "$(segs_of 'echo "$(echo case x in a) > f"')"
+# One walker reads command_segments' lines (#292): each_command, in the
+# classifier, runs a function on each simple command's words, with
+# each_command_line set to the line as printed, and the caller's IFS.
+walk_of() { # <command>: each_command's runs, words shown as |, line as @
+    (
+        . "$CLAUDE_PLUGIN_ROOT/scripts/shared-action-classify.sh"
+        show() {
+            printf '%s' "$*" | tr ' ' '|'
+            printf ' %s ifs=%s\n' "$each_command_line" "$IFS" | tr '\036' '@'
+        }
+        IFS=,
+        each_command show "$1"
+    )
+}
+check "each_command: a function per simple command, heredoc body left out" "echo,a|b echo@a b ifs=,
+git,status git@status ifs=," "$(walk_of "$(printf 'echo "a b" <<EOF\ngit push\nEOF\ngit status')")"
+check "each_command: a command with no simple command runs nothing" "" "$(walk_of '')"
+check "each_command: an empty last word stays on the line" "echo echo@ ifs=," "$(walk_of "echo ''")"
+# No other loop splits command_segments' lines: the hook and actions.sh
+# call each_command, and only the classifier sets IFS to classify_rs
+# before a set --.
+split_loops=$(cd "$CLAUDE_PLUGIN_ROOT" && awk '
+    /IFS=\$classify_rs/ { held = FILENAME ":" FNR; next }
+    held != "" && /^[[:space:]]*#/ { next }
+    held != "" && /^[[:space:]]*set -- \$/ { print held }
+    { held = "" }' scripts/*.sh skills/*/scripts/*.sh | grep -v '^scripts/shared-action-classify\.sh:')
+check "only each_command splits command_segments' lines" "" "$split_loops"
+check "actions.sh defines no walker of its own" "" \
+    "$(grep -n '^each_command()' "$CLAUDE_PLUGIN_ROOT/skills/supervise/scripts/actions.sh")"
 check "a push in eval's quoted words is refused" "deny" "$(decision 0 auto "eval 'git push'")"
 check "eval of a substitution is refused" "deny" "$(decision 0 auto 'eval "$(printf %s "git push")"')"
 check "eval's unquoted words are one command" "deny" "$(decision 0 auto 'eval git push origin main')"

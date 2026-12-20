@@ -146,6 +146,207 @@ scan_nested() {
     [ "${follow_cd:-}" != yes ] || [ "${2:-}" != base ] || classify_base=${_sn_base:-$classify_base}
 }
 
+# scan_command <word>...: one simple command of scan's text, as
+# each_segment hands it over (each_command_line its line), adding the
+# match from the part before it to matches first. Runs with IFS a
+# newline and set -f, as scan sets them.
+scan_command() {
+    # Every part is scanned, not only up to the first match (#191).
+    scan_collect
+    scan_part=$each_command_line
+    # A wrapper that finds the program by a PATH of its own (`env -i`,
+    # `command -p`) bypasses worker-bin's git, so a push it runs is
+    # never handed on to the wrapper (#94).
+    seg_bypass=""
+    # Skip words that run what follows them: VAR=value assignments,
+    # shell keywords, and wrappers such as env, command, xargs and
+    # `sh -c`, each past its own flags. Repeats until a word names the
+    # program itself.
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        [A-Za-z_]*=*)
+            # zsh's path and fpath arrays move where git is found.
+            case "${1%%=*}" in path | path+ | fpath | fpath+) push_text_bypass=yes ;; esac
+            shift; continue ;;
+        '{' | '!' | if | then | else | elif | do | while | until) shift; continue ;;
+        esac
+        case "${1##*/}" in
+        env)
+            seg_bypass=yes
+            shift
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                -u | -C | -P) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
+                # -S splits its string into words and runs them, with
+                # the words after it, so the string is scanned as a
+                # command of its own, joined to them by spaces.
+                -S | --split-string) shift; env_split=yes; break ;;
+                -S* | --split-string=*)
+                    _es=${1#-S}; _es=${_es#--split-string=}; shift
+                    set -- "$_es" "$@"; env_split=yes; break ;;
+                -*) shift ;;
+                [A-Za-z_]*=*) shift ;;
+                *) break ;;
+                esac
+            done
+            if [ -n "${env_split:-}" ]; then
+                env_split=""
+                IFS=' '
+                _ev="$*"
+                IFS=$nl
+                case "$_ev" in *"$classify_sub"*) piped=yes ;; esac
+                [ -z "$_ev" ] || scan_nested "$_ev"
+                set --
+            fi
+            ;;
+        command | builtin | exec | time | nohup)
+            shift
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                -a) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
+                -*p*) seg_bypass=yes; shift ;;
+                -*) shift ;;
+                *) break ;;
+                esac
+            done
+            ;;
+        eval)
+            # eval runs its words, joined by spaces, as a command in
+            # this shell. Words built from a substitution are text no
+            # scan can read, so the whole command is checked as well.
+            # What it defines (a function named git) holds after it,
+            # and its scan runs in a subshell, so no later push is
+            # handed on to the wrapper (#94).
+            push_text_bypass=yes
+            shift
+            IFS=' '
+            _ev="$*"
+            IFS=$nl
+            case "$_ev" in *"$classify_sub"*) piped=yes ;; esac
+            [ -z "$_ev" ] || scan_nested "$_ev" base
+            set --
+            ;;
+        nice | timeout | gtimeout)
+            shift
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                -n | -s | -k) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
+                -*) shift ;;
+                [0-9]*) shift ;;
+                *) break ;;
+                esac
+            done
+            ;;
+        xargs)
+            shift
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                -I | -n | -P | -L | -s | -d | -E | -a) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
+                -*) shift ;;
+                *) break ;;
+                esac
+            done
+            ;;
+        sh | bash | zsh | dash | ksh)
+            # `-c` and a here-string run their argument as a command,
+            # scanned on its own; one built from a substitution, or a
+            # shell with no argument, which reads its commands from a
+            # pipe or a heredoc, is checked below against the whole
+            # command; `sh script.sh` runs a file this hook cannot see
+            # into.
+            shell_c=""
+            shift
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                --*) shift ;;
+                -*c*) shell_c=yes; shift ;;
+                -*) shift ;;
+                '<<<') shell_c=yes; shift; break ;;
+                *) break ;;
+                esac
+            done
+            if [ -n "$shell_c" ]; then
+                case "${1:-}" in *"$classify_sub"*) piped=yes ;; esac
+                [ $# -eq 0 ] || scan_nested "$1"
+            elif [ $# -eq 0 ]; then
+                piped=yes
+            fi
+            set --
+            ;;
+        *) break ;;
+        esac
+    done
+    [ $# -gt 0 ] || return 0
+    # Any command but these plain programs could change what the word
+    # `git` runs later in the text (a function named git, hash, alias,
+    # a sourced file, a program by a path of its own), so after one, no
+    # push is handed on to the wrapper (#94).
+    case "$1" in
+    git | cd | mktemp | mkdir | rm | rmdir | touch | echo | printf | ls | cat | pwd | true | false | test | '[' | cp | mv | ln | '}') ;;
+    *) push_text_bypass=yes ;;
+    esac
+    case "${1##*/}" in
+    cd)
+        # A later git runs where cd went (`cd <repo> && git push`), so
+        # the grant is read there (#141), when follow_cd says it can
+        # be. `cd` alone goes home; `cd -` is not followed.
+        shift
+        if [ -z "$follow_cd" ]; then
+            # A cd not followed, to a folder the shell has yet to
+            # expand (`x=$(mktemp -d) && cd "$x"`), leaves a later
+            # push's repo unknown (#94).
+            case "$*" in *'$'* | *'`'* | *"$classify_sub"*) cd_unread=yes ;; esac
+            return 0
+        fi
+        while [ "${1:-}" = -P ] || [ "${1:-}" = -L ] || [ "${1:-}" = -e ]; do shift; done
+        [ "${1:-}" != -- ] || shift
+        case "${1:-}" in
+        '' | '~') classify_base=$HOME ;;
+        -*) ;;
+        /*) classify_base=$1 ;;
+        '~/'*) classify_base="$HOME/${1#\~/}" ;;
+        *) classify_base="$classify_base/$1" ;;
+        esac
+        ;;
+    git-push | git-send-pack)
+        matched="git push"
+        classify_dir=$classify_base
+        ;;
+    git)
+        _git_word=$1
+        shift
+        classify_git "$@"
+        # A push to a path on this machine is no shared action (#94),
+        # and nor, here, is one whose destination cannot be read yet,
+        # such as a remote the same command creates: both are handed on
+        # to worker-bin's git, which reads the destination again when
+        # it runs and refuses anything but a local one. So only a git
+        # that reaches that wrapper is passed: named plainly, not by a
+        # path, not behind env or `command -p`, not in a command that
+        # names PATH or a GIT_ variable, and not after any command but
+        # a short list of plain programs (push_text_bypass).
+        # MP_DENY_SHARED_ACTIONS_NO_PASS_ON, set by actions.sh's probe
+        # of whether a past command was a shared action, skips this:
+        # passing a push on is a deferral to the wrapper, not a finding
+        # that it was local, and the variable only makes this hook
+        # refuse more.
+        if [ "$matched" = "git push" ] && [ "$_git_word" = git ] &&
+            [ -z "$seg_bypass" ] && [ -z "$push_text_bypass" ] &&
+            [ -z "${MP_DENY_SHARED_ACTIONS_NO_PASS_ON:-}" ]; then
+            classify_push_where "$@"
+            [ -z "$cd_unread" ] || classify_push_where=unresolved
+            case "$classify_push_where" in
+            local | unresolved) matched="" ;;
+            esac
+        fi
+        ;;
+    gh)
+        shift
+        classify_gh "$@"
+        ;;
+    esac
+}
+
 # scan <text>: adds to matches each refused form a command in text runs,
 # and sets piped when a shell in it reads commands this scan cannot see,
 # checked below against the whole command.
@@ -157,210 +358,9 @@ scan() {
     # `(cd ../proj); git push` would read another repo's grant.
     follow_cd=""
     [ "${_segs%%"$nl"*}" != follow ] || follow_cd=yes
-    _segs=${_segs#*"$nl"}
-    case "$_segs" in follow | nofollow) _segs="" ;; esac
     IFS=$nl
     set -f
-    for seg in $_segs; do
-        # Every part is scanned, not only up to the first match (#191).
-        scan_collect
-        scan_part=$seg
-        IFS=$classify_rs
-        # shellcheck disable=SC2086
-        set -- $seg
-        IFS=$nl
-        # A wrapper that finds the program by a PATH of its own (`env -i`,
-        # `command -p`) bypasses worker-bin's git, so a push it runs is
-        # never handed on to the wrapper (#94).
-        seg_bypass=""
-        # Skip words that run what follows them: VAR=value assignments,
-        # shell keywords, and wrappers such as env, command, xargs and
-        # `sh -c`, each past its own flags. Repeats until a word names the
-        # program itself.
-        while [ $# -gt 0 ]; do
-            case "$1" in
-            [A-Za-z_]*=*)
-                # zsh's path and fpath arrays move where git is found.
-                case "${1%%=*}" in path | path+ | fpath | fpath+) push_text_bypass=yes ;; esac
-                shift; continue ;;
-            '{' | '!' | if | then | else | elif | do | while | until) shift; continue ;;
-            esac
-            case "${1##*/}" in
-            env)
-                seg_bypass=yes
-                shift
-                while [ $# -gt 0 ]; do
-                    case "$1" in
-                    -u | -C | -P) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
-                    # -S splits its string into words and runs them, with
-                    # the words after it, so the string is scanned as a
-                    # command of its own, joined to them by spaces.
-                    -S | --split-string) shift; env_split=yes; break ;;
-                    -S* | --split-string=*)
-                        _es=${1#-S}; _es=${_es#--split-string=}; shift
-                        set -- "$_es" "$@"; env_split=yes; break ;;
-                    -*) shift ;;
-                    [A-Za-z_]*=*) shift ;;
-                    *) break ;;
-                    esac
-                done
-                if [ -n "${env_split:-}" ]; then
-                    env_split=""
-                    IFS=' '
-                    _ev="$*"
-                    IFS=$nl
-                    case "$_ev" in *"$classify_sub"*) piped=yes ;; esac
-                    [ -z "$_ev" ] || scan_nested "$_ev"
-                    set --
-                fi
-                ;;
-            command | builtin | exec | time | nohup)
-                shift
-                while [ $# -gt 0 ]; do
-                    case "$1" in
-                    -a) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
-                    -*p*) seg_bypass=yes; shift ;;
-                    -*) shift ;;
-                    *) break ;;
-                    esac
-                done
-                ;;
-            eval)
-                # eval runs its words, joined by spaces, as a command in
-                # this shell. Words built from a substitution are text no
-                # scan can read, so the whole command is checked as well.
-                # What it defines (a function named git) holds after it,
-                # and its scan runs in a subshell, so no later push is
-                # handed on to the wrapper (#94).
-                push_text_bypass=yes
-                shift
-                IFS=' '
-                _ev="$*"
-                IFS=$nl
-                case "$_ev" in *"$classify_sub"*) piped=yes ;; esac
-                [ -z "$_ev" ] || scan_nested "$_ev" base
-                set --
-                ;;
-            nice | timeout | gtimeout)
-                shift
-                while [ $# -gt 0 ]; do
-                    case "$1" in
-                    -n | -s | -k) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
-                    -*) shift ;;
-                    [0-9]*) shift ;;
-                    *) break ;;
-                    esac
-                done
-                ;;
-            xargs)
-                shift
-                while [ $# -gt 0 ]; do
-                    case "$1" in
-                    -I | -n | -P | -L | -s | -d | -E | -a) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
-                    -*) shift ;;
-                    *) break ;;
-                    esac
-                done
-                ;;
-            sh | bash | zsh | dash | ksh)
-                # `-c` and a here-string run their argument as a command,
-                # scanned on its own; one built from a substitution, or a
-                # shell with no argument, which reads its commands from a
-                # pipe or a heredoc, is checked below against the whole
-                # command; `sh script.sh` runs a file this hook cannot see
-                # into.
-                shell_c=""
-                shift
-                while [ $# -gt 0 ]; do
-                    case "$1" in
-                    --*) shift ;;
-                    -*c*) shell_c=yes; shift ;;
-                    -*) shift ;;
-                    '<<<') shell_c=yes; shift; break ;;
-                    *) break ;;
-                    esac
-                done
-                if [ -n "$shell_c" ]; then
-                    case "${1:-}" in *"$classify_sub"*) piped=yes ;; esac
-                    [ $# -eq 0 ] || scan_nested "$1"
-                elif [ $# -eq 0 ]; then
-                    piped=yes
-                fi
-                set --
-                ;;
-            *) break ;;
-            esac
-        done
-        [ $# -gt 0 ] || continue
-        # Any command but these plain programs could change what the word
-        # `git` runs later in the text (a function named git, hash, alias,
-        # a sourced file, a program by a path of its own), so after one, no
-        # push is handed on to the wrapper (#94).
-        case "$1" in
-        git | cd | mktemp | mkdir | rm | rmdir | touch | echo | printf | ls | cat | pwd | true | false | test | '[' | cp | mv | ln | '}') ;;
-        *) push_text_bypass=yes ;;
-        esac
-        case "${1##*/}" in
-        cd)
-            # A later git runs where cd went (`cd <repo> && git push`), so
-            # the grant is read there (#141), when follow_cd says it can
-            # be. `cd` alone goes home; `cd -` is not followed.
-            shift
-            if [ -z "$follow_cd" ]; then
-                # A cd not followed, to a folder the shell has yet to
-                # expand (`x=$(mktemp -d) && cd "$x"`), leaves a later
-                # push's repo unknown (#94).
-                case "$*" in *'$'* | *'`'* | *"$classify_sub"*) cd_unread=yes ;; esac
-                continue
-            fi
-            while [ "${1:-}" = -P ] || [ "${1:-}" = -L ] || [ "${1:-}" = -e ]; do shift; done
-            [ "${1:-}" != -- ] || shift
-            case "${1:-}" in
-            '' | '~') classify_base=$HOME ;;
-            -*) ;;
-            /*) classify_base=$1 ;;
-            '~/'*) classify_base="$HOME/${1#\~/}" ;;
-            *) classify_base="$classify_base/$1" ;;
-            esac
-            ;;
-        git-push | git-send-pack)
-            matched="git push"
-            classify_dir=$classify_base
-            ;;
-        git)
-            _git_word=$1
-            shift
-            classify_git "$@"
-            # A push to a path on this machine is no shared action (#94),
-            # and nor, here, is one whose destination cannot be read yet,
-            # such as a remote the same command creates: both are handed on
-            # to worker-bin's git, which reads the destination again when
-            # it runs and refuses anything but a local one. So only a git
-            # that reaches that wrapper is passed: named plainly, not by a
-            # path, not behind env or `command -p`, not in a command that
-            # names PATH or a GIT_ variable, and not after any command but
-            # a short list of plain programs (push_text_bypass).
-            # MP_DENY_SHARED_ACTIONS_NO_PASS_ON, set by actions.sh's probe
-            # of whether a past command was a shared action, skips this:
-            # passing a push on is a deferral to the wrapper, not a finding
-            # that it was local, and the variable only makes this hook
-            # refuse more.
-            if [ "$matched" = "git push" ] && [ "$_git_word" = git ] &&
-                [ -z "$seg_bypass" ] && [ -z "$push_text_bypass" ] &&
-                [ -z "${MP_DENY_SHARED_ACTIONS_NO_PASS_ON:-}" ]; then
-                classify_push_where "$@"
-                [ -z "$cd_unread" ] || classify_push_where=unresolved
-                case "$classify_push_where" in
-                local | unresolved) matched="" ;;
-                esac
-            fi
-            ;;
-        gh)
-            shift
-            classify_gh "$@"
-            ;;
-        esac
-    done
+    each_segment scan_command "$_segs"
     scan_collect
     set +f
     IFS=$oldIFS
@@ -396,6 +396,52 @@ if [ -n "$piped" ]; then
 fi
 
 [ -n "$matches" ] || exit 0
+
+# refine_walk <fn>: runs fn on the words after the first gh of each simple
+# command in refine_text (each_command), with IFS a newline as the scan
+# reads parts, until fn sets refine_done.
+refine_walk() {
+    refine_fn=$1
+    refine_done=""
+    IFS=$nl
+    each_command refine_gh_part "$refine_text"
+    IFS=$oldIFS
+}
+refine_gh_part() {
+    [ -z "$refine_done" ] || return 0
+    while [ $# -gt 0 ] && [ "${1##*/}" != gh ]; do shift; done
+    [ $# -gt 0 ] || return 0
+    shift
+    "$refine_fn" "$@"
+}
+
+# refine_edit_part <args after gh>: one gh part for the gh issue edit pass
+# below. The first part whose name differs from first stops the walk.
+refine_edit_part() {
+    matched=""
+    classify_gh "$@"
+    case "$matched" in
+    "$first") ;;
+    # The other granted name: labels in one edit and a link in another are
+    # the label family beside another, which no one grant covers.
+    "gh issue edit (label)" | "gh issue edit (sub-issue link)")
+        matched="gh issue edit (label and other fields)"
+        refine_done=yes
+        ;;
+    "gh issue edit"*) refine_done=yes ;;
+    esac
+}
+
+# refine_create_part <args after gh>: one gh part for the gh issue create
+# pass below, keeping in first the form that needs the most.
+refine_create_part() {
+    matched=""
+    classify_gh "$@"
+    case "$matched" in
+    "gh issue create (blocked-by link)") first=$matched; refine_done=yes ;;
+    "gh issue create (sub-issue link)") first=$matched ;;
+    esac
+}
 
 # refine <text>: names matched, one part's form, as its grant is looked up,
 # from what the scan alone could not tell, read in text: the part's own
@@ -435,35 +481,7 @@ case "$matched" in
     # classify_gh decides from the words after its gh, so the hook and the
     # wrappers share one rule for another field (`-tT` included).
     first=$matched
-    parts=$(command_segments "$refine_text" | sed 1d)
-    IFS='
-'
-    set -f
-    for part in $parts; do
-        IFS=$classify_rs
-        # shellcheck disable=SC2086
-        set -- $part
-        IFS='
-'
-        while [ $# -gt 0 ] && [ "${1##*/}" != gh ]; do shift; done
-        [ $# -gt 0 ] || continue
-        shift
-        matched=""
-        classify_gh "$@"
-        case "$matched" in
-        "$first") ;;
-        # The other granted name: labels in one edit and a link in
-        # another are the label family beside another, which no one grant
-        # covers.
-        "gh issue edit (label)" | "gh issue edit (sub-issue link)")
-            matched="gh issue edit (label and other fields)"
-            break
-            ;;
-        "gh issue edit"*) break ;;
-        esac
-    done
-    set +f
-    IFS=$oldIFS
+    refine_walk refine_edit_part
     case "$matched" in
     "gh issue edit"*) ;;
     *) matched=$first ;;
@@ -478,28 +496,7 @@ esac
 case "$matched" in
 "gh issue create" | "gh issue create (sub-issue link)")
     first=$matched
-    parts=$(command_segments "$refine_text" | sed 1d)
-    IFS='
-'
-    set -f
-    for part in $parts; do
-        IFS=$classify_rs
-        # shellcheck disable=SC2086
-        set -- $part
-        IFS='
-'
-        while [ $# -gt 0 ] && [ "${1##*/}" != gh ]; do shift; done
-        [ $# -gt 0 ] || continue
-        shift
-        matched=""
-        classify_gh "$@"
-        case "$matched" in
-        "gh issue create (blocked-by link)") first=$matched; break ;;
-        "gh issue create (sub-issue link)") first=$matched ;;
-        esac
-    done
-    set +f
-    IFS=$oldIFS
+    refine_walk refine_create_part
     matched=$first
     ;;
 esac
