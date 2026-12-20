@@ -432,9 +432,13 @@ check "settled: the record counts the capture" "1 capture" "$(field 'captures an
 # The capture follow-up is the supervisor's, not a message typed into the
 # worker, and the build's push wait it answered is not a human's (#131).
 check "settled: no wait on a human, no typed message" "none" "$(field 'human interventions' "$out")"
-check "settled: the record shows the one push" \
-    "  - branch origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits" \
-    "$(printf '%s\n' "$out" | grep '^  - ' | grep -v '^  - turn ')"
+# The build turn ends on its push wait and takes the one cost-state row; the
+# capture opens a second turn, which no row closes.
+check "settled: the record shows two turns and the one push" \
+    "  - turn 1, /mattpocock-skills:implement: 2026-09-29T06:01:25Z to 2026-09-29T06:14:24Z (13 min), 5 API calls, 3 by the worker and 2 by its subagents, 443k tokens, \$8.45
+  - turn 2, /mp-ported-skills:capturing: 2026-09-29T06:20:00Z to 2026-09-29T06:21:01Z (1 min), 1 API call, 1 by the worker and 0 by its subagents, 101k tokens, cost unknown
+  - branch origin/main pushed by the supervisor on the maintainer's approval: holds the worker's commits" \
+    "$(printf '%s\n' "$out" | grep '^  - ')"
 check "settled: the outcome holds both commits" "2 commits after $(git -C "$settled" rev-parse --short "$settled_start"), ticket #56 CLOSED" \
     "$(field outcome "$out")"
 
@@ -975,6 +979,25 @@ mid=$(PATH="$work/bin:$PATH" sh "$scripts/record.sh" --session "$hand" --dir "$r
 check "absorbed: an agent's report mid-turn is not typed" "5 messages typed into the session" \
     "$(field 'human interventions' "$mid")"
 check "absorbed: an agent's report opens no turn" "$(turns_of "$out")" "$(turns_of "$mid")"
+
+# Turn 4's prompt (20:31:28) given other content (#252): a pasted image beside
+# its text is still a prompt, labelled by its text; a text block left empty
+# is none, and its calls join the turn before it.
+prompt_content() { # <content json> -- hand-run.jsonl with turn 4's prompt holding that content
+    jq -c --argjson c "$1" 'if .timestamp == "2026-09-25T20:31:28.917Z" and .type == "user"
+        then .message.content = $c else . end' \
+        "$root/tests/fixtures/transcripts/hand-run.jsonl" >"$cfg/projects/-work-project/$hand.jsonl"
+}
+prompt_content '[{"type":"text","text":"with an image"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]'
+mixed=$(PATH="$work/bin:$PATH" sh "$scripts/record.sh" --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null)
+check "mixed prompt: text beside an image opens a turn labelled by its text" \
+    "$(turns_of "$out" | sed 's/^  - turn 4, "typed text"/  - turn 4, "with an image"/')" "$(turns_of "$mixed")"
+prompt_content '[{"type":"text","text":""}]'
+mixed=$(PATH="$work/bin:$PATH" sh "$scripts/record.sh" --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null)
+check "empty prompt: opens no turn" "7" "$(turns_of "$mixed" | grep -c .)"
+check "empty prompt: its calls join the turn before it" \
+    '  - turn 3, "typed text": 2026-09-25T20:20:34Z to 2026-09-25T20:31:44Z (11 min), 9 API calls, 9 by the session and 0 by its subagents, 637k tokens, cost unknown' \
+    "$(turns_of "$mixed" | sed -n 3p)"
 command cp "$root/tests/fixtures/transcripts/hand-run.jsonl" "$cfg/projects/-work-project/$hand.jsonl"
 
 sh "$scripts/record.sh" --id c2a368ee --session "$hand" --dir "$repo" --start "$start" --ticket 56 </dev/null >/dev/null 2>&1

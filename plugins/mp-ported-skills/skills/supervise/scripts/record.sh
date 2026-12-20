@@ -262,9 +262,10 @@ note() { notes="${notes}- note: $1
 . "$SCRIPT_DIR/findings-match.sh"
 
 # Shared jq definitions: time, size and money as the record prints them, a
-# transcript's API calls, one per request in the order first written, and
-# watch.sh's `asks` (its QUESTION_JQ, kept the same): true for a text whose
-# last non-blank line, less trailing markdown, ends on a question mark, and
+# transcript's API calls, one per request in the order first written (dedupe
+# keeps every other row), the prompt-row and turn-end tests, and watch.sh's
+# `asks` (its QUESTION_JQ, kept the same): true for a text whose last
+# non-blank line, less trailing markdown, ends on a question mark, and
 # park.sh's park_question.
 defs='
 def asks: [splits("\n") | sub("[\\s`*_\")]+$"; "") | select(. != "")] | last // "" | endswith("?");
@@ -276,11 +277,20 @@ def span: (. / 60 | round) as $m
 def size: if . >= 1000000 then "\(. / 100000 | round / 10 | tostring | if test("\\.") then . else . + ".0" end)M"
     elif . >= 1000 then "\(. / 1000 | round)k" else tostring end;
 def money: (. * 100 | round) as $c | "$\($c / 100 | floor).\($c % 100 | tostring | if length < 2 then "0" + . else . end)";
-def calls: [.[] | select(.type == "assistant" and .message.usage != null)]
-    | reduce .[] as $r ({seen: {}, list: []};
-        ($r.requestId // $r.message.id // "") as $k
-        | if $k != "" and .seen[$k] then . else .seen[$k] = true | .list += [$r] end)
+def is_call: .type == "assistant" and .message.usage != null;
+def dedupe: reduce .[] as $r ({seen: {}, list: []};
+        if $r | is_call | not then .list += [$r]
+        else ($r.requestId // $r.message.id // "") as $k
+            | if $k != "" and .seen[$k] then . else .seen[$k] = true | .list += [$r] end end)
     | .list;
+def calls: dedupe | map(select(is_call));
+# A prompt row: a user row nobody marked meta that is no background
+# agent'"'"'s report (#138).
+def prompt_row: .type == "user" and (.isMeta // false | not) and (.origin.kind? != "task-notification");
+def turn_row: .type == "system" and .subtype == "turn_duration";
+# A turn end with no background agents pending, whose reports would start
+# the next turn.
+def turn_end: turn_row and (.pendingBackgroundAgentCount // 0) == 0;
 def context: .message.usage | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0);
 def tokens: context + (.message.usage.output_tokens // 0);
 '"$park_question_def"
@@ -313,8 +323,15 @@ fi
 # read, $worker is left as it was.
 read_worker() {
     read_out=$(jq -cs --argjson z "$zone_k" "$defs"'
-        def text: .message.content | if type == "string" then .
-            elif type == "array" and all(.[]; .type == "text") then map(.text) | join("\n") else null end;
+        # A user row'"'"'s text: its string content, or its text blocks
+        # joined, beside an image or any other block but a tool result
+        # (#252); null when it holds no text but white space.
+        def text: .message.content
+            | (if type == "string" then .
+               elif type == "array" and all(.[]; .type? != "tool_result")
+               then map(select(.type? == "text") | .text // "") | join("\n")
+               else null end)
+            | if type == "string" and test("\\S") then . else null end;
         # The text of the last line starting `Waiting on:`, less markdown.
         def waiting: [splits("\n") | select(test("^[`* ]*Waiting on:"))] | last
             | if . == null then null else gsub("[`*]"; "") | sub("^\\s+"; "") | sub("\\s+$"; "") end;
@@ -345,8 +362,7 @@ read_worker() {
            crossed: ([range($pct | length) | select($pct[.] >= 100)] | first | if . == null then null else . + 1 end),
            started: ([$rows[] | .timestamp // empty] | first),
            model: ($calls | group_by(.message.model // "unknown") | max_by(length) | if . == null then null else .[0].message.model // "unknown" end),
-           turnEnd: ([$rows[] | select(.type == "system" and .subtype == "turn_duration"
-                        and (.pendingBackgroundAgentCount // 0) == 0) | .timestamp // empty] | last),
+           turnEnd: ([$rows[] | select(turn_end) | .timestamp // empty] | last),
            captures: ([$rows[] | select(.type == "assistant") | .message.content[]? | objects
                         | select(.type == "tool_use" and .name == "Skill"
                                  and (.input.skill // "" | test("(^|:)capturing$")))] | length)
@@ -399,10 +415,10 @@ read_worker() {
                    ([$r.message.content[]? | objects | select(.type == "text") | .text // empty] | last) as $t
                    | if $t == null then . else .text = $t end
                elif ($r.timestamp // null) == null then .
-               elif $r.type == "user" and ($r.isMeta // false | not) and ($r.origin.kind? != "task-notification") then
+               elif $r | prompt_row then
                    .list += [{at: $r.timestamp, end: false, pending: false, unasked: false}]
-               elif $r.type == "system" and $r.subtype == "turn_duration" then
-                   (($r.pendingBackgroundAgentCount // 0) > 0) as $pending
+               elif $r | turn_row then
+                   ($r | turn_end | not) as $pending
                    | .list += [{at: $r.timestamp, end: true, pending: $pending,
                                 waiting: (if $pending then null else .text | waiting end),
                                 parked: (if $pending then null else .text | park_question end),
@@ -416,22 +432,18 @@ read_worker() {
            # calls and cost-state rows up to the next such prompt. A turn
            # with no calls yet gives way to the next prompt, so a /clear or
            # /plugin before a prompt opens no turn of its own.
-           turns: (reduce $rows[] as $r ({closed: true, seen: {}, list: []};
+           turns: (reduce ($rows | dedupe)[] as $r ({closed: true, list: []};
                (.list | length - 1) as $n
                | ($r | text) as $t
-               | if $r.type == "user" and ($r.isMeta // false | not) and ($r.origin.kind? != "task-notification")
-                    and $t != null then
+               | if ($r | prompt_row) and $t != null then
                    {at: ($r.timestamp // null), prompt: ($t | prompt_label), end: null, calls: 0, tokens: 0, cost: null} as $new
                    | if $n >= 0 and .list[$n].calls == 0 and (.closed | not) then .list[$n] = $new
                      elif .closed then .list += [$new] | .closed = false
                      else . end
                  elif $n < 0 then .
-                 elif $r.type == "assistant" and $r.message.usage != null then
-                   ($r.requestId // $r.message.id // "") as $k
-                   | if $k != "" and .seen[$k] then .
-                     else .seen[$k] = true | .list[$n].calls += 1 | .list[$n].tokens += ($r | tokens) end
-                 elif $r.type == "system" and $r.subtype == "turn_duration"
-                      and ($r.pendingBackgroundAgentCount // 0) == 0 then
+                 elif $r | is_call then
+                   .list[$n].calls += 1 | .list[$n].tokens += ($r | tokens)
+                 elif $r | turn_end then
                    .list[$n].end = ($r.timestamp // null) | .closed = true
                  elif $r.type == "cost-state" then
                    # A prompt that opened no work since does not take the row
