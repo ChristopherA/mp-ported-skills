@@ -92,6 +92,13 @@ printf '[]' >"$FAKE_GH/agents.json"
 # state.sh reads `claude agents`; never let it reach the real one.
 [ "$(command -v claude)" = "$work/bin/claude" ] || { echo "FAIL fake claude is not first on PATH"; exit 1; }
 unset FAKE_GH_FAIL FAKE_GH_LOG FAKE_CLAUDE_FAIL FAKE_GH_SLEEP MP_RESUME_BUDGET CLAUDE_PROJECT_DIR CLAUDE_CODE_SESSION_ATTENDED 2>/dev/null || true
+# The profile state.sh reads a Distribution repo's trust from (#270); its
+# .claude.json is written once that repo exists.
+rcfg="$work/rcfg"
+mkdir -p "$rcfg"
+rcfg=$(CDPATH= cd -- "$rcfg" && pwd -P)
+CLAUDE_CONFIG_DIR=$rcfg
+export CLAUDE_CONFIG_DIR
 
 issues() { printf '%s' "$1" >"$FAKE_GH/issues.json"; }
 prs() { printf '%s' "$1" >"$FAKE_GH/prs.json"; }
@@ -1229,6 +1236,10 @@ dg remote add origin "$work/dist.git"
 dg push -qu origin main
 dg remote set-head origin main
 dist=$(CDPATH= cd -- "$dist" && pwd -P)
+trust_dist() { # write rcfg's .claude.json trusting the Distribution repo
+    jq -n --arg p "$dist" '{projects: {($p): {hasTrustDialogAccepted: true}}}' >"$rcfg/.claude.json"
+}
+trust_dist
 printf '# Distribution repo\n\n../dist\n' >"$proj/docs/agents/distribution-repo.md"
 g add docs
 g commit -qm 'Name the Distribution repo'
@@ -1412,6 +1423,8 @@ unread_case2 own-repo "$real not read: the Project's own repo"
 launch="$root/plugins/mp-ported-skills/skills/supervise/scripts/launch.sh"
 push="$root/plugins/mp-ported-skills/skills/supervise/scripts/push.sh"
 lcfg="$work/lcfg"
+mkdir -p "$lcfg"
+lcfg_real=$(CDPATH= cd -- "$lcfg" && pwd -P)
 mkdir -p "$lcfg/plugins/cache/m/mattpocock-skills/1/skills/e/implement"
 : >"$lcfg/plugins/cache/m/mattpocock-skills/1/skills/e/implement/SKILL.md"
 launch_err() { # launch.sh's stderr less its setup: lines, and its status
@@ -1463,6 +1476,29 @@ out=$(run)
 check "dist: no path line is not read" "not read: Error: docs/agents/distribution-repo.md in the working tree names no path" "$(line_of "$out" 'distribution repo')"
 check "dist: no path line, supervise not offered" "not offered: distribution repo not read: Error: docs/agents/distribution-repo.md in the working tree names no path" "$(sup "$out")"
 unread_case2 no-path "not read: Error: docs/agents/distribution-repo.md in the working tree names no path"
+
+# The trust check is launch.sh's too (distribution_trusted, #270): a
+# Distribution repo this profile has not trusted gets no offer, and the
+# reason names the one-time step; one whose trust cannot be read gets none.
+name_dist ../dist
+out=$(run)
+check "trust: a trusted repo is offered" "$offer" "$(sup "$out")"
+trusted_next=$(next "$out")
+jq -n '{projects: {}}' >"$rcfg/.claude.json"
+out=$(run)
+check "trust: an untrusted repo is not offered" "not offered: distribution repo $dist is not trusted under this profile ($rcfg), so the launch refuses it; start \`claude\` there once with CLAUDE_CONFIG_DIR=$rcfg and choose \"Yes, I trust this folder\"" "$(sup "$out")"
+check "trust: an untrusted repo is still read" "$dist" "$(line_of "$out" 'distribution repo')"
+check "trust: an untrusted repo is not work in flight" "$trusted_next" "$(next "$out")"
+check "trust: the launch refuses it too" "1 Error: Distribution repo $dist is not trusted under this profile ($lcfg_real), so claude --bg refuses its --add-dir; start \`claude\` there once with CLAUDE_CONFIG_DIR=$lcfg_real and choose \"Yes, I trust this folder\", then launch again; not launched" "$(launch_err)"
+command rm -f "$rcfg/.claude.json"
+check "trust: no .claude.json trusts nothing" "not offered: distribution repo $dist is not trusted under this profile ($rcfg), so the launch refuses it; start \`claude\` there once with CLAUDE_CONFIG_DIR=$rcfg and choose \"Yes, I trust this folder\"" "$(sup "$(run)")"
+printf 'not json' >"$rcfg/.claude.json"
+check "trust: an unreadable .claude.json is not offered" "not offered: whether distribution repo $dist is trusted could not be read: jq could not read $rcfg/.claude.json" "$(sup "$(run)")"
+# Checked in the launch's order: an earlier refusal is the one named.
+echo x >"$dist/scratch"
+check "trust: the repo's own work in flight is named first" "not offered: work in flight in distribution repo $dist: 1 uncommitted paths in distribution repo $dist" "$(sup "$(run)")"
+command rm -f "$dist/scratch"
+trust_dist
 
 g rm -q docs/agents/distribution-repo.md
 g commit -qm 'No Distribution repo'

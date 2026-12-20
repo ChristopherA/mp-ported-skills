@@ -474,7 +474,7 @@ gather() {
     # the step as it would be without it and names the not-read reason.
     # Its unpushed commits (dist_unpushed) stay out of inflight_rest too, as
     # the Project's do, so a run record can account for them (#263).
-    dist= dist_inflight= dist_rest= dist_unread= dist_unpushed=0
+    dist= dist_inflight= dist_rest= dist_unread= dist_untrusted= dist_unpushed=0
     if ! dist=$(sh "$distribution" --dir . --working-tree </dev/null 2>"$tmp/dist-err"); then
         dist_unread="not read: $(cat "$tmp/dist-err")"
     elif [ -z "$dist" ]; then
@@ -503,6 +503,23 @@ gather() {
         dist_unpushed=$r_unpushed r_unpushed=0
         dist_rest=$(git_inflight " in distribution repo $dist")
         inflight="$inflight$dist_inflight" inflight_rest="$inflight_rest$dist_rest"
+        # launch.sh's trust check (distribution_trusted, #268), on the same
+        # resolved path and the profile's .claude.json: a repo the launch
+        # refuses as untrusted gets no /supervise offer (#270). It is not
+        # work in flight, so it weighs on the offer alone.
+        dist_cfg=${CLAUDE_CONFIG_DIR:-}
+        if [ -z "$dist_cfg" ]; then
+            dist_untrusted="whether distribution repo $dist is trusted could not be read: CLAUDE_CONFIG_DIR is not set"
+        elif ! dist_cfg=$(CDPATH= cd -- "$dist_cfg" 2>/dev/null && pwd -P); then
+            dist_untrusted="whether distribution repo $dist is trusted could not be read: CLAUDE_CONFIG_DIR $CLAUDE_CONFIG_DIR is not a directory"
+        else
+            distribution_trusted "$dist" "$dist_cfg/.claude.json"
+            case $? in
+                0) ;;
+                1) dist_untrusted="distribution repo $dist is not trusted under this profile ($dist_cfg), so the launch refuses it; start \`claude\` there once with CLAUDE_CONFIG_DIR=$dist_cfg and choose \"Yes, I trust this folder\"" ;;
+                *) dist_untrusted="whether distribution repo $dist is trusted could not be read: jq could not read $dist_cfg/.claude.json" ;;
+            esac
+        fi
     fi
     if [ -n "$dist_unread" ]; then
         echo "distribution repo: $dist_unread"
@@ -993,6 +1010,7 @@ gather() {
     elif [ -n "${own:-}" ]; then refusal="open PR $own; settle it first"
     elif [ -n "$dist_rest" ]; then refusal=$dist_refusal
     elif [ -n "$dist_unread" ]; then refusal="distribution repo $dist_unread"
+    elif [ -n "$dist_untrusted" ]; then refusal=$dist_untrusted
     elif [ -z "$step_n" ]; then refusal="other work in flight: ${inflight_rest#, }"
     fi
     # A queue of one refuses only when no run is there to continue (#221): a
