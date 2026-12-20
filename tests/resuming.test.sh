@@ -1615,6 +1615,49 @@ out=$(lrun)
 check "blocked: a missing blocker holds" "dep2#01 t1" "$(line_of "$out" 'ready, blockers closed')"
 check "blocked: a missing blocker is unread" "dep#09 (named on the Blocked by: line of .scratch/dep/issues/01-t.md, no such ticket)" "$(line_of "$out" unread)"
 
+# A `<feature-slug>#<NN>` entry names that folder's ticket (#304): it holds
+# while open and clears once closed, NN matched by value; a bare number on
+# the same line still names the ticket's own folder.
+fresh
+ticket demo 01 'Status: ready-for-agent
+Blocked by: other#2'
+ticket demo 03 'Status: ready-for-human'
+ticket demo 04 'Status: ready-for-agent
+Blocked by: 03, other#02'
+ticket other 02 'Status: ready-for-human'
+save
+out=$(lrun)
+check "cross-folder: an open blocker in another folder holds" "none" "$(line_of "$out" 'ready, blockers closed')"
+check "cross-folder: nothing unread" "" "$(line_of "$out" unread)"
+check "cross-folder: the blocker unblocks nothing ready" "none" "$(line_of "$out" unblocks)"
+ticket other 02 'Status: ready-for-human
+Closed: 2026-12-01 -- done'
+save
+out=$(lrun)
+check "cross-folder: closing it clears its ticket" "demo#01 t1" "$(line_of "$out" 'ready, blockers closed')"
+check "cross-folder: a mixed line still holds on its own folder's blocker" "demo#03 t3" "$(line_of "$out" 'by hand, blockers closed')"
+ticket demo 03 'Status: ready-for-human
+Closed: 2026-12-02 -- done'
+save
+out=$(lrun)
+check "cross-folder: a mixed line clears once both close" "demo#01 t1; demo#04 t4" "$(line_of "$out" 'ready, blockers closed')"
+check "cross-folder: the queue names both" "demo#01 demo#04" "$(line_of "$out" queue)"
+# A number with no file in the named folder, or a slug naming no folder,
+# stays a blocker, named unread as written.
+fresh
+ticket demo 01 'Status: ready-for-agent
+Blocked by: other#09'
+ticket demo 02 'Status: ready-for-agent
+Blocked by: nosuch#02'
+ticket demo 03 'Status: ready-for-agent'
+ticket other 02 'Status: ready-for-human'
+save
+out=$(lrun)
+check "cross-folder: missing blockers hold" "demo#03 t3" "$(line_of "$out" 'ready, blockers closed')"
+check "cross-folder: missing blockers are unread as written" \
+    "nosuch#02 (named on the Blocked by: line of .scratch/demo/issues/02-t.md, no such ticket); other#09 (named on the Blocked by: line of .scratch/demo/issues/01-t.md, no such ticket)" \
+    "$(line_of "$out" unread)"
+
 # Wayfinder tickets: resolved clears a blocker, claimed is open and never a
 # step, and a Status that is no triage role is unread.
 fresh
@@ -1655,6 +1698,21 @@ save
 out=$(lrun)
 check "parent: with no free ready-for-agent child after it, the hand child is next" \
     "1 work in flight: in motion par#01 t1; next child par#02 (ready-for-human, by hand): t2" "$(next "$out")"
+# A child blocked by another folder's ticket waits on that ticket (#304).
+ticket par 03 'Status: ready-for-agent
+Part of: 01-t
+Blocked by: other#01'
+ticket other 01 'Status: ready-for-human'
+save
+out=$(lrun)
+check "parent: a child blocked in another folder waits" \
+    "1 work in flight: in motion par#01 t1; next child par#02 (ready-for-human, by hand): t2" "$(next "$out")"
+ticket other 01 'Status: ready-for-human
+Closed: 2026-12-01 -- done'
+save
+out=$(lrun)
+check "parent: closing the other folder's blocker frees the child" \
+    "1 work in flight: in motion par#01 t1; next child par#03 (ready-for-agent, /implement par#03, you type it; user-invoked): t3" "$(next "$out")"
 
 # A park comment skips its ticket until a later comment that is not a run
 # record follows it.

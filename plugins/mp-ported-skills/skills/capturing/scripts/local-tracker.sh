@@ -10,7 +10,7 @@
 #
 # Usage:
 #   local-tracker.sh [--dir DIR] create --folder SLUG --title T --status ROLE
-#                    [--label L]... [--part-of NN] [--blocked-by 'NN, NN'|none]
+#                    [--label L]... [--part-of NN] [--blocked-by 'NN, SLUG#NN'|none]
 #                    [--before NN] --body-file F
 #   local-tracker.sh [--dir DIR] comment ID --body-file F
 #   local-tracker.sh [--dir DIR] label ID (--add L | --remove L)...
@@ -24,8 +24,10 @@
 #              `Status:` (a triage role; an unattended capture,
 #              CLAUDE_CODE_SESSION_ATTENDED=0, files only needs-triage),
 #              `Labels:`, `Part of: <NN>-<slug>`, `Blocked by:`, then the
-#              body. --before NN places it ahead of ticket NN by adding the
-#              new NN to that ticket's `Blocked by:` line; nothing is renamed.
+#              body. A --blocked-by entry in another feature folder is
+#              `<feature-slug>#<NN>`, and is written so. --before NN places
+#              it ahead of ticket NN by adding the new NN to that ticket's
+#              `Blocked by:` line; nothing is renamed.
 #   comment    appends the body under `## Comments`, opening with today's
 #              date (UTC) in bold; a body holding a #-heading is refused.
 #   label      adds and removes labels on the `Labels:` line, dropping the
@@ -180,8 +182,16 @@ case $CMD in
                 set -- $(printf '%s' "$BLOCKED" | tr ',' ' ')
                 set +f
                 for b in "$@"; do
-                    bpath=$(folder_ticket "$FOLDER" "$b" --blocked-by) || exit 1
+                    # <feature-slug>#<NN> names another folder's ticket (#304).
+                    bslug=$FOLDER
+                    case $b in
+                        (*'#'*)
+                            bslug=${b%%#*} b=${b#*#}
+                            ticket_kind "$bslug#01" >/dev/null || fail "--blocked-by: not a <feature-slug>: $bslug" ;;
+                    esac
+                    bpath=$(folder_ticket "$bslug" "$b" --blocked-by) || exit 1
                     bnn=${bpath##*/}; bnn=${bnn%%-*}
+                    [ "$bslug" = "$FOLDER" ] || bnn="$bslug#$bnn"
                     blocked="${blocked:+$blocked, }$bnn"
                 done ;;
         esac

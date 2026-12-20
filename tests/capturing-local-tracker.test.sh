@@ -230,6 +230,19 @@ check "create: blockers written as their files name them" "02, 03" "$(header .sc
 out=$(run create --folder api --title G --status ready-for-agent --blocked-by '*' --body-file "$work/c.md"); rc=$?
 check "create: a blocker is not globbed" "1 Error: --blocked-by: not a ticket number: *" "$rc $out"
 
+# A blocker in another feature folder is `<feature-slug>#<NN>` (#304).
+fixture
+out=$(run create --folder api --title Z --status ready-for-agent --blocked-by '2, web#1, api#3' --body-file "$work/c.md"); rc=$?
+check "create: another folder's blocker is accepted" 0 "$rc"
+check "create: another folder's blocker keeps its slug, its own folder's drops it" "02, web#01, 03" "$(header .scratch/api/issues/04-z.md 'Blocked by')"
+out=$(run create --folder api --title Y --status ready-for-agent --blocked-by 'web#09' --body-file "$work/c.md"); rc=$?
+check "create: a missing ticket in another folder is refused" "1 Error: --blocked-by: no ticket web#9 in .scratch/web/issues/" "$rc $out"
+out=$(run create --folder api --title Y --status ready-for-agent --blocked-by 'nosuch#02' --body-file "$work/c.md"); rc=$?
+check "create: a folder that is not there is refused as a blocker" "1 Error: --blocked-by: no ticket nosuch#2 in .scratch/nosuch/issues/" "$rc $out"
+out=$(run create --folder api --title Y --status ready-for-agent --blocked-by '../x#02' --body-file "$work/c.md"); rc=$?
+check "create: a blocker's slug that is no feature slug is refused" "1 Error: --blocked-by: not a <feature-slug>: ../x" "$rc $out"
+check "create: refused blockers write nothing" "?? .scratch/api/issues/04-z.md" "$(g status --porcelain)"
+
 # --- not Local Markdown -----------------------------------------------------
 fixture
 echo '# Issue tracker: GitHub' >"$repo/docs/agents/issue-tracker.md"
