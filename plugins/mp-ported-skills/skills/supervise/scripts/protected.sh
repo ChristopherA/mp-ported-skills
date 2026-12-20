@@ -75,7 +75,8 @@
 # `note ... not checked` line instead, never nothing. It prints nothing
 # when nothing changed. When the plugin catalog cannot be read and a
 # .orphaned_at was added, it prints, after the change lines and not in
-# place of them, one
+# place of them (unlike the `note ... not checked` line, which replaces
+# the output), one
 #   note the plugin catalog could not be read for <id>, so every added .orphaned_at is reported
 
 protected_project_list() {
@@ -227,9 +228,10 @@ protected_compare() {
     # is left out only on a version folder no install in the plugin catalog
     # names (#307): an update marks the version it replaces, and the catalog
     # then names the new one. With no readable catalog, none is left out.
-    protected_nocat=0
-    protected_installed "$protected_cfg" "$protected_tmp/installed" || protected_nocat=1
-    if ! awk -v nocat="$protected_nocat" -v installed="$protected_tmp/installed" '
+    protected_no_catalog=0
+    protected_installed "$protected_cfg" "$protected_tmp/installed" || protected_no_catalog=1
+    if ! awk -v no_catalog="$protected_no_catalog" -v installed="$protected_tmp/installed" \
+        -v marked="$protected_tmp/marked" '
         function tag(line) { return substr(line, index(line, " ") + 1) }
         function unit(t,   a, n) {
             n = split(t, a, "/")
@@ -245,8 +247,8 @@ protected_compare() {
         function orphan_mark(t, u) { return u != "" && below(t, u) == ".orphaned_at" }
         # update_mark(t, u): a .orphaned_at an update wrote, on a version folder
         # no install names.
-        function update_mark(t, u) { return !nocat && orphan_mark(t, u) && !(u in inst) }
-        BEGIN { while ((getline line < installed) > 0) inst[line] = 1; close(installed) }
+        function update_mark(t, u) { return !no_catalog && orphan_mark(t, u) && !(u in installed_unit) }
+        BEGIN { while ((getline line < installed) > 0) installed_unit[line] = 1; close(installed) }
         FNR == NR { t = tag($0); old[t] = $1; u = unit(t); if (u != "") ou[u] = 1; next }
         { t = tag($0); cur[t] = $1; u = unit(t); if (u != "") nu[u] = 1 }
         END {
@@ -269,7 +271,11 @@ protected_compare() {
                 if (t in old) continue
                 u = unit(t)
                 if (in_use(t, u) || update_mark(t, u)) continue
-                if (u == "" || (u in ou)) print "added " t
+                if (u == "" || (u in ou)) {
+                    print "added " t
+                    # A mark reported only because the catalog was unreadable.
+                    if (no_catalog && orphan_mark(t, u)) print t > marked
+                }
             }
         }' "$protected_tmp/then" "$protected_tmp/now" >"$protected_tmp/unsorted"; then
         printf 'note the protected files could not be compared with the record for %s (%s), so changes to them were not checked\n' "$2" "$1"
@@ -278,8 +284,7 @@ protected_compare() {
     fi
     LC_ALL=C sort -k 2 "$protected_tmp/unsorted" >"$protected_tmp/diff"
     protected_note=
-    if [ "$protected_nocat" = 1 ] && awk '$1 == "added" && $2 ~ /^profile\/plugins\/cache\/[^\/]+\/[^\/]+\/[^\/]+\/\.orphaned_at$/ { found = 1 }
-            END { exit !found }' "$protected_tmp/diff"; then
+    if [ -s "$protected_tmp/marked" ]; then
         protected_note="note the plugin catalog could not be read for $2, so every added .orphaned_at is reported"
     fi
     # A commit since the record that changed a Project file.
