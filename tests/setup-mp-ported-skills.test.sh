@@ -167,6 +167,7 @@ check "sl only statusLine: reports no copy" "0" "$(printf '%s\n' "$out" | grep -
 setup "$v2" "$p" report
 check "sl behind: reported on" "on" "$(feature status-line)"
 has "sl behind: says the hook updates it" "behind" "$out"
+has "sl behind: says the update reaches every project" "behind this plugin's 1.1.0; the next session start updates it, in every project in the profile" "$out"
 setup "$v2" "$p" status-line on
 check "sl behind on: updated" "" "$(cmp "$v2/scripts/status-line.sh" "$p/scripts/status-line.sh" 2>&1)"
 check "sl behind on: restamped" "plugin: mp-ported-skills 1.1.0" "$(sed -n 1p "$p/scripts/status-line.source")"
@@ -470,6 +471,17 @@ bin="$work/bin"; mkdir -p "$bin"; for c in sh dirname; do ln -s "$(command -v $c
 out=$(PATH="$bin" sh "$v1/skills/setup-mp-ported-skills/scripts/setup.sh" --config-dir "$work/fresh" report </dev/null 2>&1); rc=$?
 check "no jq: exit 2" "2" "$rc"
 has "no jq: says so" "jq is required" "$out"
+
+# The docs say a project-scope install still updates the profile's copy,
+# which every project runs, and name the opt-out (#305).
+skill_text=$(tr '\n' ' ' < "$plugin/skills/setup-mp-ported-skills/SKILL.md")
+has "skill: project scope too" "from any session that loads the plugin, a project-scope install included" "$skill_text"
+has "skill: every project" "an update reaches every project in the profile" "$skill_text"
+has "skill: opt-out" "turning the status line off removes the copy and its stamp, and with no stamp the hook changes nothing" "$skill_text"
+readme_text=$(tr '\n' ' ' < "$root/README.md")
+has "readme: project scope too" "It runs in any session that loads the plugin, a project-scope install included" "$readme_text"
+has "readme: every project" "which every project in the profile runs" "$readme_text"
+has "readme: opt-out" "with no stamp the hook changes nothing" "$readme_text"
 
 echo "setup-mp-ported-skills: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
