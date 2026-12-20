@@ -25,9 +25,10 @@
 #              CLAUDE_CODE_SESSION_ATTENDED=0, files only needs-triage),
 #              `Labels:`, `Part of: <NN>-<slug>`, `Blocked by:`, then the
 #              body. A --blocked-by entry in another feature folder is
-#              `<feature-slug>#<NN>`, and is written so. --before NN places
-#              it ahead of ticket NN by adding the new NN to that ticket's
-#              `Blocked by:` line; nothing is renamed.
+#              `<feature-slug>#<NN>`, and goes on the `Blocked by:` line in
+#              that form; one in the same folder goes on as its NN.
+#              --before NN places it ahead of ticket NN by adding the new
+#              NN to that ticket's `Blocked by:` line; nothing is renamed.
 #   comment    appends the body under `## Comments`, opening with today's
 #              date (UTC) in bold; a body holding a #-heading is refused.
 #   label      adds and removes labels on the `Labels:` line, dropping the
@@ -183,13 +184,15 @@ case $CMD in
                 set +f
                 for b in "$@"; do
                     # <feature-slug>#<NN> names another folder's ticket (#304).
-                    bslug=$FOLDER
+                    # A bare #NN is in the folder, as a bare NN is.
+                    bslug=$FOLDER bnum=$b
                     case $b in
+                        ('#'*) bnum=${b#'#'} ;;
                         (*'#'*)
-                            bslug=${b%%#*} b=${b#*#}
+                            bslug=${b%%#*} bnum=${b#*#}
                             ticket_kind "$bslug#01" >/dev/null || fail "--blocked-by: not a <feature-slug>: $bslug" ;;
                     esac
-                    bpath=$(folder_ticket "$bslug" "$b" --blocked-by) || exit 1
+                    bpath=$(folder_ticket "$bslug" "$bnum" --blocked-by) || exit 1
                     bnn=${bpath##*/}; bnn=${bnn%%-*}
                     [ "$bslug" = "$FOLDER" ] || bnn="$bslug#$bnn"
                     blocked="${blocked:+$blocked, }$bnn"

@@ -323,9 +323,11 @@ read_local() {
 # it, and .k the same with NN's leading zeros dropped, the key a closing
 # commit and a `Blocked by:` or `Part of:` number resolve by, within the
 # ticket's own folder; a `Blocked by:` entry written `<feature-slug>#<NN>`
-# resolves in that folder instead, and one with no file is unread as
-# written (#304). Closed: a `Closed:` line, or `Status: resolved` on a
-# wayfinder ticket (one with a `Type:` line). Labels: `Labels:` plus the
+# resolves in that folder instead, the slug as ticket.sh's ticket_kind
+# reads one, and one with no file is unread as written (#304). An entry
+# is a number standing alone or as a file name's NN (`02-two`); digits
+# inside a word (`v2`) are none. Closed: a `Closed:` line, or `Status:
+# resolved` on a wayfinder ticket (one with a `Type:` line). Labels: `Labels:` plus the
 # `Status:` role's label string, and `wayfinder:<type>` from `Type:`. A
 # Status that is neither a triage role nor, on a wayfinder ticket, claimed
 # or resolved is unread, as is a `Blocked by:` number with no file, which
@@ -366,7 +368,7 @@ local_rows_def='
        | ($x.h.Status // null) as $s
        | ($x.h.Type // null) as $ty
        | "\($x.slug)#\($x.nnw)" as $id
-       | ((($x.h["Blocked by"] // "") | [scan("(?:([A-Za-z0-9._-]+)#)?([0-9]+)")])
+       | ((($x.h["Blocked by"] // "") | [scan("(?:(?<![\\w./-])([A-Za-z0-9][A-Za-z0-9._-]*)#|(?<![A-Za-z_./]))([0-9]+)(?![A-Za-z0-9_])")])
           | map((.[0] // $x.slug) as $sl | {w: "\($sl)#\(.[1])", key: "\($sl)#\(.[1] | nnum)"})
           | map(.key as $key | . + {id: ($ids[$key] // .w), missing: ($ids | has($key) | not)})) as $bl
        | (($x.h["Part of"] // "") | (first(capture("^\\s*0*(?<d>[0-9]+)")) // null)

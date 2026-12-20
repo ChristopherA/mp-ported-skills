@@ -1657,6 +1657,22 @@ check "cross-folder: missing blockers hold" "demo#03 t3" "$(line_of "$out" 'read
 check "cross-folder: missing blockers are unread as written" \
     "nosuch#02 (named on the Blocked by: line of .scratch/demo/issues/02-t.md, no such ticket); other#09 (named on the Blocked by: line of .scratch/demo/issues/01-t.md, no such ticket)" \
     "$(line_of "$out" unread)"
+# A ready ticket in one folder unblocks a ticket in another; digits inside a
+# word after the entry (`-v2`) name no blocker of their own.
+fresh
+ticket demo 01 'Status: ready-for-agent
+Blocked by: other#02-v2'
+ticket demo 02 'Status: ready-for-human'
+ticket other 02 'Status: ready-for-agent'
+save
+out=$(lrun)
+check "cross-folder: a ready ticket unblocks another folder's" "other#02 unblocks demo#01" "$(line_of "$out" unblocks)"
+check "cross-folder: no blocker read from inside a word" "" "$(line_of "$out" unread)"
+ticket other 02 'Status: ready-for-agent
+Closed: 2026-12-01 -- done'
+save
+out=$(lrun)
+check "cross-folder: inside a word names no own-folder blocker" "demo#01 t1" "$(line_of "$out" 'ready, blockers closed')"
 
 # Wayfinder tickets: resolved clears a blocker, claimed is open and never a
 # step, and a Status that is no triage role is unread.

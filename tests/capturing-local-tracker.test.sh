@@ -242,6 +242,8 @@ check "create: a folder that is not there is refused as a blocker" "1 Error: --b
 out=$(run create --folder api --title Y --status ready-for-agent --blocked-by '../x#02' --body-file "$work/c.md"); rc=$?
 check "create: a blocker's slug that is no feature slug is refused" "1 Error: --blocked-by: not a <feature-slug>: ../x" "$rc $out"
 check "create: refused blockers write nothing" "?? .scratch/api/issues/04-z.md" "$(g status --porcelain)"
+out=$(run create --folder api --title H --status ready-for-agent --blocked-by '#2' --body-file "$work/c.md"); rc=$?
+check "create: a bare #NN is in the folder" "0 02" "$rc $(header .scratch/api/issues/05-h.md 'Blocked by')"
 
 # --- not Local Markdown -----------------------------------------------------
 fixture
