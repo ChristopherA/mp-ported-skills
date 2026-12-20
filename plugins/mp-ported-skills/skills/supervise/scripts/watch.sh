@@ -494,11 +494,13 @@ transcript_size() {
 
 # background_of <session id>: the background commands and async agents the
 # worker started and has not finished (background.sh), space-separated, or
-# empty when there are none or its transcript cannot be read.
+# empty when there are none or its transcript cannot be read. A command
+# moved to the background whose output file no process holds has finished,
+# though no notification for it was written (background_live, #308).
 background_of() {
     main=$(transcript_of "$1")
     [ -n "$main" ] || return 0
-    jq -rs "$background_defs"'background_running | unique | join(" ")' "$main" 2>/dev/null
+    background_live "$(jq -cs "$background_defs"'background_pending | unique_by(.id)' "$main" 2>/dev/null)"
 }
 
 # lock_reason <worktree path>: its "locked" reason in $repo, or empty when
@@ -733,7 +735,8 @@ report() {
 # FACTS_JQ: the session's last message, built as last-message.sh builds it
 # (with --after, from text stamped at or after it), and the background
 # commands and async agents it started that have not finished, as zone.sh
-# reads them (background.sh), as {text, running}.
+# reads them (background.sh), as {text, pending}; unsettled checks which of
+# those may still run (background_live).
 FACTS_JQ="$AFTER_JQ$background_defs"'
     [.[] | select((.isSidechain // false) | not)] as $main
     | {text: ([$main | to_entries[] | select(.value.type == "assistant" and (.value | not_before))
@@ -742,7 +745,7 @@ FACTS_JQ="$AFTER_JQ$background_defs"'
               | reduce .[] as $r ([];
                   if length > 0 and .[-1].key == $r.key then .[-1].text += $r.text else . + [$r] end)
               | [.[] | select(.text | length > 0) | .text | join("\n\n")] | last // ""),
-       running: (background_running | unique)}'
+       pending: (background_pending | unique_by(.id))}'
 
 # unsettled <report lines> <facts json>: why a done is not settled, or
 # empty when it is.
@@ -764,7 +767,7 @@ unsettled() {
     if [ "$n" -eq 0 ]; then
         echo "no new commits since $(printf '%.7s' "$base")"; return
     fi
-    running=$(printf '%s' "$2" | jq -r '.running | join(" ")')
+    running=$(background_live "$(printf '%s' "$2" | jq -c '.pending')")
     if [ -n "$running" ]; then
         echo "background task $running still running at the turn end"; return
     fi
@@ -782,11 +785,11 @@ unsettled() {
 # the verdict printed, as the header says.
 verdict() {
     [ -n "$DETAIL" ] || { printf '%s\n' "$1"; return; }
-    facts='{"text":"","running":[]}'
+    facts='{"text":"","pending":[]}'
     t=$(transcript_of "$(session_id_of "$2")")
     if [ -n "$t" ]; then
         facts=$(jq -s "$FACTS_JQ" --arg after "$AFTER" "$t" 2>/dev/null) ||
-            facts='{"text":"","running":[]}'
+            facts='{"text":"","pending":[]}'
     fi
     if ! (: >"$DETAIL") 2>/dev/null; then
         printf '%s\nnote the detail file %s was not written\n' "$1" "$DETAIL"

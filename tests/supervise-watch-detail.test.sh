@@ -156,6 +156,35 @@ detail $detail
 message:
 Committed; the suite ran in the background." "$(watch)"
 
+# --- a command moved to the background, with no notification (#308) ---------
+# A command that passed the Bash tool's time limit is moved to the background
+# and its row records its output file. When no process holds that file open,
+# the command has finished, though no notification for it was written.
+: >"$work/bash-7.output"
+moved='if .type == "user" and (.message.content | type) == "array" and .message.content[0].type == "tool_result"
+    then .toolUseResult = {"backgroundTaskId": "bash-7", "timedOutAfterMs": 600000,
+                           "backgroundOutputPath": "'"$work"'/bash-7.output"} else . end'
+transcript "The suite passed; its result files show no failure." "$moved"
+check "moved: no process holds its output, so settled" "done
+cwd $repo
+detail $detail" "$(watch)"
+transcript "The suite passed; its result files show no failure." "$(printf '%s' "$moved" | sed "s|$work/bash-7.output|$work/gone.output|")"
+check "moved: its output file is gone, so settled" "done
+cwd $repo
+detail $detail" "$(watch)"
+# A process still writing to it: the command still runs.
+sleep 60 >"$work/bash-7.output" 2>&1 </dev/null &
+holder=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do lsof -t -w -- "$work/bash-7.output" >/dev/null 2>&1 && break; sleep 0.2; done
+transcript "The suite passed; its result files show no failure." "$moved"
+check "moved: a process holds its output, so still running" "done
+cwd $repo
+unsettled: background task bash-7 still running at the turn end
+detail $detail
+message:
+The suite passed; its result files show no failure." "$(watch)"
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+
 # --- a turn that ended on a question -----------------------------------------
 transcript "Built it. Should the flag default to on?"
 check "question: unsettled, with the message" "done

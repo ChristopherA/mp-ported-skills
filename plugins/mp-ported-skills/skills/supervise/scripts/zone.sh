@@ -35,8 +35,9 @@
 # running, a `git commit` included, or a foreground subagent, holds it), and
 # every background command or async agent it started has reported back, by a
 # <task-notification> naming its task id, as a prompt or queued, or been
-# ended by a TaskStop whose result reads "Successfully stopped task" (the rule
-# is background.sh's, which watch.sh reads too). A worker's
+# ended by a TaskStop whose result reads "Successfully stopped task", or is a
+# command moved to the background whose output file no process holds (the
+# rule is background.sh's, which watch.sh reads too). A worker's
 # review agents can run for minutes, and workers crossed 100% of zone during
 # review, so from the force point a background task no longer holds the capture:
 # the stop ends it, and the continuation runs it again. A running tool call
@@ -203,8 +204,10 @@ fi
 
 . "$(dirname -- "$0")/background.sh"
 
-# One row: the reading, or -1 with no call yet, then the first thing still
-# running, or empty at a safe point.
+# One row: the reading, or -1 with no call yet, then "call" while a tool
+# call runs, then the background tasks not finished (background_pending, as
+# base64 JSON); background_live picks the first that may still run, or none
+# at a safe point (#308).
 row=$(jq -Rrn --argjson z "$zone_k" "$background_defs"'
     [inputs | fromjson? | objects] as $rows
     | [$rows[] | select((.isSidechain // false) | not)] as $main
@@ -219,12 +222,13 @@ row=$(jq -Rrn --argjson z "$zone_k" "$background_defs"'
     | ([$main[] | select(.type == "user" or .type == "assistant")] | last) as $end
     | ($end != null and $end.type == "assistant"
        and any($end.message.content[]?; type == "object" and .type == "tool_use")) as $calling
-    | ($rows | background_running) as $running
+    | ($rows | background_pending) as $pending
     | [$pct, (if ($calls - $results) != [] or $calling then "call" else "" end),
-       ($running[0] // "")] | @tsv' "$FILE" 2>/dev/null) || fail "transcript $FILE could not be read"
+       ($pending | tojson | @base64)] | @tsv' "$FILE" 2>/dev/null) || fail "transcript $FILE could not be read"
 pct=$(printf '%s\n' "$row" | cut -f1)
 calling=$(printf '%s\n' "$row" | cut -f2)
-task=$(printf '%s\n' "$row" | cut -f3)
+task=$(background_live "$(printf '%s\n' "$row" | cut -f3 | jq -Rr '@base64d' 2>/dev/null)")
+task=${task%% *}
 case $pct in '' | *[!0-9-]*) fail "transcript $FILE gave no reading" ;; esac
 
 if [ "$pct" -lt 0 ]; then

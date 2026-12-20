@@ -231,15 +231,16 @@ wsid=c2a368ee-c513-484c-83d3-581830e209a5
 mkdir -p "$cfg/jobs/c2a368ee"
 jq -cn --arg s "$wsid" '{sessionId: $s, respawnFlags: ["--model", "claude-sonnet-4-5"]}' \
     >"$cfg/jobs/c2a368ee/state.json"
-zone_transcript() { # <tokens> -- a background commit still running, then a call
+zone_transcript() { # <tokens> [output file] -- a background commit still running, then a call
     command rm -rf "$cfg/projects"; mkdir -p "$cfg/projects/-work-project"
-    jq -cn --argjson t "$1" '
+    jq -cn --argjson t "$1" --arg out "${2:-}" '
         def call($id; $n): {type: "assistant", isSidechain: false, message: {role: "assistant",
             usage: {input_tokens: 2, cache_read_input_tokens: ($n - 2), cache_creation_input_tokens: 0, output_tokens: 10},
             content: [{type: "tool_use", id: $id, name: "Bash"}]}};
         def result($id): {type: "user", isSidechain: false,
             message: {role: "user", content: [{type: "tool_result", tool_use_id: $id}]}};
-        call("a"; 60000), (result("a") + {toolUseResult: {backgroundTaskId: "bsig1", stdout: ""}}),
+        call("a"; 60000), (result("a") + {toolUseResult: ({backgroundTaskId: "bsig1", stdout: ""}
+            + if $out == "" then {} else {backgroundOutputPath: $out} end)}),
         call("b"; $t), result("b")' >"$cfg/projects/-work-project/$wsid.jsonl"
 }
 zsigning=$(printf '%s\n' "$signing" | sed -e 's/^  85224 /  83582 /' -e 's/ 85224 / 83582 /')
@@ -344,6 +345,21 @@ jq -cn '{type: "user", isSidechain: false, origin: {kind: "task-notification"},
     >>"$cfg/projects/-work-project/$wsid.jsonl"
 out=$(sh "$scripts/watch.sh" --id c2a368ee --stall 0 --interval 0 --timeout 1 </dev/null 2>&1 | sed -n 1p)
 check "background: once the command is done, a steady transcript is a hang" "hang" "$out"
+# A command moved to the background whose output file no process holds has
+# finished, though no notification was written: a steady transcript is a
+# hang (#308). One whose file a process still holds is no hang.
+: >"$work/bsig1.output"
+zone_transcript 90000 "$work/bsig1.output"
+out=$(sh "$scripts/watch.sh" --id c2a368ee --stall 0 --interval 0 --timeout 1 </dev/null 2>&1 | sed -n 1p)
+check "background: a moved command nobody holds the output of is done, so a hang" "hang" "$out"
+sleep 60 >"$work/bsig1.output" 2>&1 </dev/null &
+holder=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do lsof -t -w -- "$work/bsig1.output" >/dev/null 2>&1 && break; sleep 0.2; done
+out=$(sh "$scripts/watch.sh" --id c2a368ee --stall 0 --interval 0 --timeout 1 </dev/null 2>&1; echo "rc $?")
+check "background: a moved command whose output is held is no hang" "working
+cwd /work/project
+rc 124" "$out"
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

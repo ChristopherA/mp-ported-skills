@@ -843,6 +843,41 @@ check "background: all finished" '[]' "$(running_of "$cmd_b1
 $agent_a1
 $(note_queued b1)
 $(stopped a1)")"
+# background_pending keeps each task's output file, when its row records one
+# (a command moved to the background does), for background_live (#308).
+pending_of() { printf '%s\n' "$1" | jq -sc "$background_defs"'background_pending'; }
+check "background: pending tasks keep the output path a row records" \
+    '[{"id":"b1","path":"/t/b1.output"},{"id":"a1","path":null}]' \
+    "$(pending_of '{"type":"user","toolUseResult":{"backgroundTaskId":"b1","backgroundOutputPath":"/t/b1.output"}}'"
+$agent_a1")"
+# background_live: of the pending tasks, those that may still run. A command
+# whose output file no process holds open, or which is gone, has finished,
+# whatever its missing notification says; one with no recorded file, or an
+# agent, is still taken as running.
+bgl="$work/bglive"
+mkdir -p "$bgl"
+: >"$bgl/done.output"
+sleep 60 >"$bgl/held.output" 2>&1 </dev/null &
+bgl_holder=$!
+held_seen=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    lsof -t -w -- "$bgl/held.output" >/dev/null 2>&1 && { held_seen=1; break; }
+    sleep 0.2
+done
+check "background live: the test's holder holds its file" "1" "$held_seen"
+live_of() { background_live "$1"; }
+check "background live: a file nobody holds is finished" "" \
+    "$(live_of '[{"id":"b1","path":"'"$bgl"'/done.output"}]')"
+check "background live: a file that is gone is finished" "" \
+    "$(live_of '[{"id":"b1","path":"'"$bgl"'/gone.output"}]')"
+check "background live: a file a process holds is running" "b2" \
+    "$(live_of '[{"id":"b2","path":"'"$bgl"'/held.output"}]')"
+check "background live: no recorded file is running" "b3 a1" \
+    "$(live_of '[{"id":"b3","path":null},{"id":"a1","path":null}]')"
+check "background live: in order, each once, the finished left out" "b2 b3" \
+    "$(live_of '[{"id":"b1","path":"'"$bgl"'/done.output"},{"id":"b2","path":"'"$bgl"'/held.output"},{"id":"b3","path":null},{"id":"b2","path":"'"$bgl"'/held.output"}]')"
+check "background live: none pending" "" "$(live_of '[]')"
+kill "$bgl_holder" 2>/dev/null; wait "$bgl_holder" 2>/dev/null
 
 # --- findings-match.sh ---------------------------------------------------------
 # The findings lines review.sh and record.sh read the same way (#280).

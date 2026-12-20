@@ -267,6 +267,20 @@ not due: background task bbij1 is running" "$(due)"
   call 102000 b; result b; } >"$work/t.jsonl"
 check "due: a background command ended by TaskStop" "68% of zone
 due" "$(due)"
+# A command moved to the background records its output file. With no
+# process holding it, the command has finished, though no notification was
+# written (#308); with one still writing to it, it holds the capture.
+: >"$work/bbij1.output"
+{ call 60000 a; result a '{"backgroundTaskId":"bbij1","timedOutAfterMs":600000,"backgroundOutputPath":"'"$work"'/bbij1.output"}'
+  call 102000 b; result b; } >"$work/t.jsonl"
+check "due: a moved command nobody holds the output of has finished" "68% of zone
+due" "$(due)"
+sleep 60 >"$work/bbij1.output" 2>&1 </dev/null &
+holder=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do lsof -t -w -- "$work/bbij1.output" >/dev/null 2>&1 && break; sleep 0.2; done
+check "due: a moved command whose output is held still runs" "68% of zone
+not due: background task bbij1 is running" "$(due)"
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 
 { call 60000 a; result a '{"isAsync":true,"status":"async_launched","agentId":"aa30"}'; call 102000 b; result b; } >"$work/t.jsonl"
 check "due: an async agent still running" "68% of zone
