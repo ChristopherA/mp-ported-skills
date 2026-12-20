@@ -142,6 +142,18 @@ background bsig1 pid 901 has run 04:59 at 99.8% CPU: awk -f replay.awk
 note the worker's own background command has run past 60s while its transcript has not grown in Ns; the worker was left running
 rc 0" "$(watch --background-limit 60)"
 
+# At the edge: a command that has run exactly the limit is past it, one a
+# second short is not.
+transcript 400 "$out_file"
+stub "  900      05:00   0.0 /bin/sh replay.sh
+  901      04:59  99.8 awk -f replay.awk"
+check "edge: a command at exactly the limit is named, one a second short is not" "hang
+cwd /work/project
+background bsig1 pid 900 has run 05:00 at 0.0% CPU: /bin/sh replay.sh
+note the worker's own background command has run past 300s while its transcript has not grown in Ns; the worker was left running
+rc 0" "$(watch --background-limit 300)"
+transcript 300 "$out_file"
+
 # --- within the limit, a background command is still waited on (#295) ---------
 check "within: a command and transcript within the limit are no hang" "working
 cwd /work/project

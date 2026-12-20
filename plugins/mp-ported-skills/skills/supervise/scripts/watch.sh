@@ -159,14 +159,15 @@
 # (default 1800) is how long a background command may run, with no new row
 # in the transcript in that time, before a poll reports it as hang (#309);
 # the transcript's age is its newest file's modification time, so a command
-# that ran away before the watch started is reported at its first poll. --after is the
-# `after` line resume.sh prints: a watch that follows a resume passes it, so
-# the turn that ended before the resume is not read as the resumed one's end
-# (#122). With it, a done needs a turn end in the transcript stamped at or
-# after it, whether the transcript or claude agents says done (a done from
-# the list with no transcript found stands), a `Waiting on:` line counts
-# only in text stamped at or after it (#126), and a blocked question from
-# the list needs assistant text stamped at or after it, or reads as working
+# that ran away before the watch started is reported at its first poll.
+# --after is the `after` line resume.sh prints: a watch that follows a
+# resume passes it, so the turn that ended before the resume is not read as
+# the resumed one's end (#122). With it, a done needs a turn end in the
+# transcript stamped at or after it, whether the transcript or claude
+# agents says done (a done from the list with no transcript found stands),
+# a `Waiting on:` line counts only in text stamped at or after it (#126),
+# and a blocked question from the list needs assistant text stamped at or
+# after it, or reads as working
 # (one with no transcript found stands; a block that names its waitingFor is
 # not gated) (#127). --zone reads a working worker's zone reading from its
 # transcript at each poll, and returns `capture-due` once zone.sh calls it due,
