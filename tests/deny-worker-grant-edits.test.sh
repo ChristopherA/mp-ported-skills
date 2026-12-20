@@ -340,6 +340,14 @@ check "a case word that is an argument opens no case: allowed" "" \
     "$(bdecision 0 auto "echo \"\$(echo case x in a) > $cfg/rules/a.md\"" "$repo" "$cfg")"
 check "a quoted case word opens no case: allowed" "" \
     "$(bdecision 0 auto "echo \"\$('case' x in a) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+check "a \$(...) inside the case word keeps the case open: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case a\$(y)b in a) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "a case word that starts with a \$(...): deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case \$(echo x)y in a) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "a backtick inside the case word keeps the case open: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case \`echo a b\` in a) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "a \$(...) inside a case pattern: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case x in \$(echo a)) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
 # The case functions are the same text in both scanners.
 case_block() { # <file>: its case functions, from their comment to balanced
     awk '/# The case statements open in a paren scan/ { on = 1 } /# balanced: / { on = 0 } on' "$1"

@@ -970,6 +970,8 @@ b
 echo|x|>|f
 esac
 v=@" "$(segs_of 'v=$(case x in a) :;& b) echo x > f;; esac)')"
+check "a push in a case arm whose word holds a substitution is refused" "deny" \
+    "$(decision 0 auto 'echo "$(case a$(y)b in a) git push;; esac)"')"
 check "command_segments: a case word as an argument opens no case" "nofollow
 echo|case|x|in|a
 echo|@ > f" "$(segs_of 'echo "$(echo case x in a) > f"')"

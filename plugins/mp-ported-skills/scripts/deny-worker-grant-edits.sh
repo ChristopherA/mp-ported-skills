@@ -260,8 +260,10 @@ tokens() {
         # word in next), pat (a pattern list), body (the commands of an
         # arm). cp_w is the unquoted word being read and cp_wq whether any
         # of it was quoted, cp_cmd whether it stands where a command
-        # starts, cp_ps whether a pattern list starts there.
-        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0 }
+        # starts, cp_ps whether a pattern list starts there, cp_bt whether
+        # a backtick is open in the word, and cp_sv[k] whether the $( that
+        # opened depth k sits inside a word, which goes on after its ).
+        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; split("", cp_sv) }
         # case_word: the word just ended, at depth dep. A quoted word is
         # never a reserved word.
         function case_word(dep,   top, kw) {
@@ -279,7 +281,10 @@ tokens() {
         # after it, is a paren that opens or ends a case pattern, and so
         # does not count. Any other character adds to the word or ends it.
         function case_char(c, nx, dep,   top) {
+            if (cp_bt) { cp_w = cp_w c; if (c == "`") cp_bt = 0; return 0 }
+            if (c == "`") { cp_w = cp_w c; cp_bt = 1; return 0 }
             if (!index(" \t\n;&|()<>", c)) { cp_w = cp_w c; return 0 }
+            if (c == "(" && cp_w ~ /[$]$/) { cp_sv[dep + 1] = 1; cp_w = ""; cp_wq = 0; cp_cmd = 1; return 0 }
             case_word(dep)
             top = (cp_n && cp_d[cp_n] == dep)
             if (top && cp_s[cp_n] == "pat") {
@@ -288,7 +293,10 @@ tokens() {
                 return 0
             }
             if (c == ";" && top && cp_s[cp_n] == "body" && (nx == ";" || nx == "&")) { cp_s[cp_n] = "pat"; cp_ps = 1; cp_cmd = 0; return 0 }
-            if (c == ")") while (cp_n && cp_d[cp_n] >= dep) cp_n--
+            if (c == ")") {
+                while (cp_n && cp_d[cp_n] >= dep) cp_n--
+                if (cp_sv[dep]) { delete cp_sv[dep]; cp_w = "$"; cp_wq = 1; cp_cmd = 0; return 0 }
+            }
             if (index(";&|()\n", c)) cp_cmd = 1
             return 0
         }
