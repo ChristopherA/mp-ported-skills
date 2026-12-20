@@ -144,7 +144,12 @@ dist_read="$plugin_root/skills/supervise/scripts/distribution.sh"
 # distribution.sh cannot read a relative path either: a relative write is
 # refused and the report suggests nothing. The file itself, and the
 # CLAUDE.md a suggestion reads, stay dist_top's: the working tree changed.
+# A Distribution repo answer is checked by supervise's distribution_check,
+# the one launch.sh, push.sh and resuming's state.sh call (#303), so setup
+# cannot write a path the launch refuses.
 . "$plugin_root/skills/supervise/scripts/worktree.sh"
+. "$plugin_root/skills/supervise/scripts/own-repo.sh"
+. "$plugin_root/skills/supervise/scripts/distribution-repo.sh"
 dist_main=""
 if [ -n "$dist_top" ]; then
     dist_main=$(worktree_main "$dist_top" 2>/dev/null) && dist_main=$(CDPATH= cd -- "$dist_main" 2>/dev/null && pwd -P) ||
@@ -155,14 +160,12 @@ distribution_repo_state() { [ -n "$dist_top" ] && [ -f "$dist_doc" ] && echo pre
 dist_named() { sh "$dist_read" --dir "$dist_top" --working-tree 2>/dev/null || true; }
 
 # dist_resolve <path>: the path, relative to the main checkout's top or absolute,
-# resolved, when it is a git checkout of its own; else prints nothing. A
-# folder inside another repo passes `rev-parse --git-dir`, so compare tops.
+# resolved, when it is a git checkout of its own (own_repo_top); else prints
+# nothing.
+dist_path() { case $1 in /*) printf '%s\n' "$1" ;; *) [ -z "$dist_main" ] || printf '%s\n' "$dist_main/$1" ;; esac; }
 dist_resolve() {
-    case $1 in /*) _p=$1 ;; *) [ -n "$dist_main" ] || return 0; _p="$dist_main/$1" ;; esac
-    [ -d "$_p" ] || return 0
-    _p=$(CDPATH= cd -- "$_p" && pwd -P)
-    [ "$(git -C "$_p" rev-parse --show-toplevel 2>/dev/null)" = "$_p" ] && printf '%s\n' "$_p"
-    return 0
+    _p=$(dist_path "$1")
+    [ -z "$_p" ] || own_repo_top "$_p" || true
 }
 
 # dist_relative <resolved path>: as the file writes it, relative to the
@@ -461,11 +464,29 @@ distribution-repo)
     fi
     case $dist_arg in /*) ;; *) [ -n "$dist_main" ] || refuse "  ! the main checkout of $dist_top could not be found, so $dist_arg  cannot be read as a path relative to it; give an absolute path
 " ;; esac
-    target=$(dist_resolve "$dist_arg")
-    [ -n "$target" ] || refuse "  ! $dist_arg  is not a git checkout of its own, relative to $dist_main
-"
-    [ "$target" != "$(CDPATH= cd -- "$dist_top" && pwd -P)" ] && [ "$target" != "$dist_main" ] || refuse "  ! $dist_arg  is this Project's own repo; with no file, the code lives here
-"
+    # The Project's own repo is its main checkout, or this checkout when
+    # that cannot be found (then only an absolute answer reaches here).
+    own=${dist_main:-$(CDPATH= cd -- "$dist_top" && pwd -P)}
+    # The check prints a reason only when it refuses. Under set -e, macOS sh
+    # runs a substitution with errexit even in an if test, and the check's
+    # own tests (worktree_linked's false) would end it with no reason, so
+    # the || keeps it running and the reason decides.
+    reason=$(distribution_check "$(dist_path "$dist_arg")" "$own" || :)
+    if [ -n "$reason" ]; then
+        case $reason in
+            missing) refuse "  ! $dist_arg  does not exist, relative to $dist_main
+" ;;
+            not-top) refuse "  ! $dist_arg  is not a git checkout of its own, relative to $dist_main
+" ;;
+            linked-worktree) refuse "  ! $dist_arg  is a linked worktree; name its repo's main checkout, as /supervise's launch refuses a linked worktree
+" ;;
+            own-repo) refuse "  ! $dist_arg  is this Project's own repo; with no file, the code lives here
+" ;;
+            *) refuse "  ! $dist_arg  was refused by the Distribution repo check: $reason
+" ;;
+        esac
+    fi
+    target=$(own_repo_top "$(dist_path "$dist_arg")")
     rel=$(dist_relative "$target")
     if [ -f "$dist_doc" ] && [ "$(dist_named)" = "$target" ]; then
         echo "distribution-repo: already names $rel"; exit 0

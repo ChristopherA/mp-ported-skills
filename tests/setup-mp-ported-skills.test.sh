@@ -376,6 +376,15 @@ check "distribution-repo refusals: file unchanged" "$before" "$(cat "$(dist_file
 mkrepo "$dist/fresh$sfx"
 setup "$v1" "$p" --project-dir "$dist/fresh$sfx" distribution-repo write ../plain
 check "distribution-repo write refused: no file written" "no" "$(exists "$(dist_file "$dist/fresh$sfx")")"
+# A linked worktree of another repo is refused, as distribution_check
+# refuses it at the launch (#303).
+mkrepo "$dist/other"
+git -C "$dist/other" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+git -C "$dist/other" worktree add -q "$dist/other-linked" -b linked
+setup "$v1" "$p" --project-dir "$dist/fresh$sfx" distribution-repo write ../other-linked
+check "distribution-repo write linked worktree: exit 1" "1" "$rc"
+has "distribution-repo write linked worktree: says why" "a linked worktree" "$out"
+check "distribution-repo write linked worktree: no file written" "no" "$(exists "$(dist_file "$dist/fresh$sfx")")"
 
 # A changed answer rewrites it; a path outside the parent is kept absolute.
 mkrepo "$dist/elsewhere/other"
