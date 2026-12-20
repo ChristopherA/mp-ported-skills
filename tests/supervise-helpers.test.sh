@@ -77,13 +77,10 @@ esac
 EOF
 chmod +x "$work/bin/claude"
 ln -s /bin/sleep "$work/hang-sleep"
-# This run's hung calls: how many run, and kill them.
-hung_count() { ps -axo command= | grep -cxF "$work/hang-sleep 601"; }
-hung_kill() {
-    for p in $(ps -axo pid=,command= | awk -v c="$work/hang-sleep 601" '{ p = $1; sub(/^ *[0-9]+ /, ""); if ($0 == c) print p }'); do
-        kill -9 "$p" 2>/dev/null
-    done
-}
+# This run's hung calls: their pids, how many run, and kill them.
+hung_pids() { ps -axo pid=,command= | awk -v c="$work/hang-sleep 601" '{ p = $1; sub(/^ *[0-9]+ /, ""); if ($0 == c) print p }'; }
+hung_count() { hung_pids | wc -l | tr -d ' '; }
+hung_kill() { for p in $(hung_pids); do kill -9 "$p" 2>/dev/null; done; }
 PATH="$work/bin:$PATH"
 [ "$(command -v claude)" = "$work/bin/claude" ] || {
     echo "FAIL the fake claude is not the one found; not running the rest"
