@@ -1423,9 +1423,8 @@ unread_case2 own-repo "$real not read: the Project's own repo"
 launch="$root/plugins/mp-ported-skills/skills/supervise/scripts/launch.sh"
 push="$root/plugins/mp-ported-skills/skills/supervise/scripts/push.sh"
 lcfg="$work/lcfg"
-mkdir -p "$lcfg"
-lcfg_real=$(CDPATH= cd -- "$lcfg" && pwd -P)
 mkdir -p "$lcfg/plugins/cache/m/mattpocock-skills/1/skills/e/implement"
+lcfg_real=$(CDPATH= cd -- "$lcfg" && pwd -P)
 : >"$lcfg/plugins/cache/m/mattpocock-skills/1/skills/e/implement/SKILL.md"
 launch_err() { # launch.sh's stderr less its setup: lines, and its status
     CLAUDE_CONFIG_DIR="$lcfg" sh "$launch" --dir "$proj" --ticket 52 </dev/null >/dev/null 2>"$work/launch-err"
@@ -1494,6 +1493,8 @@ command rm -f "$rcfg/.claude.json"
 check "trust: no .claude.json trusts nothing" "not offered: distribution repo $dist is not trusted under this profile ($rcfg), so the launch refuses it; start \`claude\` there once with CLAUDE_CONFIG_DIR=$rcfg and choose \"Yes, I trust this folder\"" "$(sup "$(run)")"
 printf 'not json' >"$rcfg/.claude.json"
 check "trust: an unreadable .claude.json is not offered" "not offered: whether distribution repo $dist is trusted could not be read: jq could not read $rcfg/.claude.json" "$(sup "$(run)")"
+check "trust: no CLAUDE_CONFIG_DIR is not offered" "not offered: whether distribution repo $dist is trusted could not be read: CLAUDE_CONFIG_DIR is not set" "$(sup "$( (unset CLAUDE_CONFIG_DIR && run) )")"
+check "trust: a CLAUDE_CONFIG_DIR that is no folder is not offered" "not offered: whether distribution repo $dist is trusted could not be read: CLAUDE_CONFIG_DIR $work/nocfg is not a directory" "$(sup "$( (CLAUDE_CONFIG_DIR=$work/nocfg && export CLAUDE_CONFIG_DIR && run) )")"
 # Checked in the launch's order: an earlier refusal is the one named.
 echo x >"$dist/scratch"
 check "trust: the repo's own work in flight is named first" "not offered: work in flight in distribution repo $dist: 1 uncommitted paths in distribution repo $dist" "$(sup "$(run)")"
