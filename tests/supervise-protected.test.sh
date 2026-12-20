@@ -234,6 +234,81 @@ rm -rf "$cfg/plugins/cache/m/p/1.0"
 check "a version folder marked orphaned during the run and removed is one line" \
     "protected-file removed ungranted: $cfg/plugins/cache/m/p/1.0" "$(cmp_out)"
 
+# --- .orphaned_at on a version that is still installed (#307) -----------
+# catalog <installPath>...: installed_plugins.json naming each path as an
+# install of p@m, the first at user scope and the rest at project scope.
+catalog() {
+    {
+        printf '{"version":2,"plugins":{"p@m":['
+        catalog_scope=user catalog_sep=
+        for catalog_path in "$@"; do
+            printf '%s{"scope":"%s","installPath":"%s","version":"%s"}' \
+                "$catalog_sep" "$catalog_scope" "$catalog_path" "${catalog_path##*/}"
+            catalog_scope=project catalog_sep=,
+        done
+        printf ']}}\n'
+    } >"$cfg/plugins/installed_plugins.json"
+}
+catalog_note='note the plugin catalog could not be read for w1, so every added .orphaned_at is reported'
+
+fresh
+catalog "$cfg/plugins/cache/m/p/1.0"
+printf '1794877496287' >"$cfg/plugins/cache/m/p/1.0/.orphaned_at"
+check "a .orphaned_at on the installed version folder is listed" \
+    "protected-file added ungranted: $cfg/plugins/cache/m/p/1.0/.orphaned_at" "$(cmp_out)"
+
+fresh
+mkdir -p "$cfg/plugins/cache/m/p/2.0/skills"
+printf 'new\n' >"$cfg/plugins/cache/m/p/2.0/skills/a.md"
+catalog "$cfg/plugins/cache/m/p/2.0"
+printf '1794877496287' >"$cfg/plugins/cache/m/p/1.0/.orphaned_at"
+check "no line for an update's .orphaned_at when the catalog names the new version" "" "$(cmp_out)"
+
+fresh
+mkdir -p "$cfg/plugins/cache/m/p/1.1/skills"
+printf 'p\n' >"$cfg/plugins/cache/m/p/1.1/skills/a.md"
+protected_record "$repo" "$cfg" "$rec" || echo "record failed"
+catalog "$cfg/plugins/cache/m/p/1.0" "$cfg/plugins/cache/m/p/1.1"
+printf '1794877496287' >"$cfg/plugins/cache/m/p/1.1/.orphaned_at"
+check "a .orphaned_at on the project-scope install's version is listed" \
+    "protected-file added ungranted: $cfg/plugins/cache/m/p/1.1/.orphaned_at" "$(cmp_out)"
+rm "$cfg/plugins/cache/m/p/1.1/.orphaned_at"
+printf '1794877496287' >"$cfg/plugins/cache/m/p/1.0/.orphaned_at"
+check "a .orphaned_at on the user-scope install's version is listed" \
+    "protected-file added ungranted: $cfg/plugins/cache/m/p/1.0/.orphaned_at" "$(cmp_out)"
+
+fresh
+ln -s "$cfg/plugins" "$work/plugins-link"
+catalog "$work/plugins-link/cache/m/p/1.0/"
+printf '1794877496287' >"$cfg/plugins/cache/m/p/1.0/.orphaned_at"
+out=$(cmp_out)
+rm "$work/plugins-link"
+check "an installPath through a symlink matches its version folder" \
+    "protected-file added ungranted: $cfg/plugins/cache/m/p/1.0/.orphaned_at" "$out"
+
+fresh
+mkdir -p "$cfg/plugins/cache/m/q/3.0"
+printf 'q\n' >"$cfg/plugins/cache/m/q/3.0/q.md"
+protected_record "$repo" "$cfg" "$rec" || echo "record failed"
+rm "$cfg/plugins/installed_plugins.json"
+printf '1794877496287' >"$cfg/plugins/cache/m/p/1.0/.orphaned_at"
+printf '1794877496287' >"$cfg/plugins/cache/m/q/3.0/.orphaned_at"
+check "with no catalog, every added .orphaned_at is listed, with the note once" \
+    "protected-file added ungranted: $cfg/plugins/cache/m/p/1.0/.orphaned_at
+protected-file added ungranted: $cfg/plugins/cache/m/q/3.0/.orphaned_at
+$catalog_note" "$(cmp_out)"
+
+fresh
+printf '{"plugins":' >"$cfg/plugins/installed_plugins.json"
+printf '1794877496287' >"$cfg/plugins/cache/m/p/1.0/.orphaned_at"
+check "with a catalog that is not JSON, an added .orphaned_at is listed, with the note" \
+    "protected-file added ungranted: $cfg/plugins/cache/m/p/1.0/.orphaned_at
+$catalog_note" "$(cmp_out)"
+
+fresh
+printf '{"plugins":' >"$cfg/plugins/installed_plugins.json"
+check "with a catalog that is not JSON and no .orphaned_at added, no line" "" "$(cmp_out)"
+
 # A protected name that is a symlink is followed.
 fresh
 mv "$cfg/rules" "$work/linked-rules"

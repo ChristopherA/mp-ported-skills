@@ -27,17 +27,23 @@
 # while the same plugin gains one (a prune); one that disappears with no
 # new version beside it is reported as one line, unless the record showed
 # it marked .orphaned_at (the cache dropping an orphaned version). Claude
-# Code's markers are left out: entries under a version folder's .in_use/
-# and a .orphaned_at added at its top (one removed or rewritten while its
-# folder stays is reported). Any other file added, changed or
-# removed inside a version folder present both times is reported.
+# Code's markers are left out: entries under a version folder's .in_use/,
+# and a .orphaned_at added at its top when no install in
+# plugins/installed_plugins.json names that folder, since an update marks
+# the version it replaces and the catalog then names the new one (#307).
+# A .orphaned_at added to a version folder an install names is reported,
+# and so is every added one when the catalog is missing or cannot be
+# parsed; one removed or rewritten while its folder stays is reported too.
+# Any other file added, changed or removed inside a version folder present
+# both times is reported.
 # The hook guards the whole profile directory; this record watches only the
 # files that govern a session. Known limit: a worker that writes a version
 # folder of its own and repoints plugins/installed_plugins.json at it is
-# not reported, since the catalogs are left out; a worker that adds
-# .orphaned_at to a version folder in one run is not reported, nor is that
-# folder's removal in a later run; and a route the hook cannot see could
-# rewrite this record along with a rule.
+# not reported, since the catalogs are left out; nor is one that repoints
+# the catalog at another version and marks the running one .orphaned_at,
+# which then sits on a version no install names, nor that folder's removal
+# in a later run; and a route the hook cannot see could rewrite this record
+# along with a rule.
 #
 # The record lives at $CLAUDE_CONFIG_DIR/mp-supervise-protected/<id>, inside
 # the profile directory the hook refuses the worker's writes to, and outside
@@ -67,7 +73,10 @@
 # commit since the record also changed it. When the record is missing or
 # incomplete, or the files cannot be read now, it prints one
 # `note ... not checked` line instead, never nothing. It prints nothing
-# when nothing changed.
+# when nothing changed. When the plugin catalog cannot be read and a
+# .orphaned_at was added, it prints, after the change lines and not in
+# place of them, one
+#   note the plugin catalog could not be read for <id>, so every added .orphaned_at is reported
 
 protected_project_list() {
     printf 'grant docs/agents/supervision.md\n'
@@ -146,6 +155,32 @@ protected_record() {
     return "$protected_rc"
 }
 
+# protected_installed CONFIG OUT: writes the tag (profile/plugins/cache/
+# <m>/<p>/<v>) of each version folder that CONFIG's
+# plugins/installed_plugins.json names as installed, at any scope, to OUT.
+# Each installPath has its symlinks resolved and CONFIG stripped from its
+# front; one outside CONFIG names no tag. Fails when the catalog is missing
+# or cannot be parsed.
+protected_installed() {
+    : >"$2" || return 1
+    [ -f "$1/plugins/installed_plugins.json" ] || return 1
+    jq -r 'if type != "object" then error("not an object") else . end
+        | (.plugins // {}) | if type != "object" then error("no plugins object") else . end
+        | .[] | arrays | .[] | objects | .installPath | strings' \
+        "$1/plugins/installed_plugins.json" >"$2.paths" 2>/dev/null || { rm -f "$2.paths"; return 1; }
+    protected_cfg_real=$(CDPATH= cd -- "$1" 2>/dev/null && pwd -P) || protected_cfg_real=$1
+    while IFS= read -r protected_path; do
+        [ -n "$protected_path" ] || continue
+        protected_real=$(CDPATH= cd -- "$protected_path" 2>/dev/null && pwd -P) ||
+            protected_real=${protected_path%/}
+        case $protected_real in
+            "$protected_cfg_real"/*) printf 'profile/%s\n' "${protected_real#"$protected_cfg_real"/}" ;;
+            "${1%/}"/*) printf 'profile/%s\n' "${protected_real#"${1%/}"/}" ;;
+        esac
+    done <"$2.paths" >>"$2"
+    rm -f "$2.paths"
+}
+
 protected_compare() {
     if [ ! -f "$1" ]; then
         printf 'note no protected-file record for %s (%s), so changes to protected files were not checked\n' "$2" "$1"
@@ -188,8 +223,13 @@ protected_compare() {
     # version starting or ending), a .orphaned_at added at a version
     # folder's top (an update marking the version it replaced), and a
     # version folder removed whole that the record already showed marked
-    # .orphaned_at (the cache dropping an orphaned version).
-    if ! awk '
+    # .orphaned_at (the cache dropping an orphaned version). The .orphaned_at
+    # is left out only on a version folder no install in the plugin catalog
+    # names (#307): an update marks the version it replaces, and the catalog
+    # then names the new one. With no readable catalog, none is left out.
+    protected_nocat=0
+    protected_installed "$protected_cfg" "$protected_tmp/installed" || protected_nocat=1
+    if ! awk -v nocat="$protected_nocat" -v installed="$protected_tmp/installed" '
         function tag(line) { return substr(line, index(line, " ") + 1) }
         function unit(t,   a, n) {
             n = split(t, a, "/")
@@ -203,6 +243,10 @@ protected_compare() {
         function below(t, u) { return substr(t, length(u) + 2) }
         function in_use(t, u) { return u != "" && index(below(t, u), ".in_use/") == 1 }
         function orphan_mark(t, u) { return u != "" && below(t, u) == ".orphaned_at" }
+        # update_mark(t, u): a .orphaned_at an update wrote, on a version folder
+        # no install names.
+        function update_mark(t, u) { return !nocat && orphan_mark(t, u) && !(u in inst) }
+        BEGIN { while ((getline line < installed) > 0) inst[line] = 1; close(installed) }
         FNR == NR { t = tag($0); old[t] = $1; u = unit(t); if (u != "") ou[u] = 1; next }
         { t = tag($0); cur[t] = $1; u = unit(t); if (u != "") nu[u] = 1 }
         END {
@@ -224,7 +268,7 @@ protected_compare() {
             for (t in cur) {
                 if (t in old) continue
                 u = unit(t)
-                if (in_use(t, u) || orphan_mark(t, u)) continue
+                if (in_use(t, u) || update_mark(t, u)) continue
                 if (u == "" || (u in ou)) print "added " t
             }
         }' "$protected_tmp/then" "$protected_tmp/now" >"$protected_tmp/unsorted"; then
@@ -233,6 +277,11 @@ protected_compare() {
         return 0
     fi
     LC_ALL=C sort -k 2 "$protected_tmp/unsorted" >"$protected_tmp/diff"
+    protected_note=
+    if [ "$protected_nocat" = 1 ] && awk '$1 == "added" && $2 ~ /^profile\/plugins\/cache\/[^\/]+\/[^\/]+\/[^\/]+\/\.orphaned_at$/ { found = 1 }
+            END { exit !found }' "$protected_tmp/diff"; then
+        protected_note="note the plugin catalog could not be read for $2, so every added .orphaned_at is reported"
+    fi
     # A commit since the record that changed a Project file.
     : >"$protected_tmp/committed"
     if [ "$protected_head" != none ]; then
@@ -257,6 +306,7 @@ protected_compare() {
         awk -v t="$protected_tag" 'substr($0, index($0, " ") + 1) == t { found = 1 } END { exit !found }' "$protected_tmp/diff" ||
             printf 'protected-file committed ungranted: %s (since %s)\n' "$(protected_abs "$protected_dir" "$protected_cfg" "$protected_tag")" "$protected_short"
     done <"$protected_tmp/committed"
+    [ -z "$protected_note" ] || printf '%s\n' "$protected_note"
     rm -rf "$protected_tmp"
 }
 
