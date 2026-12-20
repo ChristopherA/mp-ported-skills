@@ -114,41 +114,57 @@ ticket_number_file() {
 # ticket_title <file>: the text of its first `# ` line.
 ticket_title() { sed -n '/^# /{s/^# *//;s/[[:space:]]*$//;p;q;}' "$1"; }
 
-# ticket_header <file> <key>: the value of the header line `<key>: ...`, the
-# lines after the title up to the body, as state.sh's local_rows_def reads
-# them; prints nothing when it has none.
+# ticket_header_keys: the header keys a Local Markdown ticket defines, as an
+# alternation for awk and jq (#306). A ticket's header block runs from its
+# title to the first non-blank line that is not a header line `Key: value`
+# (any key but Priority, the body's line), and blank lines inside it are
+# skipped; but past a blank line only one of these keys continues the
+# block, so a body paragraph that opens `Word:` is not read as a header.
+# ticket_header, ticket_set_header and resuming's state.sh (local_rows_def)
+# all read the block by this rule.
+ticket_header_keys='Status|Labels|Blocked by|Part of|Closed|Type'
+
+# ticket_header <file> <key>: the value of the header line `<key>: ...` in
+# the header block, as state.sh's local_rows_def reads it; prints nothing
+# when it has none.
 ticket_header() {
-    awk -v key="$2" '
+    awk -v key="$2" -v keys="$ticket_header_keys" '
         ph == "" { if ($0 ~ /^# /) ph = "pre"; next }
         /^##[[:space:]]+Comments[[:space:]]*$/ { exit }
         match($0, /^[A-Z][A-Za-z -]*:/) {
             k = substr($0, 1, RLENGTH - 1)
-            if (k != "Priority") {
+            if (k != "Priority" && (ph != "gap" || k ~ ("^(" keys ")$"))) {
                 ph = "head"
                 if (k == key) { v = substr($0, RLENGTH + 1); sub(/^[[:space:]]+/, "", v); sub(/[[:space:]]+$/, "", v); print v; exit }
                 next
             }
         }
-        ph == "pre" && /^[[:space:]]*$/ { next }
+        /^[[:space:]]*$/ { if (ph == "head") ph = "gap"; if (ph == "pre" || ph == "gap") next }
         { exit }' "$1"
 }
 
 # ticket_set_header <file> <key> [value]: sets the header line to value,
-# after the last header line when it has none, or removes it with no value.
+# where it stands in the header block, or right after the block's last
+# header line when it has none; removes it with no value.
 ticket_set_header() {
     ticket_set_tmp=$(mktemp) || return 1
-    awk -v key="$2" -v val="${3-}" -v set="$#" '
+    awk -v key="$2" -v val="${3-}" -v set="$#" -v keys="$ticket_header_keys" '
         function put() { if (set == 3 && !done) print key ": " val; done = 1 }
+        function flush() { printf "%s", held; held = "" }
         ph == "" { print; if ($0 ~ /^# /) ph = "pre"; next }
         ph == "rest" { print; next }
-        match($0, /^[A-Z][A-Za-z -]*:/) && substr($0, 1, RLENGTH - 1) != "Priority" && $0 !~ /^##/ {
-            ph = "head"
-            if (substr($0, 1, RLENGTH - 1) == key) { put(); next }
-            print; next
+        match($0, /^[A-Z][A-Za-z -]*:/) && $0 !~ /^##/ {
+            k = substr($0, 1, RLENGTH - 1)
+            if (k != "Priority" && (ph != "gap" || k ~ ("^(" keys ")$"))) {
+                flush(); ph = "head"
+                if (k == key) { put(); next }
+                print; next
+            }
         }
-        ph == "pre" && /^[[:space:]]*$/ { print; next }
-        { if (ph == "head" || ph == "pre") put(); ph = "rest"; print }
-        END { if (ph != "rest") put() }' "$1" >"$ticket_set_tmp" &&
+        /^[[:space:]]*$/ && ph == "pre" { print; next }
+        /^[[:space:]]*$/ && (ph == "head" || ph == "gap") { ph = "gap"; held = held $0 "\n"; next }
+        { put(); flush(); ph = "rest"; print }
+        END { if (ph != "rest") { put(); flush() } }' "$1" >"$ticket_set_tmp" &&
         cat "$ticket_set_tmp" >"$1"
     ticket_set_rc=$?
     rm -f "$ticket_set_tmp"

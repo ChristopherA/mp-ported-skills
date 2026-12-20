@@ -722,6 +722,53 @@ check "ticket_number_file: no number" "not a ticket number: none" "$(tk_run tick
 check "ticket_number_file: two files, one number" "2 ticket files in .scratch/api/issues/ are number 2" \
     "$(tk_run ticket_number_file "$tk" api 2)"
 
+# --- ticket.sh: header lines past a blank line (#306) -----------------------
+# The header block runs past blank lines between header lines; after a blank
+# line, only a key the tracker defines continues it.
+gap="$work/gap.md"
+gap_ticket() {
+    printf '# One\n\nStatus: ready-for-agent\n\nBlocked by: 02\n\nClosed: 2026-12-01 -- done\nLabels: parked\n\nNote: a body line\n\nBody.\n' >"$gap"
+}
+gap_ticket
+check "ticket_header: Blocked by after a blank line" "02" "$(tk_run ticket_header "$gap" 'Blocked by')"
+check "ticket_header: Closed after a blank line" "2026-12-01 -- done" "$(tk_run ticket_header "$gap" Closed)"
+check "ticket_header: Labels after a blank line" "parked" "$(tk_run ticket_header "$gap" Labels)"
+check "ticket_header: an unknown key after a blank line is body" "" "$(tk_run ticket_header "$gap" Note)"
+tk_run ticket_set_header "$gap" 'Blocked by' '03' >/dev/null
+check "ticket_set_header: changes the line past a blank line, adds none" "Blocked by: 03" "$(grep '^Blocked by:' "$gap")"
+check "ticket_set_header: the changed line stays in place" "# One
+
+Status: ready-for-agent
+
+Blocked by: 03
+
+Closed: 2026-12-01 -- done
+Labels: parked
+
+Note: a body line
+
+Body." "$(command cat "$gap")"
+gap_ticket
+tk_run ticket_set_header "$gap" Closed >/dev/null
+check "ticket_set_header: removes a line past a blank line" "" "$(tk_run ticket_header "$gap" Closed)"
+check "ticket_set_header: one Closed line removed, none left" "0" "$(grep -c '^Closed:' "$gap")"
+gap_ticket
+tk_run ticket_set_header "$gap" 'Part of' '01-t' >/dev/null
+check "ticket_set_header: an added line goes after the last header line" "Labels: parked
+Part of: 01-t" "$(sed -n '8,10p' "$gap")"
+check "ticket_header: an added line is read back" "01-t" "$(tk_run ticket_header "$gap" 'Part of')"
+# Contiguous headers read and write as before.
+printf '# One\n\nStatus: ready-for-agent\nBlocked by: 02\n\nNote: body\n' >"$gap"
+check "ticket_header: contiguous headers as before" "02" "$(tk_run ticket_header "$gap" 'Blocked by')"
+tk_run ticket_set_header "$gap" Closed 'x' >/dev/null
+check "ticket_set_header: contiguous headers, added after the last" "# One
+
+Status: ready-for-agent
+Blocked by: 02
+Closed: x
+
+Note: body" "$(command cat "$gap")"
+
 # --- github.sh (#288) -------------------------------------------------------------
 . "$scripts/github.sh"
 check "github: https form" "o/r" "$(github_slug https://github.com/o/r.git)"

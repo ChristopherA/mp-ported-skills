@@ -327,7 +327,9 @@ read_local() {
 # `Status:` role's label string, and `wayfinder:<type>` from `Type:`. A
 # Status that is neither a triage role nor, on a wayfinder ticket, claimed
 # or resolved is unread, as is a `Blocked by:` number with no file, which
-# stays an open blocker, and a `Part of:` naming none. Needs $roles (each
+# stays an open blocker, and a `Part of:` naming none. The header block
+# skips blank lines, past which only a key in $hkeys (ticket.sh's
+# ticket_header_keys) continues it (#306). Needs $hkeys, $roles (each
 # triage role's label string), $ta $th $ti $tr $tw, and the priority,
 # role_of and local_parked defs before it.
 local_rows_def='
@@ -338,14 +340,17 @@ local_rows_def='
         | select($m != null)
         | ($f.text | split("\n") | map(sub("\r$"; ""))) as $ls
         | (first(range($ls | length) | select($ls[.] | test("^# "))) // -1) as $ti
-        | (reduce $ls[($ti + 1):][] as $line ({ph: "pre", h: {}, body: [], com: []};
+        | ((reduce $ls[($ti + 1):][] as $line ({ph: "pre", h: {}, body: [], com: [], held: []};
             ($line | header) as $hd
+            | ($line | test("^\\s*$")) as $blank
             | if .ph == "com" then .com += [$line]
-              elif ($line | comments_hd) then .ph = "com"
+              elif ($line | comments_hd) then .ph = "com" | .body += .held | .held = []
               elif .ph == "body" then .body += [$line]
-              elif $hd != null then .ph = "head" | .h[$hd.k] = ($hd.v | sub("^\\s+"; "") | sub("\\s+$"; ""))
-              elif .ph == "pre" and ($line | test("^\\s*$")) then .
-              else .ph = "body" | .body += [$line] end)) as $p
+              elif $hd != null and (.ph != "gap" or ($hd.k | test("^(\($hkeys))$")))
+                then .ph = "head" | .held = [] | .h[$hd.k] = ($hd.v | sub("^\\s+"; "") | sub("\\s+$"; ""))
+              elif .ph == "pre" and $blank then .
+              elif $blank then .ph = "gap" | .held += [$line]
+              else .ph = "body" | .body += .held + [$line] | .held = [] end)) | .body += .held) as $p
         | (reduce $p.com[] as $line ([];
             if ($line | test("^\\*\\*[0-9]{4}-[0-9]{2}-[0-9]{2}\\.\\*\\*")) then . + [$line]
             elif length > 0 then .[-1] += "\n" + $line else . end)) as $cs
@@ -594,7 +599,7 @@ gather() {
         # (a number with no file stays open) and the unread items, from the
         # files read_local read, with no gh call. Its unread blockers are
         # $unread_refs, which next_child marks as GitHub's are.
-        local_out=$(jq -c --arg tr "$t_triage" --arg ti "$t_info" --arg ta "$t_agent" --arg th "$t_human" --arg tw "$t_wont" \
+        local_out=$(jq -c --arg hkeys "$ticket_header_keys" --arg tr "$t_triage" --arg ti "$t_info" --arg ta "$t_agent" --arg th "$t_human" --arg tw "$t_wont" \
             '{"needs-triage": $tr, "needs-info": $ti, "ready-for-agent": $ta, "ready-for-human": $th, "wontfix": $tw} as $roles
             | '"$body_blockers$role_def$park_local_def$local_rows_def" "$tmp/local.json")
         rows=$(printf '%s' "$local_out" | jq -c '.rows')

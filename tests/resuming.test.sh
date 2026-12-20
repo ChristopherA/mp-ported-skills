@@ -1704,6 +1704,32 @@ else
 fi
 chmod 644 "$lproj/.scratch/bad/issues/01-t.md"
 
+# Header lines past a blank line (#306): a known key there is still a header,
+# so its blocker holds, its Closed: line closes and its Labels: parked parks;
+# an unknown key there starts the body.
+fresh
+ticket gap 01 'Status: ready-for-agent
+
+Blocked by: 02'
+ticket gap 02 'Status: ready-for-human'
+ticket gap 03 'Status: ready-for-agent'
+ticket gap 04 'Status: ready-for-human
+
+Closed: 2026-12-01 -- done'
+ticket gap 05 'Status: ready-for-agent
+
+Labels: parked'
+ticket gap 06 'Status: ready-for-agent
+
+Note: a body paragraph
+Blocked by: 02'
+save
+out=$(lrun)
+check "gap: a blocker past a blank line holds, an unknown key starts the body" "gap#03 t3; gap#06 t6" "$(line_of "$out" 'ready, blockers closed')"
+check "gap: a Closed: past a blank line closes" "gap#02 t2" "$(line_of "$out" 'by hand, blockers closed')"
+check "gap: the queue leaves the blocked and parked tickets out" "gap#03 gap#06" "$(line_of "$out" queue)"
+check "gap: nothing unread" "" "$(line_of "$out" unread)"
+
 # --- the supervise: offer on Local Markdown (#235) ---------------------------
 # A queue of one refuses with the id; under an in-motion parent the queue is
 # its children in NN order, and no reorder is offered past a by-hand child.
