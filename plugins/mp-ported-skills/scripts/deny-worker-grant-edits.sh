@@ -263,7 +263,7 @@ tokens() {
         # starts, cp_ps whether a pattern list starts there, cp_bt whether
         # a backtick is open in the word, and cp_sv[k] whether the $( that
         # opened depth k sits inside a word, which goes on after its ).
-        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; split("", cp_sv) }
+        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; bh_n = 0; split("", cp_sv) }
         # case_word: the word just ended, at depth dep. A quoted word is
         # never a reserved word.
         function case_word(dep,   top, kw) {
@@ -300,12 +300,99 @@ tokens() {
             if (index(";&|()\n", c)) cp_cmd = 1
             return 0
         }
+        # The pieces a paren scan steps over (#311): inside a substitution,
+        # a ) in a ${...} expansion, a comment or a heredoc body does not
+        # close it. bal_step: when t at j, unquoted at depth dep, starts
+        # such a piece, the index where it ends, else 0. ad says whether j
+        # is in arithmetic, where # and << are operators. bh_n heredocs
+        # wait for their bodies, after the next newline: bh_q[k] the
+        # delimiter, bh_t[k] whether it was <<-.
+        function bal_step(t, j, dep, ad,   c, nx) {
+            if (!dep || cp_bt) return 0
+            c = substr(t, j, 1); nx = substr(t, j + 1, 1)
+            if (c == "$" && nx == "{") { cp_w = cp_w "${}"; return bal_param(t, j + 1) }
+            if (ad) return 0
+            if (c == "#" && cp_w == "" && !cp_wq) return bal_comment(t, j)
+            if (c == "<" && nx == "<") {
+                case_char(c, nx, dep)
+                if (substr(t, j + 2, 1) == "<") return j + 2
+                return bal_hdoc(t, j)
+            }
+            if (c == "\n" && bh_n) { case_char(c, nx, dep); return bal_bodies(t, j) }
+            return 0
+        }
+        # bal_param: t at j is the { of a ${: to its closing }, quotes,
+        # backslashes and nested ${...} respected.
+        function bal_param(t, j,   m, c, q, dep) {
+            m = length(t); q = ""; dep = 0
+            for (; j <= m; j++) {
+                c = substr(t, j, 1)
+                if (q == sq) { if (c == sq) q = ""; continue }
+                if (c == "\\") { j++; continue }
+                if (q == "\"") { if (c == "\"") q = ""; continue }
+                if (c == sq || c == "\"") { q = c; continue }
+                if (c == "{" && (dep == 0 || substr(t, j - 1, 1) == "$")) dep++
+                else if (c == "}" && --dep == 0) return j
+            }
+            return m
+        }
+        # bal_comment: t at j is a # that starts a word: to the end of its
+        # line, the newline left out.
+        function bal_comment(t, j,   m) {
+            m = length(t)
+            while (j < m && substr(t, j + 1, 1) != "\n") j++
+            return j
+        }
+        # bal_hdoc: t at j is a << that is no <<<: its delimiter, quotes
+        # removed, joins the heredocs waiting for a body. Returns where the
+        # delimiter ends.
+        function bal_hdoc(t, j,   m, x, dl, dash) {
+            m = length(t); j++; dash = 0
+            if (substr(t, j + 1, 1) == "-") { j++; dash = 1 }
+            while (j < m && index(" \t", substr(t, j + 1, 1))) j++
+            dl = ""
+            while (j < m) {
+                x = substr(t, j + 1, 1)
+                if (index(" \t\n;&|()<>", x)) break
+                j++
+                if (x == sq || x == "\"") {
+                    while (j < m && substr(t, j + 1, 1) != x) { j++; dl = dl substr(t, j, 1) }
+                    if (j < m) j++
+                    continue
+                }
+                if (x == "\\") { if (j < m) { j++; dl = dl substr(t, j, 1) }; continue }
+                dl = dl x
+            }
+            if (dl != "") { bh_q[++bh_n] = dl; bh_t[bh_n] = dash }
+            return j
+        }
+        # bal_bodies: t at j is the newline the waiting heredocs start
+        # after: to the end of the last delimiter line. bash also ends a
+        # body at a line that is the delimiter and a ), which then closes
+        # the substitution, so the scan stops before that ).
+        function bal_bodies(t, j,   m, h, k, s0, tb, line) {
+            m = length(t)
+            for (h = 1; h <= bh_n; h++)
+                while (j < m) {
+                    k = index(substr(t, j + 1), "\n")
+                    line = k ? substr(t, j + 1, k - 1) : substr(t, j + 1)
+                    s0 = j; tb = 0
+                    if (bh_t[h] && match(line, /^\t+/)) { tb = RLENGTH; line = substr(line, tb + 1) }
+                    j = k ? j + k : m
+                    if (line == bh_q[h]) break
+                    if (substr(line, 1, length(bh_q[h]) + 1) == bh_q[h] ")") { bh_n = 0; return s0 + tb + length(bh_q[h]) }
+                }
+            bh_n = 0
+            return j
+        }
         # balanced: the text from i, an opening paren, to its closing one,
         # with i left on the closing one. A paren inside quotes or after a
         # backslash does not count, nor one that opens or ends a case
-        # pattern.
-        function balanced(   b, depth, bq) {
-            b = ""; depth = 0; bq = ""; case_reset()
+        # pattern, nor one bal_step steps over. A (( that follows $ or
+        # stands where a command starts opens arithmetic, from depth ad
+        # until it closes.
+        function balanced(   b, depth, bq, k, x, ad) {
+            b = ""; depth = 0; bq = ""; case_reset(); ad = 0
             for (; i <= n; i++) {
                 c = substr(s, i, 1); b = b (c == "\n" ? nl : c)
                 if (bq == sq) { if (c == sq) bq = ""; continue }
@@ -316,9 +403,15 @@ tokens() {
                 }
                 if (bq == "\"") { if (c == "\"") bq = ""; continue }
                 if (c == sq || c == "\"") { bq = c; cp_wq = 1; continue }
+                if (k = bal_step(s, i, depth, ad)) { x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k; continue }
                 if (depth && case_char(c, substr(s, i + 1, 1), depth)) continue
-                if (c == "(") depth++
-                else if (c == ")" && --depth == 0) break
+                if (c == "(") {
+                    if (!ad && substr(s, i + 1, 1) == "(" && (i == 1 || index("$ \t\n;&|(", substr(s, i - 1, 1)))) ad = depth + 1
+                    depth++
+                } else if (c == ")") {
+                    if (--depth < ad) ad = 0
+                    if (depth == 0) break
+                }
             }
             return b
         }

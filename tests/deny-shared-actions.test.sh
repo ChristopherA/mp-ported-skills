@@ -972,6 +972,25 @@ esac
 v=@" "$(segs_of 'v=$(case x in a) :;& b) echo x > f;; esac)')"
 check "a push in a case arm whose word holds a substitution is refused" "deny" \
     "$(decision 0 auto 'echo "$(case a$(y)b in a) git push;; esac)"')"
+# A ) in a comment, a heredoc body or a ${...} inside a substitution does
+# not close it (#311).
+check "a push after a ) in a comment in a case arm is refused" "deny" \
+    "$(decision 0 auto "$(printf 'echo "$(case x in a) # )\ngit push https://example.invalid/x.git;; esac)"')")"
+check "a push after a heredoc body line ) in a case arm is refused" "deny" \
+    "$(decision 0 auto "$(printf 'echo "$(case x in a) cat <<EOF\n)\nEOF\ngit push https://example.invalid/x.git;; esac)"')")"
+check "a push after a ) in a \${...} case word is refused" "deny" \
+    "$(decision 0 auto 'echo "$(case ${x%)} in a) git push https://example.invalid/x.git;; esac)"')"
+check "command_segments: a ) in a comment does not close \$(...)" "nofollow
+:
+git|push
+echo|@" "$(segs_of "$(printf 'echo "$(: # )\ngit push)"')")"
+check "command_segments: a heredoc body line ) does not close \$(...)" "nofollow
+cat
+git|push
+v=@" "$(segs_of "$(printf "v=\$(cat <<'EOF'\n)\nEOF\ngit push)")")"
+check "command_segments: a # in a word is no comment" "nofollow
+echo|a#b
+echo|@|>|f" "$(segs_of 'echo "$(echo a#b)" > f')"
 check "command_segments: a case word as an argument opens no case" "nofollow
 echo|case|x|in|a
 echo|@ > f" "$(segs_of 'echo "$(echo case x in a) > f"')"

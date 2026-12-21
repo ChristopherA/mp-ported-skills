@@ -348,6 +348,34 @@ check "a backtick inside the case word keeps the case open: deny" "deny" \
     "$(bdecision 0 auto "echo \"\$(case \`echo a b\` in a) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
 check "a \$(...) inside a case pattern: deny" "deny" \
     "$(bdecision 0 auto "echo \"\$(case x in \$(echo a)) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+# A ) in a comment, a heredoc body or a ${...} inside a substitution does
+# not close it (#311).
+check "a ) in a comment in a case arm in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case x in a) # )
+echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "a heredoc body line ) in a case arm in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case x in a) cat <<EOF
+)
+EOF
+echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "a ) in a \${...} case word in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(case \${x%)} in a) echo x > $cfg/rules/a.md;; esac)\"" "$repo" "$cfg")"
+check "a ) in a comment, no case, in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(: # )
+echo x > $cfg/rules/a.md)\"" "$repo" "$cfg")"
+check "a ) in a <<- heredoc with a quoted delimiter in \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(cat <<-'E F'
+	)
+	E F
+echo x > $cfg/rules/a.md)\"" "$repo" "$cfg")"
+check "a # inside a word is no comment: the substitution closes: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$(echo a#b) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+check "a << in arithmetic is no heredoc: the substitution closes: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$(echo \$((1<<2))) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+check "a herestring is no heredoc: the substitution closes: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$(cat <<<x) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+check "\${...} closes at its }: the substitution closes: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$(echo \${x%a}) > $cfg/rules/a.md\"" "$repo" "$cfg")"
 # The case functions are the same text in both scanners.
 case_block() { # <file>: its case functions, from their comment to balanced
     awk '/# The case statements open in a paren scan/ { on = 1 } /# balanced: / { on = 0 } on' "$1"
