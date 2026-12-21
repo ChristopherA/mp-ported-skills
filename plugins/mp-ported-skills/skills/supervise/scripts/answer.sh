@@ -6,10 +6,12 @@
 # sessionId in any project folder as last-message.sh finds it. The question
 # is, in this order:
 #   - a pending AskUserQuestion call in that message, when it asks exactly
-#     one question; when the transcript holds none, the one the job's
-#     state.json holds under block.questions while its needs is `answer: `,
-#     since Claude Code writes the call to the transcript only once it is
-#     answered (#294);
+#     one question; when the transcript holds none, or its call is answered
+#     (a user row holds a tool_result for the call's id, #310), the one the
+#     job's state.json holds under block.questions while its needs is
+#     `answer: `, since Claude Code writes the call to the transcript only
+#     once it is answered (#294). An answered call with no question waiting
+#     in state.json is not routine, and the answered call is not judged;
 #   - a last line `Waiting on: <command>`, as launch.sh tells a worker to end
 #     on a shared action it believes no grant covers;
 #   - the last sentence of its text, when the text ends on it and holds no
@@ -178,12 +180,22 @@ read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" --argjson job_questions "$jo
     | ($said | last | .value.message.id // null) as $mid
     | [$said[] | select(if $mid == null then . == ($said | last) else .value.message.id == $mid end)
        | .value.message.content[]? | objects] as $blocks
-    # A call the transcript holds comes first; one still waiting is only in
-    # state.json of the job, read into $job_questions.
-    | ([$blocks[] | select(.type == "tool_use" and .name == "AskUserQuestion") | .input.questions // []] | last // $job_questions) as $ask
+    # The last AskUserQuestion call in that message, and whether a user row
+    # answers it: a tool_result for its id (#310).
+    | ([$blocks[] | select(.type == "tool_use" and .name == "AskUserQuestion")] | last) as $call
+    | ([$rows[] | select(.type == "user") | .message.content | arrays | .[] | objects
+        | select(.type == "tool_result") | .tool_use_id] | index($call.id // null) != null) as $call_answered
+    # A call the transcript holds and nothing answers comes first. One still
+    # waiting is only in state.json of the job, read into $job_questions,
+    # since Claude Code writes a call only once it is answered: so when the
+    # last call is answered, the job waits on the next one, if any.
+    | (if $call != null and ($call_answered | not) then ($call.input.questions // [])
+       else $job_questions end) as $ask
     | ([$blocks[] | select(.type == "text") | .text // empty] | join("\n\n") | sub("[\\s*_]+$"; "")) as $text
     | ([$text | split("\n")[] | select(test("\\S"))] | last // "") as $lastline
-    | if $ask != null then
+    | if $ask == null and $call != null then
+        {why: "it asked \"\($call.input.questions // [] | map(.question // "" | norm | gsub("\""; "'"'"'")) | join("; "))\", which was answered, and its job waits on no question"}
+      elif $ask != null then
         if ($ask | length) != 1 then {why: "it asks \($ask | length) questions at once"}
         else {q: ($ask[0].question // "" | norm)} end
       elif ($lastline | test("^\\s*Waiting on:")) then

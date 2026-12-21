@@ -509,6 +509,58 @@ command rm -rf "$cfg/jobs"
 run
 not_routine "job question: no state.json" "its last message holds no text and no question"
 
+# --- an answered call, with the next question waiting (#310) ---------------
+# A worker asks question 1, gets an answer, and asks question 2 with no text
+# between. Question 2's call is not in the transcript until it is answered,
+# so the last assistant message is still question 1's call, answered by the
+# tool_result row after it; the question waiting is the one in state.json.
+answered() { # <tool_use id> -- the user row answering that call
+    jq -cn --arg id "$1" '{type: "user", message: {role: "user",
+        content: [{type: "tool_result", tool_use_id: $id, content: "User has answered your questions: \"Which name?\"=\"--force\""}]}}'
+}
+answered_first() { # the transcript: question 1 asked and answered
+    { said m1 'Reading the ticket.'
+      asked m2 '[{"question": "Which name should the flag take?"}]'
+      answered t1; } | transcript
+}
+answered_first
+job_asks 'Proceed with #90?'
+run
+check "answered call: the waiting question is judged" "0 question Proceed with #90?
+rule ticket
+$(answer_for 'Proceed with #90?' "$confirm")" "$(rc) $(out)"
+
+answered_nothing_waits="it asked \"Which name should the flag take?\", which was answered, and its job waits on no question"
+answered_first
+command rm -rf "$cfg/jobs"
+run
+not_routine "answered call, no state.json" "$answered_nothing_waits"
+check "answered call, no state.json: question 1 not judged" "" "$(grep '^question ' "$work/out")"
+
+answered_first
+job_asks 'Proceed with #90?'
+jq 'del(.block)' "$job" >"$work/job" && command mv "$work/job" "$job"
+run
+not_routine "answered call, no block" "$answered_nothing_waits"
+
+answered_first
+job_asks 'Proceed with #90?'
+jq '.needs = "permission: Bash git push"' "$job" >"$work/job" && command mv "$work/job" "$job"
+run
+not_routine "answered call, needs not an answer" "$answered_nothing_waits"
+check "answered call, needs not an answer: question 1 not judged" "" "$(grep '^question ' "$work/out")"
+
+# A tool_result for another call does not answer this one: the call is read
+# as today, whatever state.json holds.
+{ said m1 'Reading the ticket.'
+  asked m2 '[{"question": "Should I call it --overwrite instead?"}]'
+  answered t0; } | transcript
+job_asks 'Proceed with #90?'
+run
+check "unanswered call: still judged from the transcript" "question Should I call it --overwrite instead?" "$(sed -n 1p "$work/out")"
+check "unanswered call: exit 2" 2 "$(rc)"
+command rm -rf "$cfg/jobs"
+
 # --- errors ----------------------------------------------------------------
 last_says 'Proceed with #90?'
 (agents_file=''; run)
