@@ -123,6 +123,8 @@ job_questions=$(asked_questions_json "$CLAUDE_CONFIG_DIR/jobs/$ID/state.json")
 # question, or why it is not routine.
 read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" --argjson job_questions "$job_questions" '
     def norm: gsub("[*`_]"; "") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+    # A question as a quoted text holds it: its double quotes made single.
+    def unquote: gsub("\""; "'"'"'");
     # A gh api link of a sub-issue (a POST, or no method with a field, to
     # sub_issues) or reorder (a PATCH to sub_issues/priority), the two forms
     # the sub-issue grant covers (#162), on one path, owner and repo spelled
@@ -184,7 +186,8 @@ read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" --argjson job_questions "$jo
     # answers it: a tool_result for its id (#310).
     | ([$blocks[] | select(.type == "tool_use" and .name == "AskUserQuestion")] | last) as $call
     | ([$rows[] | select(.type == "user") | .message.content | arrays | .[] | objects
-        | select(.type == "tool_result") | .tool_use_id] | index($call.id // null) != null) as $call_answered
+        | select(.type == "tool_result") | .tool_use_id] as $ids
+       | ($call.id | type == "string") and ($ids | index($call.id) != null)) as $call_answered
     # A call the transcript holds and nothing answers comes first. One still
     # waiting is only in state.json of the job, read into $job_questions,
     # since Claude Code writes a call only once it is answered: so when the
@@ -194,7 +197,7 @@ read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" --argjson job_questions "$jo
     | ([$blocks[] | select(.type == "text") | .text // empty] | join("\n\n") | sub("[\\s*_]+$"; "")) as $text
     | ([$text | split("\n")[] | select(test("\\S"))] | last // "") as $lastline
     | if $ask == null and $call != null then
-        {why: "it asked \"\($call.input.questions // [] | map(.question // "" | norm | gsub("\""; "'"'"'")) | join("; "))\", which was answered, and its job waits on no question"}
+        {why: "it asked \"\($call.input.questions // [] | map(.question // "" | norm | unquote) | join("; "))\", which was answered, and its job waits on no question"}
       elif $ask != null then
         if ($ask | length) != 1 then {why: "it asks \($ask | length) questions at once"}
         else {q: ($ask[0].question // "" | norm)} end
@@ -210,7 +213,7 @@ read_out=$(jq -s --arg n "$TICKET" --arg ref "$REF" --argjson job_questions "$jo
     | if .q == "" then {why: "the question could not be read"} else . end
     # The question as an answer quotes it: no double quotes, at most 200
     # characters, so record.sh can read it back.
-    | if .q != null then .quoted = (.q | gsub("\""; "'"'"'") | .[0:200]) else . end
+    | if .q != null then .quoted = (.q | unquote | .[0:200]) else . end
     | . as $r
     | if $r.q == null then $r
       elif ($answered | index($r.quoted)) != null then $r + {why: "it was answered once already and the worker asked again"}
