@@ -333,7 +333,9 @@ read_local() {
 # or resolved is unread, as is a `Blocked by:` number with no file, which
 # stays an open blocker, and a `Part of:` naming none. The header block
 # skips blank lines, past which only a key in $hkeys (ticket.sh's
-# ticket_header_keys) continues it (#306). Needs $hkeys, $roles (each
+# ticket_header_keys) continues it (#306). A key the block names more than
+# once is read from its first line, as ticket_header reads it, and named on
+# the unread list without changing how the ticket is weighed (#312). Needs $hkeys, $roles (each
 # triage role's label string), $ta $th $ti $tr $tw, and the priority,
 # role_of and local_parked defs before it.
 local_rows_def='
@@ -344,14 +346,15 @@ local_rows_def='
         | select($m != null)
         | ($f.text | split("\n") | map(sub("\r$"; ""))) as $ls
         | (first(range($ls | length) | select($ls[.] | test("^# "))) // -1) as $ti
-        | ((reduce $ls[($ti + 1):][] as $line ({ph: "pre", h: {}, body: [], com: [], held: []};
+        | ((reduce $ls[($ti + 1):][] as $line ({ph: "pre", h: {}, n: {}, body: [], com: [], held: []};
             ($line | header) as $hd
             | ($line | test("^\\s*$")) as $blank
             | if .ph == "com" then .com += [$line]
               elif ($line | comments_hd) then .ph = "com" | .body += .held | .held = []
               elif .ph == "body" then .body += [$line]
               elif $hd != null and (.ph != "gap" or ($hd.k | test("^(\($hkeys))$")))
-                then .ph = "head" | .held = [] | .h[$hd.k] = ($hd.v | sub("^\\s+"; "") | sub("\\s+$"; ""))
+                then .ph = "head" | .held = [] | .n[$hd.k] += 1
+                  | if .h | has($hd.k) then . else .h[$hd.k] = ($hd.v | sub("^\\s+"; "") | sub("\\s+$"; "")) end
               elif .ph == "pre" and $blank then .
               elif $blank then .ph = "gap" | .held += [$line]
               else .ph = "body" | .body += .held + [$line] | .held = [] end)) | .body += .held) as $p
@@ -360,7 +363,7 @@ local_rows_def='
             elif length > 0 then .[-1] += "\n" + $line else . end)) as $cs
         | {path: $f.path, slug: $m.slug, nnw: $m.nn, nn: ($m.nn | tonumber),
            t: (if $ti >= 0 then $ls[$ti] | sub("^#\\s+"; "") else "" end),
-           h: $p.h, body: ($p.body | join("\n")), cs: $cs};
+           h: $p.h, hn: $p.n, body: ($p.body | join("\n")), cs: $cs};
     def nnum: capture("^0*(?<d>[0-9]+)").d;
     [.[] | file] as $fs
     | ($fs | map({key: "\(.slug)#\(.nn)", value: "\(.slug)#\(.nnw)"}) | from_entries) as $ids
@@ -381,6 +384,8 @@ local_rows_def='
           missing: [$bl[] | select(.missing) | "\(.id) (named on the Blocked by: line of \($x.path), no such ticket)"]
                    + (if $partof != null and ($ids | has($partof) | not) then ["\($x.path) (Part of: \($x.h["Part of"]) names no ticket in its folder)"] else [] end),
           missing_ids: [$bl[] | select(.missing) | .id],
+          repeats: [$x.hn | to_entries[] | select(.value > 1)
+                    | "\($x.path) (\(.key): named \(if .value == 2 then "twice" else "\(.value) times" end))"],
           row: ({n: $id, k: "\($x.slug)#\($x.nn)", t: $x.t, c: ($x.cs | length),
                  l: ((($x.h.Labels // "") | split(",") | map(sub("^\\s+"; "") | sub("\\s+$"; "")) | map(select(. != "")))
                      + (if $s != null and ($roles | has($s)) then [$roles[$s]] else [] end)
@@ -395,7 +400,7 @@ local_rows_def='
               | to_entries | map(.value + {o: .key})
               | sort_by([({high: 0, medium: 1, low: 3}[.p // ""] // 2), .o])),
        open: ([$open[].id] + [$open[].missing_ids[]] | unique),
-       unread: ([$open[].bad | strings] + [$open[].missing[]] | unique)}'
+       unread: ([$open[].bad | strings] + [$open[].missing[]] + [$open[].repeats[]] | unique)}'
 
 # git_state <dir>: <dir>'s branch, default branch, sync with its upstream,
 # uncommitted paths and unpushed commits, in r_branch, r_default, r_sync,
