@@ -26,7 +26,16 @@ fixtures="$root/tests/fixtures/agents-json"
 transcripts="$root/tests/fixtures/transcripts"
 work=$(mktemp -d)
 work=$(CDPATH= cd -- "$work" && pwd -P)
-trap 'command rm -rf "$work"' EXIT
+# This run's hung reads: the fake claude's hung agents read sleeps through
+# $work/hang-sleep, so its exact command names this run alone. Their pids,
+# how many run, and kill them, as in tests/supervise-helpers.test.sh.
+hung_pids() { ps -axo pid=,command= | awk -v c="$work/hang-sleep 601" '{ p = $1; sub(/^ *[0-9]+ /, ""); if ($0 == c) print p }'; }
+hung_count() { hung_pids | wc -l | tr -d ' '; }
+hung_kill() { for p in $(hung_pids); do kill -9 "$p" 2>/dev/null; done; }
+# On exit, kill any hung read a failing check left behind, then remove the
+# run's folders: $work and any named as arguments.
+cleanup() { hung_kill; command rm -rf "$work" "$@"; }
+trap 'cleanup' EXIT
 
 pass=0 fail=0
 check() { # <name> <expected> <actual>
@@ -942,7 +951,8 @@ out=$( (export FAKE_AGENTS_HANG=99 MP_AGENTS_TIMEOUT=1; PATH="$work/bin:$PATH" s
 t1=$(date +%s)
 check "poll: reads hung 3 times in a row exit 1 naming the call" "1 Error: claude agents --json --all did not answer in 1s, 3 times in a row" "$rc $out"
 check "poll: hung reads exit within 3 limits and 2 polls" "yes" "$( [ $((t1 - t0)) -le 7 ] && echo yes || echo "no, $((t1 - t0))s")"
-check "poll: nothing of a hung read is left running" "0" "$(ps -axo command= | grep -cxF "$work/hang-sleep 601")"
+check "poll: nothing of a hung read is left running" "0" "$(hung_count)"
+hung_kill
 
 # --stall (#58): a transcript that never grows across polls is reported as
 # a hang, left running, well before the outer --timeout.
@@ -1337,6 +1347,8 @@ out=$( (export FAKE_AGENTS_FAIL=1; launch --ticket 56 2>&1) ); rc=$?
 not_launched "an unreadable session list" "Error: claude agents --json --all failed, so other sessions in $project are unknown; not launched"
 out=$( (export FAKE_AGENTS_HANG=1 MP_AGENTS_TIMEOUT=1; launch --ticket 56 2>&1) ); rc=$?
 not_launched "a session list read that hangs (#240)" "Error: claude agents --json --all did not answer in 1s, so other sessions in $project are unknown; not launched"
+check "launch: nothing of a hung read is left running" "0" "$(hung_count)"
+hung_kill
 # A marker left by a worker that is no longer live does not block, and is
 # replaced.
 echo 0ld0ld00 >"$marker"
@@ -1724,12 +1736,16 @@ check "resume: unreadable list exits 1" "1" "$rc"
 # resumed, within the limits.
 out=$( (export FAKE_AGENTS_HANG=1 MP_AGENTS_TIMEOUT=1; resume woke "$fixtures/stopped.json" 2>&1) ); rc=$?
 check "resume: a hung read is read again" "0 resumed c2a368ee" "$rc $(printf '%s\n' "$out" | tail -n 1)"
+check "resume: nothing of a hung read is left running" "0" "$(hung_count)"
+hung_kill
 t0=$(date +%s)
 out=$( (export FAKE_AGENTS_HANG=99 MP_AGENTS_TIMEOUT=1; resume woke "$fixtures/stopped.json" 2>&1) ); rc=$?
 t1=$(date +%s)
 check "resume: reads hung 3 times in a row exit 1, never resumed" "1 stop c2a368ee" "$rc $(calls)"
 check "resume: hung reads name the call" "yes" "$(printf '%s\n' "$out" | grep -q 'did not answer in 1s, 3 times in a row' && echo yes)"
 check "resume: hung reads end within their limits" "yes" "$( [ $((t1 - t0)) -le 6 ] && echo yes || echo "no, $((t1 - t0))s")"
+check "resume: hung 3 times: nothing of a hung read is left running" "0" "$(hung_count)"
+hung_kill
 check "resume: unreadable list, never resumed" "stop c2a368ee" "$(calls)"
 
 printf 'not json\n' >"$work/garbage.json"
@@ -1954,6 +1970,8 @@ echo c2a368ee >"$marker"
 out=$( (export FAKE_AGENTS_HANG=1 MP_AGENTS_TIMEOUT=1; stop_worker "$fixtures/stopped.json" 2>&1) ); rc=$?
 check "stop: a hung read is read again" "0 stopped c2a368ee
 released c2a368ee" "$rc $out"
+check "stop: nothing of a hung read is left running" "0" "$(hung_count)"
+hung_kill
 echo c2a368ee >"$marker"
 t0=$(date +%s)
 out=$( (export FAKE_AGENTS_HANG=99 MP_AGENTS_TIMEOUT=1; stop_worker "$fixtures/stopped.json" 2>&1) ); rc=$?
@@ -1961,6 +1979,8 @@ t1=$(date +%s)
 check "stop: reads hung 3 times in a row exit 1" "1" "$rc"
 check "stop: hung reads name the call and how to finish" "yes yes" "$(printf '%s\n' "$out" | grep -q 'did not answer in 1s, 3 times in a row' && echo yes) $(printf '%s\n' "$out" | grep -q '^finish with: ' && echo yes)"
 check "stop: hung reads end within their limits" "yes" "$( [ $((t1 - t0)) -le 6 ] && echo yes || echo "no, $((t1 - t0))s")"
+check "stop: hung 3 times: nothing of a hung read is left running" "0" "$(hung_count)"
+hung_kill
 
 # Stopped, but the marker could not be released: the error says the worker
 # is stopped and gives the command that releases it.
@@ -2876,7 +2896,7 @@ check "distribution: origin read unchanged after the working-tree checks" "$dist
 # with it on exit; the resume checks below use it again.
 far_dir=$(mktemp -d)
 far_dir=$(CDPATH= cd -- "$far_dir" && pwd -P)
-trap 'command rm -rf "$work" "$far_dir"' EXIT
+trap 'cleanup "$far_dir"' EXIT
 far_wt="$far_dir/away/dproj-far"
 mkdir -p "$far_dir/away"
 dgit "$dproj" worktree add -q --detach "$far_wt" HEAD
