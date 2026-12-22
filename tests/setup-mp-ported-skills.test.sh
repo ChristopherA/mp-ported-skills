@@ -390,6 +390,41 @@ check "distribution-repo write linked worktree: exit 1" "1" "$rc"
 has "distribution-repo write linked worktree: says why" "a linked worktree" "$out"
 check "distribution-repo write linked worktree: no file written" "no" "$(exists "$(dist_file "$dist/fresh$sfx")")"
 
+# The report checks a path as the write step does (#314): a -dev folder
+# whose sibling is a linked worktree of another repo gets no suggestion,
+# nor does a CLAUDE.md line naming one.
+mkrepo "$dist/other-linked2$sfx"
+git -C "$dist/other" worktree add -q "$dist/other-linked2" -b linked2
+setup "$v1" "$p" --project-dir "$dist/other-linked2$sfx" report
+check "distribution-repo: linked worktree sibling, no suggestion" "" "$(printf '%s\n' "$out" | grep 'suggested:')"
+mkrepo "$dist/plan2"
+printf 'Cloned at `../other-linked`.\n' > "$dist/plan2/CLAUDE.md"
+setup "$v1" "$p" --project-dir "$dist/plan2" report
+check "distribution-repo: CLAUDE.md names a linked worktree, no suggestion" "" "$(printf '%s\n' "$out" | grep 'suggested:')"
+# A written file the check refuses reads as refused, with the write step's reason.
+mkdir -p "$(dirname "$(dist_file "$dist/fresh$sfx")")"
+printf '../other-linked\n' > "$(dist_file "$dist/fresh$sfx")"
+setup "$v1" "$p" --project-dir "$dist/fresh$sfx" report
+check "distribution-repo report: file names a linked worktree" \
+    "    names $real_dist/other-linked, which is a linked worktree; name its repo's main checkout, as /supervise's launch refuses a linked worktree" \
+    "$(printf '%s\n' "$out" | grep '^    names ')"
+printf '.\n' > "$(dist_file "$dist/fresh$sfx")"
+setup "$v1" "$p" --project-dir "$dist/fresh$sfx" report
+check "distribution-repo report: file names the Project's own repo" \
+    "    names $real_dist/fresh$sfx, which is this Project's own repo; with no file, the code lives here" \
+    "$(printf '%s\n' "$out" | grep '^    names ')"
+printf '../plain\n' > "$(dist_file "$dist/fresh$sfx")"
+setup "$v1" "$p" --project-dir "$dist/fresh$sfx" report
+check "distribution-repo report: file names a plain folder" \
+    "    names $real_dist/plain, which is not a git checkout of its own" \
+    "$(printf '%s\n' "$out" | grep '^    names ')"
+printf '../missing\n' > "$(dist_file "$dist/fresh$sfx")"
+setup "$v1" "$p" --project-dir "$dist/fresh$sfx" report
+check "distribution-repo report: file names a missing path" \
+    "    names $real_dist/fresh$sfx/../missing, which does not exist" \
+    "$(printf '%s\n' "$out" | grep '^    names ')"
+command rm -f "$(dist_file "$dist/fresh$sfx")"
+
 # A changed answer rewrites it; a path outside the parent is kept absolute.
 mkrepo "$dist/elsewhere/other"
 setup "$v1" "$p" --project-dir "$dist/app$sfx" distribution-repo write ../elsewhere/other

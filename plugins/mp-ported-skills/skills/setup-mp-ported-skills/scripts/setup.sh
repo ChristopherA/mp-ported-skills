@@ -155,6 +155,10 @@ if [ -n "$dist_top" ]; then
     dist_main=$(worktree_main "$dist_top" 2>/dev/null) && dist_main=$(CDPATH= cd -- "$dist_main" 2>/dev/null && pwd -P) ||
         dist_main=""
 fi
+# dist_own: the Project's own repo, its main checkout, or this checkout
+# when that cannot be found (then only an absolute path is checked).
+dist_own=""
+[ -z "$dist_top" ] || dist_own=${dist_main:-$(CDPATH= cd -- "$dist_top" && pwd -P)}
 distribution_repo_state() { [ -n "$dist_top" ] && [ -f "$dist_doc" ] && echo present || echo absent; }
 # dist_named: the path the working tree's file names, resolved, or nothing.
 dist_named() { sh "$dist_read" --dir "$dist_top" --working-tree 2>/dev/null || true; }
@@ -162,12 +166,34 @@ dist_named() { sh "$dist_read" --dir "$dist_top" --working-tree 2>/dev/null || t
 # dist_path <path>: the path as given when absolute, else under the main
 # checkout's top; nothing when that top is unknown.
 dist_path() { case $1 in /*) printf '%s\n' "$1" ;; *) [ -z "$dist_main" ] || printf '%s\n' "$dist_main/$1" ;; esac; }
-# dist_resolve <path>: the path, relative to the main checkout's top or absolute,
-# resolved, when it is a git checkout of its own (own_repo_top); else prints
+# dist_reason <path>: the reason distribution_check refuses the path,
+# relative to the main checkout's top or absolute, against the Project's
+# own repo, as the write step checks it (#314); nothing when it passes.
+# Under set -e, macOS sh runs a substitution with errexit even in an if
+# test, and the check's own tests (worktree_linked's false) would end it
+# with no reason, so the || keeps it running and the reason decides.
+dist_reason() {
+    _p=$(dist_path "$1")
+    [ -n "$_p" ] || { echo missing; return 0; }
+    distribution_check "$_p" "$dist_own" || :
+}
+# dist_refusal <reason>: the words after a refused path, the same in the
+# write step's refusal and the report.
+dist_refusal() {
+    case $1 in
+        missing) echo "does not exist" ;;
+        not-top) echo "is not a git checkout of its own" ;;
+        linked-worktree) echo "is a linked worktree; name its repo's main checkout, as /supervise's launch refuses a linked worktree" ;;
+        own-repo) echo "is this Project's own repo; with no file, the code lives here" ;;
+        *) echo "was refused by the Distribution repo check: $1" ;;
+    esac
+}
+# dist_resolve <path>: the path, relative to the main checkout's top or
+# absolute, resolved, when distribution_check accepts it; else prints
 # nothing.
 dist_resolve() {
-    _p=$(dist_path "$1")
-    [ -z "$_p" ] || own_repo_top "$_p" || true
+    [ -z "$(dist_reason "$1")" ] || return 0
+    own_repo_top "$(dist_path "$1")" || true
 }
 
 # dist_relative <resolved path>: as the file writes it, relative to the
@@ -185,8 +211,8 @@ dist_relative() {
 # dist_suggest: the Distribution repo the layout suggests, as
 # "<relative path>  (<why>)", or nothing. A -dev folder's sibling without
 # the suffix comes first, then the first `../name` on a CLAUDE.md line that
-# says the code is cloned there or names a distribution repo. Either must be
-# a git checkout of its own. The -dev name is the main checkout's, since a
+# says the code is cloned there or names a distribution repo. Either must
+# pass distribution_check, as the write step does (#314). The -dev name is the main checkout's, since a
 # linked worktree's folder has a name of its own.
 dist_suggest() {
     [ -n "$dist_main" ] || return 0
@@ -273,8 +299,11 @@ report() {
     elif [ -f "$dist_doc" ]; then
         _named=$(dist_named)
         if [ -z "$_named" ]; then echo "    docs/agents/distribution-repo.md  names no path"
-        elif [ -z "$(dist_resolve "$_named")" ]; then echo "    names $_named, which is not a git checkout"
-        else echo "    names $(dist_relative "$_named")"; fi
+        else
+            _why=$(dist_reason "$_named")
+            if [ -n "$_why" ]; then echo "    names $_named, which $(dist_refusal "$_why")"
+            else echo "    names $(dist_relative "$_named")"; fi
+        fi
     else
         _s=$(dist_suggest)
         [ -z "$_s" ] || echo "    suggested: $_s"
@@ -466,28 +495,14 @@ distribution-repo)
     fi
     case $dist_arg in /*) ;; *) [ -n "$dist_main" ] || refuse "  ! the main checkout of $dist_top could not be found, so $dist_arg  cannot be read as a path relative to it; give an absolute path
 " ;; esac
-    # The Project's own repo is its main checkout, or this checkout when
-    # that cannot be found (then only an absolute answer reaches here).
-    own=${dist_main:-$(CDPATH= cd -- "$dist_top" && pwd -P)}
-    # The check prints a reason only when it refuses. Under set -e, macOS sh
-    # runs a substitution with errexit even in an if test, and the check's
-    # own tests (worktree_linked's false) would end it with no reason, so
-    # the || keeps it running and the reason decides.
-    reason=$(distribution_check "$(dist_path "$dist_arg")" "$own" || :)
+    # The check prints a reason only when it refuses; the report words it
+    # the same way.
+    reason=$(dist_reason "$dist_arg")
     if [ -n "$reason" ]; then
-        case $dist_arg in /*) where="" ;; *) where=", relative to $dist_main" ;; esac
-        case $reason in
-            missing) refuse "  ! $dist_arg  does not exist$where
-" ;;
-            not-top) refuse "  ! $dist_arg  is not a git checkout of its own$where
-" ;;
-            linked-worktree) refuse "  ! $dist_arg  is a linked worktree; name its repo's main checkout, as /supervise's launch refuses a linked worktree
-" ;;
-            own-repo) refuse "  ! $dist_arg  is this Project's own repo; with no file, the code lives here
-" ;;
-            *) refuse "  ! $dist_arg  was refused by the Distribution repo check: $reason
-" ;;
-        esac
+        where=""
+        case $reason in missing | not-top) case $dist_arg in /*) ;; *) where=", relative to $dist_main" ;; esac ;; esac
+        refuse "  ! $dist_arg  $(dist_refusal "$reason")$where
+"
     fi
     target=$(own_repo_top "$(dist_path "$dist_arg")")
     rel=$(dist_relative "$target")
