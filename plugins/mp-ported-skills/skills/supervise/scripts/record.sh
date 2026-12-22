@@ -377,7 +377,7 @@ read_worker() {
                      | select(test("<command-name>/clear</command-name>"))] | length),
            compacts: ([$rows[] | select(.type == "system" and .subtype == "compact_boundary")] | length),
            # The first prompt is the launch prompt, a slash command or plain text.
-           typed: ([$rows[] | select(.type == "user" and (.isMeta // false | not)) | text // empty] | .[1:]
+           typed: ([$rows[] | select(prompt_row) | text // empty] | .[1:]
                    | map(select(test("^\\s*[<\\[]") | not)) | length)
                   # A prompt typed through claude attach mid-turn writes no
                   # user row, only a queued_command attachment; an agent'"'"'s
@@ -392,7 +392,7 @@ read_worker() {
            # its answers and its capture follow-up, which resume.sh sends (#131).
            # The transcript does not say who sent a prompt, so a capture the
            # maintainer types through claude attach reads as the supervisor'"'"'s.
-           prompts: ([$rows[] | select(.type == "user" and (.isMeta // false | not))
+           prompts: ([$rows[] | select(prompt_row)
                       | {at: (.timestamp // null), text: (text // null)} | select(.text != null)] | .[1:]
                      | map(select(.at != null)
                            | .sup = (.text | test("^\\[supervisor answer to |<command-name>/([^<]*:)?capturing</command-name>"))
@@ -403,10 +403,11 @@ read_worker() {
                            | select(.sup or (.text | test("^\\s*[<\\[]") | not))
                            | {at, sup, zone})),
            # Every prompt after the first, slash commands included, by time;
-           # a background agent'"'"'s report is no prompt.
-           asked: ([$rows[] | select(.type == "user" and (.isMeta // false | not))
-                    | select(text != null) | .timestamp // empty] | .[1:]
-                   - [$rows[] | select(.origin.kind? == "task-notification") | .timestamp // empty]),
+           # a background agent'"'"'s report is no prompt. Each row'"'"'s own origin
+           # says so, since a typed prompt can share an agent report'"'"'s
+           # timestamp (#315).
+           asked: ([$rows[] | select(prompt_row)
+                   | select(text != null) | .timestamp // empty] | .[1:]),
            # Prompts and turn ends by time; a turn end is unasked when its
            # last text ends on a statement with no Waiting on: line, the
            # line watch.sh reads (#114), and pending when background agents
@@ -426,7 +427,7 @@ read_worker() {
                                 unasked: ($pending | not) and .text != "" and (.text | asks | not)
                                          and (.text | waiting) == null}]
                else . end) | .list),
-           answers: [$rows[] | select(.type == "user" and (.isMeta // false | not)) | text // empty
+           answers: [$rows[] | select(prompt_row) | text // empty
                      | capture("^\\[supervisor answer to \"(?<q>.*)\"\\] (?<a>[^.!?]*[.!?]?)")],
            # Turns in file order (#99): a turn opens at the first prompt
            # after the last turn end with no agents pending, and holds the
