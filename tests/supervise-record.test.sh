@@ -740,6 +740,17 @@ check "pending agents: a block their reports end is not a wait" \
 check "pending agents: a block answered by a typed prompt is a wait" \
     "2 waits on a human (awaiting spec review before proceeding; awaiting label change + comment), 1 message typed into the worker" \
     "$(field 'human interventions' "$(record)")"
+# A typed prompt stamped the same second as an agent's report is still a
+# prompt: asked tests each row's origin, not its timestamp (#315).
+{
+    command cat "$work/pending-head"
+    head -n 1 "$work/pending-tail"
+    said 2026-09-29T06:05:00.000Z 'go on'
+    tail -n +2 "$work/pending-tail"
+} >"$cfg/projects/-work-project/$sid.jsonl"
+check "pending agents: a typed prompt sharing an agent report's time is a wait" \
+    "2 waits on a human (awaiting spec review before proceeding; awaiting label change + comment), 1 message typed into the worker" \
+    "$(field 'human interventions' "$(record)")"
 {
     command cat "$work/pending-head"
     said 2026-09-29T06:04:00.000Z '<command-name>/mattpocock-skills:code-review</command-name>'
