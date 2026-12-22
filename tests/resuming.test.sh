@@ -1850,6 +1850,7 @@ ticket rep 01 'Status: ready-for-agent
 
 Status: ready-for-human'
 ticket rep 02 'Status: ready-for-human
+Status: ready-for-agent
 Closed: 2026-12-01 -- done'
 ticket rep 03 'Status: ready-for-human'
 ticket rep 04 'Status: ready-for-agent
@@ -1866,10 +1867,10 @@ Status: ready-for-human'
 save
 out=$(lrun)
 ticket_sh="$root/plugins/mp-ported-skills/skills/supervise/scripts/ticket.sh"
-check "repeat: the readout and ticket_header both read the first Status" "ready-for-agent ready-for-agent" \
-    "$(case "$(line_of "$out" 'ready, blockers closed')" in (*'rep#01 t1'*) printf 'ready-for-agent' ;; (*) printf 'other' ;; esac) $(. "$ticket_sh" && ticket_header "$lproj/.scratch/rep/issues/01-t.md" Status)"
+check "repeat: ticket_header reads the first Status" "ready-for-agent" "$(. "$ticket_sh" && ticket_header "$lproj/.scratch/rep/issues/01-t.md" Status)"
+check "repeat: the readout weighs the same file from its first Status, not by hand" "rep#03 t3" "$(line_of "$out" 'by hand, blockers closed')"
 check "repeat: a repeated Blocked by: reads the first line's blockers" "rep#01 t1; rep#04 t4; rep#05 t5; rep#06 t6" "$(line_of "$out" 'ready, blockers closed')"
-check "repeat: named on the unread: line, once per key, a Comments key not" ".scratch/rep/issues/01-t.md (Status: named twice); .scratch/rep/issues/04-t.md (Blocked by: named twice); .scratch/rep/issues/05-t.md (Labels: named 3 times)" "$(line_of "$out" unread)"
+check "repeat: named on the unread: line, once per key, a Comments key and a closed ticket not" ".scratch/rep/issues/01-t.md (Status: named twice); .scratch/rep/issues/04-t.md (Blocked by: named twice); .scratch/rep/issues/05-t.md (Labels: named 3 times)" "$(line_of "$out" unread)"
 
 # --- the supervise: offer on Local Markdown (#235) ---------------------------
 # A queue of one refuses with the id; under an in-motion parent the queue is

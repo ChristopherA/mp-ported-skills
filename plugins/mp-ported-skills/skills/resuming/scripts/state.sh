@@ -335,9 +335,9 @@ read_local() {
 # skips blank lines, past which only a key in $hkeys (ticket.sh's
 # ticket_header_keys) continues it (#306). A key the block names more than
 # once is read from its first line, as ticket_header reads it, and named on
-# the unread list without changing how the ticket is weighed (#312). Needs $hkeys, $roles (each
-# triage role's label string), $ta $th $ti $tr $tw, and the priority,
-# role_of and local_parked defs before it.
+# the unread list without changing how the ticket is weighed (#312). Needs
+# $hkeys, $roles (each triage role's label string), $ta $th $ti $tr $tw,
+# and the priority, role_of and local_parked defs before it.
 local_rows_def='
     def header: first(capture("^(?<k>[A-Z][A-Za-z -]*):(?<v>.*)$") | select(.k != "Priority")) // null;
     def comments_hd: test("^##\\s+Comments\\s*$");
