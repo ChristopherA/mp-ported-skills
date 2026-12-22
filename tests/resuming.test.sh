@@ -1031,10 +1031,11 @@ check "unpushed, a stray commit: the loop offered after a push" "$offer" "$(sup 
 check "unpushed, a stray commit: a push line counts both" "#52 after 2 unpushed commits; /supervise asks to push them with git push origin main before its first launch" "$(pushl "$out")"
 check "unpushed, a stray commit: no continue line" "" "$(cont "$out")"
 g reset -q --soft HEAD~1
-# With an open PR as well, nothing changes, record or not.
+# With an open PR as well, the PR is the refusal named, record or not: it
+# comes first in launch.sh's order, and a push would not lift it (#313).
 prs '[{"number":61,"title":"own pr","headRefName":"y","isCrossRepository":false}]'
 out=$(run)
-check "unpushed and an open PR: unchanged" "$unpushed1" "$(sup "$out")"
+check "unpushed and an open PR: the PR named" "not offered: open PR #61 own pr [y]; settle it first" "$(sup "$out")"
 check "unpushed and an open PR: no continue line" "" "$(cont "$out")"
 check "unpushed and an open PR: no push line" "" "$(pushl "$out")"
 prs '[]'
@@ -1488,6 +1489,14 @@ out=$(run)
 check "trust: an untrusted repo is not offered" "not offered: distribution repo $dist is not trusted under this profile ($rcfg), so the launch refuses it; start \`claude\` there once with CLAUDE_CONFIG_DIR=$rcfg and choose \"Yes, I trust this folder\"" "$(sup "$out")"
 check "trust: an untrusted repo is still read" "$dist" "$(line_of "$out" 'distribution repo')"
 check "trust: an untrusted repo is not work in flight" "$trusted_next" "$(next "$out")"
+# Unpushed commits as well: the untrusted repo is still the reason named,
+# since a push would not lift it, and no push: or continue: line (#313).
+g commit -q --allow-empty -m 'Unpushed beside an untrusted repo'
+out=$(run)
+check "trust: unpushed and untrusted, the repo named" "not offered: distribution repo $dist is not trusted under this profile ($rcfg), so the launch refuses it; start \`claude\` there once with CLAUDE_CONFIG_DIR=$rcfg and choose \"Yes, I trust this folder\"" "$(sup "$out")"
+check "trust: unpushed and untrusted, no push line" "" "$(pushl "$out")"
+check "trust: unpushed and untrusted, no continue line" "" "$(cont "$out")"
+g reset -q --soft HEAD~1
 check "trust: the launch refuses it too" "1 Error: Distribution repo $dist is not trusted under this profile ($lcfg_real), so claude --bg refuses its --add-dir; start \`claude\` there once with CLAUDE_CONFIG_DIR=$lcfg_real and choose \"Yes, I trust this folder\", then launch again; not launched" "$(launch_err)"
 command rm -f "$rcfg/.claude.json"
 check "trust: no .claude.json trusts nothing" "not offered: distribution repo $dist is not trusted under this profile ($rcfg), so the launch refuses it; start \`claude\` there once with CLAUDE_CONFIG_DIR=$rcfg and choose \"Yes, I trust this folder\"" "$(sup "$(run)")"

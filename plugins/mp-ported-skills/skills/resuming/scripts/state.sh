@@ -1101,11 +1101,14 @@ gather() {
         if [ -n "$records_unread" ]; then
             [ -n "$refusal" ] || refusal="the run records on $(ticket_ref "$step_n") could not be read"
         elif [ -n "$start" ] || [ -n "$ended" ]; then :
+        # A hard refusal comes before the unpushed commits in launch.sh's
+        # order, and a push would not lift it, so it stays the reason (#313).
+        elif [ -n "$hard" ]; then :
         elif [ "$unpushed" -gt 0 ]; then
             if [ -n "$refusal$lone" ] || [ "$dist_unpushed" -gt 0 ]; then refusal="$unpushed unpushed commits; push them first"
             else push=1; fi
         else
-            [ -n "$hard" ] || refusal=$dist_refusal
+            refusal=$dist_refusal
         fi
     fi
     if [ "$held" -gt 0 ] && [ -z "$start$ended" ] && [ -z "$push" ] && [ -z "$records_unread" ]; then
