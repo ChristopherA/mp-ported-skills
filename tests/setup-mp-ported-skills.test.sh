@@ -396,10 +396,13 @@ check "distribution-repo write linked worktree: no file written" "no" "$(exists 
 mkrepo "$dist/other-linked2$sfx"
 git -C "$dist/other" worktree add -q "$dist/other-linked2" -b linked2
 setup "$v1" "$p" --project-dir "$dist/other-linked2$sfx" report
+check "distribution-repo: linked worktree sibling, report exit 0" "0" "$rc"
+check "distribution-repo: linked worktree sibling, reads absent" "absent" "$(feature distribution-repo)"
 check "distribution-repo: linked worktree sibling, no suggestion" "" "$(printf '%s\n' "$out" | grep 'suggested:')"
 mkrepo "$dist/plan2"
 printf 'Cloned at `../other-linked`.\n' > "$dist/plan2/CLAUDE.md"
 setup "$v1" "$p" --project-dir "$dist/plan2" report
+check "distribution-repo: CLAUDE.md linked worktree, reads absent" "absent" "$(feature distribution-repo)"
 check "distribution-repo: CLAUDE.md names a linked worktree, no suggestion" "" "$(printf '%s\n' "$out" | grep 'suggested:')"
 # A written file the check refuses reads as refused, with the write step's reason.
 mkdir -p "$(dirname "$(dist_file "$dist/fresh$sfx")")"

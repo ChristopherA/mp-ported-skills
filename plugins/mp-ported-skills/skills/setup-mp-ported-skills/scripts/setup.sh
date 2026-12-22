@@ -158,7 +158,7 @@ fi
 # dist_own: the Project's own repo, its main checkout, or this checkout
 # when that cannot be found (then only an absolute path is checked).
 dist_own=""
-[ -z "$dist_top" ] || dist_own=${dist_main:-$(CDPATH= cd -- "$dist_top" && pwd -P)}
+[ -z "$dist_top" ] || dist_own=${dist_main:-$(CDPATH= cd -- "$dist_top" && pwd -P)} || dist_own=""
 distribution_repo_state() { [ -n "$dist_top" ] && [ -f "$dist_doc" ] && echo present || echo absent; }
 # dist_named: the path the working tree's file names, resolved, or nothing.
 dist_named() { sh "$dist_read" --dir "$dist_top" --working-tree 2>/dev/null || true; }
@@ -212,8 +212,9 @@ dist_relative() {
 # "<relative path>  (<why>)", or nothing. A -dev folder's sibling without
 # the suffix comes first, then the first `../name` on a CLAUDE.md line that
 # says the code is cloned there or names a distribution repo. Either must
-# pass distribution_check, as the write step does (#314). The -dev name is the main checkout's, since a
-# linked worktree's folder has a name of its own.
+# pass distribution_check, as the write step does (#314). The -dev name is
+# the main checkout's, since a linked worktree's folder has a name of its
+# own.
 dist_suggest() {
     [ -n "$dist_main" ] || return 0
     _base=$(basename -- "$dist_main")
