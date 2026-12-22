@@ -980,6 +980,16 @@ check "a push after a heredoc body line ) in a case arm is refused" "deny" \
     "$(decision 0 auto "$(printf 'echo "$(case x in a) cat <<EOF\n)\nEOF\ngit push https://example.invalid/x.git;; esac)"')")"
 check "a push after a ) in a \${...} case word is refused" "deny" \
     "$(decision 0 auto 'echo "$(case ${x%)} in a) git push https://example.invalid/x.git;; esac)"')"
+check "a push after a ) in a <<- heredoc with a quoted delimiter is refused" "deny" \
+    "$(decision 0 auto "$(printf "echo \"\$(cat <<-'E F'\n\t)\n\tE F\ngit push https://example.invalid/x.git)\"")")"
+check "a push after a heredoc body line EOF), as zsh reads it, is refused" "deny" \
+    "$(decision 0 auto "$(printf 'echo "$(cat <<EOF\nEOF)\nEOF\ngit push https://example.invalid/x.git)"')")"
+check "a << in arithmetic is no heredoc: a push quoted after it is data" "" \
+    "$(decision 0 auto 'echo "$(echo $((1<<2))) git push https://example.invalid/x.git"')"
+check "a herestring is no heredoc: a push quoted after it is data" "" \
+    "$(decision 0 auto 'echo "$(cat <<<x) git push https://example.invalid/x.git"')"
+check "\${...} closes at its }: a push quoted after it is data" "" \
+    "$(decision 0 auto 'echo "$(echo ${x%a}) git push https://example.invalid/x.git"')"
 check "command_segments: a ) in a comment does not close \$(...)" "nofollow
 :
 git|push

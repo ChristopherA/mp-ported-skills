@@ -368,6 +368,11 @@ check "a ) in a <<- heredoc with a quoted delimiter in \"\$(...)\": deny" "deny"
 	)
 	E F
 echo x > $cfg/rules/a.md)\"" "$repo" "$cfg")"
+check "a heredoc body line EOF) does not end the body, as zsh reads it: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$(cat <<EOF
+EOF)
+EOF
+echo x > $cfg/rules/a.md)\"" "$repo" "$cfg")"
 check "a # inside a word is no comment: the substitution closes: allowed" "" \
     "$(bdecision 0 auto "echo \"\$(echo a#b) > $cfg/rules/a.md\"" "$repo" "$cfg")"
 check "a << in arithmetic is no heredoc: the substitution closes: allowed" "" \

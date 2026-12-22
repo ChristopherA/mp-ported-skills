@@ -363,7 +363,7 @@ command_segments() {
         # starts, cp_ps whether a pattern list starts there, cp_bt whether
         # a backtick is open in the word, and cp_sv[k] whether the $( that
         # opened depth k sits inside a word, which goes on after its ).
-        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; bh_n = 0; split("", cp_sv) }
+        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; bal_hn = 0; split("", cp_sv) }
         # case_word: the word just ended, at depth dep. A quoted word is
         # never a reserved word.
         function case_word(dep,   top, kw) {
@@ -404,9 +404,9 @@ command_segments() {
         # a ) in a ${...} expansion, a comment or a heredoc body does not
         # close it. bal_step: when t at j, unquoted at depth dep, starts
         # such a piece, the index where it ends, else 0. ad says whether j
-        # is in arithmetic, where # and << are operators. bh_n heredocs
-        # wait for their bodies, after the next newline: bh_q[k] the
-        # delimiter, bh_t[k] whether it was <<-.
+        # is in arithmetic, where # and << are operators. bal_hn heredocs
+        # wait for their bodies, after the next newline: bal_hq[k] the
+        # delimiter, bal_ht[k] whether it was <<-.
         function bal_step(t, j, dep, ad,   c, nx) {
             if (!dep || cp_bt) return 0
             c = substr(t, j, 1); nx = substr(t, j + 1, 1)
@@ -418,7 +418,7 @@ command_segments() {
                 if (substr(t, j + 2, 1) == "<") return j + 2
                 return bal_hdoc(t, j)
             }
-            if (c == "\n" && bh_n) { case_char(c, nx, dep); return bal_bodies(t, j) }
+            if (c == "\n" && bal_hn) { case_char(c, nx, dep); return bal_bodies(t, j) }
             return 0
         }
         # bal_param: t at j is the { of a ${: to its closing }, quotes,
@@ -463,26 +463,24 @@ command_segments() {
                 if (x == "\\") { if (j < m) { j++; dl = dl substr(t, j, 1) }; continue }
                 dl = dl x
             }
-            if (dl != "") { bh_q[++bh_n] = dl; bh_t[bh_n] = dash }
+            if (dl != "") { bal_hq[++bal_hn] = dl; bal_ht[bal_hn] = dash }
             return j
         }
         # bal_bodies: t at j is the newline the waiting heredocs start
-        # after: to the end of the last delimiter line. bash also ends a
-        # body at a line that is the delimiter and a ), which then closes
-        # the substitution, so the scan stops before that ).
-        function bal_bodies(t, j,   m, h, k, s0, tb, line) {
+        # after: to the end of the last delimiter line. Only the delimiter
+        # alone ends a body: bash also ends one at the delimiter and a ),
+        # but zsh reads on, and runs what follows.
+        function bal_bodies(t, j,   m, h, k, line) {
             m = length(t)
-            for (h = 1; h <= bh_n; h++)
+            for (h = 1; h <= bal_hn; h++)
                 while (j < m) {
                     k = index(substr(t, j + 1), "\n")
                     line = k ? substr(t, j + 1, k - 1) : substr(t, j + 1)
-                    s0 = j; tb = 0
-                    if (bh_t[h] && match(line, /^\t+/)) { tb = RLENGTH; line = substr(line, tb + 1) }
                     j = k ? j + k : m
-                    if (line == bh_q[h]) break
-                    if (substr(line, 1, length(bh_q[h]) + 1) == bh_q[h] ")") { bh_n = 0; return s0 + tb + length(bh_q[h]) }
+                    if (bal_ht[h]) sub(/^\t+/, "", line)
+                    if (line == bal_hq[h]) break
                 }
-            bh_n = 0
+            bal_hn = 0
             return j
         }
         # balanced: the text of t from j, an opening paren, to its closing
