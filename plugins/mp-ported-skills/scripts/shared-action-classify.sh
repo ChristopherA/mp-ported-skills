@@ -539,13 +539,16 @@ command_segments() {
             return 1
         }
         # subst: t at j is "$(": lex a command substitution, or take
-        # arithmetic as text. Returns where it ended; sets sarith.
-        function subst(t, j, d,   b) {
-            sarith = 0
+        # arithmetic as text. Returns where it ended; sets sarith. The end
+        # is kept in e, and sarith set, after sublex: a substitution in the
+        # body calls balanced and subst again, which overwrite bend and
+        # sarith with a position inside the body (#317).
+        function subst(t, j, d,   b, e) {
             if (substr(t, j + 2, 1) == "(" && arith(t, j + 1)) { sarith = 1; return aend }
-            b = balanced(t, j + 1)
+            b = balanced(t, j + 1); e = bend
             sublex(substr(b, 2, length(b) - (bclosed ? 2 : 1)), d + 1)
-            return bend
+            sarith = 0
+            return e
         }
         # btick: t at j is a backtick: lex up to the next unescaped one.
         function btick(t, j, d,   k, m, b, c) {
@@ -606,11 +609,12 @@ command_segments() {
                     x = atext; gsub("\n", nl, x); w = w x; inw = 1; i = aend; continue
                 }
                 if (c == "`") { i = btick(t, i, d); w = w mk; inw = 1; continue }
-                # A process substitution, >(...) or <(...).
+                # A process substitution, >(...) or <(...), resuming at its own
+                # closing paren, kept in k before sublex can move bend (#317).
                 if (c == "(" && w ~ /[<>]$/) {
-                    x = balanced(t, i)
+                    x = balanced(t, i); k = bend
                     sublex(substr(x, 2, length(x) - (bclosed ? 2 : 1)), d + 1)
-                    i = bend; w = w mk; continue
+                    i = k; w = w mk; continue
                 }
                 if (c == "#" && !inw) { while (i < n && substr(t, i + 1, 1) != "\n") i++; continue }
                 if (c == " " || c == "\t") { endw(); continue }

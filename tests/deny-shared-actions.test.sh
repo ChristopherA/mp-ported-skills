@@ -1019,6 +1019,41 @@ echo|@|>|f" "$(segs_of 'echo "$(echo a#b)" > f')"
 check "command_segments: a case word as an argument opens no case" "nofollow
 echo|case|x|in|a
 echo|@ > f" "$(segs_of 'echo "$(echo case x in a) > f"')"
+# A substitution nested in another does not move where the outer one ends
+# (#317): the scan resumes past the outer ) whatever the body holds, and
+# never lands inside the quoted 'x # y' to read the rest as a comment.
+while IFS= read -r p; do
+    check "nested substitution: $p: deny" "deny" "$(decision 0 auto "$p")"
+done <<'EOF'
+: aaaaaaa $(: 'x # y' $(: b)); git push
+: aaaaaaa <(: 'x # y' $(: b)); git push
+: aaaaaaa $(: 'x # y' b); git push
+EOF
+# Before #317, the jump back on this one re-entered the nested
+# substitution on every pass and the scan never ended. The hook runs in
+# its own process group, killed as a whole past 30 seconds.
+bounded_decision() { # <command>: decision, or "timeout" past the bound
+    pl=$(jq -cn --arg cmd "$1" '{hook_event_name:"PreToolUse",session_id:"s1",permission_mode:"auto",tool_name:"Bash",tool_input:{command:$cmd}}')
+    printf '%s' "$pl" | CLAUDE_CODE_SESSION_ATTENDED=0 perl -e '
+        my $pid = fork(); if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127 }
+        local $SIG{ALRM} = sub { kill "KILL", -$pid; print "{\"timeout\":1}\n"; exit 0 };
+        alarm 30; waitpid($pid, 0)' -- sh -c "$hook_cmd" |
+        jq -r 'if .timeout then "timeout" else .hookSpecificOutput.permissionDecision // empty end'
+}
+check "nested substitution: a scan that re-entered itself ends: deny" "deny" \
+    "$(bounded_decision ':  "$(: "x # y" $(: $(: b)))"; git push')"
+check "command_segments: arithmetic nested in \"\$(...)\" is read once" "nofollow
+echo|\$((1))
+echo|@
+git|push" "$(segs_of 'echo "$(echo $((1)))" ; git push')"
+check "command_segments: \$(...) nested in a process substitution is read once" "nofollow
+echo|a
+echo|@
+tee|>@|<f
+git|push" "$(segs_of 'tee >(echo $(echo a)) <f; git push')"
+check "command_segments: nested arithmetic with << is not the outer word" "nofollow
+echo|\$((1<<2))
+echo|@|>|f" "$(segs_of 'echo "$(echo $((1<<2)))" > f')"
 # One walker reads command_segments' lines (#292): each_command, in the
 # classifier, runs a function on each simple command's words, with
 # each_command_line set to the line as printed, and the caller's IFS.
