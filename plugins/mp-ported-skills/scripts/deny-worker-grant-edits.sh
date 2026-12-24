@@ -261,9 +261,11 @@ tokens() {
         # arm). cp_w is the unquoted word being read and cp_wq whether any
         # of it was quoted, cp_cmd whether it stands where a command
         # starts, cp_ps whether a pattern list starts there, cp_bt whether
-        # a backtick is open in the word, and cp_sv[k] whether the $( that
-        # opened depth k sits inside a word, which goes on after its ).
-        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; bal_hn = 0; split("", cp_sv) }
+        # a backtick is open in the word, cp_sv[k] whether the $( or the
+        # process substitution, <( or >(, that opened depth k sits inside
+        # a word, which goes on after its ) (#318), and cp_lc the last
+        # character case_char was given.
+        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; cp_lc = ""; bal_hn = 0; split("", cp_sv) }
         # case_word: the word just ended, at depth dep. A quoted word is
         # never a reserved word.
         function case_word(dep,   top, kw) {
@@ -280,11 +282,12 @@ tokens() {
         # case_char: whether c, an unquoted character at depth dep with nx
         # after it, is a paren that opens or ends a case pattern, and so
         # does not count. Any other character adds to the word or ends it.
-        function case_char(c, nx, dep,   top) {
+        function case_char(c, nx, dep,   top, pv) {
+            pv = cp_lc; cp_lc = c
             if (cp_bt) { cp_w = cp_w c; if (c == "`") cp_bt = 0; return 0 }
             if (c == "`") { cp_w = cp_w c; cp_bt = 1; return 0 }
             if (!index(" \t\n;&|()<>", c)) { cp_w = cp_w c; return 0 }
-            if (c == "(" && cp_w ~ /[$]$/) { cp_sv[dep + 1] = 1; cp_w = ""; cp_wq = 0; cp_cmd = 1; return 0 }
+            if (c == "(" && (cp_w ~ /[$]$/ || pv == "<" || pv == ">")) { cp_sv[dep + 1] = 1; cp_w = ""; cp_wq = 0; cp_cmd = 1; return 0 }
             case_word(dep)
             top = (cp_n && cp_d[cp_n] == dep)
             if (top && cp_s[cp_n] == "pat") {
@@ -542,22 +545,22 @@ tokens() {
                 }
                 # An unquoted $( or opening backtick is read as a separator,
                 # and its text as a command of its own. Its closing ) or
-                # backtick is found first and marked in subend, so that a #
-                # right after the close reads as part of the word (#318).
+                # backtick is found first and marked in subst_close, so that
+                # a # right after the close reads as part of the word (#318).
                 # balanced() finds the ) as a paren scan does, case
                 # patterns included. The ) of a plain subshell is not marked.
                 if (index(";&|()`", c)) {
                     if (c == "(" && w ~ /\$$/) {
                         w = substr(w, 1, length(w) - 1)
-                        i0 = i; balanced(); subend[i] = 1; i = i0; c = "("
-                    } else if (c == "`" && !subend[i]) {
+                        i0 = i; balanced(); subst_close[i] = 1; i = i0; c = "("
+                    } else if (c == "`" && !subst_close[i]) {
                         for (j = i + 1; j <= n; j++) {
                             e = substr(s, j, 1)
                             if (e == "`") break
                             if (e == "\\" && j < n) j++
                         }
-                        subend[j] = 1
-                    } else if (subend[i]) glue = 1
+                        subst_close[j] = 1
+                    } else if (subst_close[i]) glue = 1
                     flush(); print "s"; continue
                 }
                 w = w c; inw = 1

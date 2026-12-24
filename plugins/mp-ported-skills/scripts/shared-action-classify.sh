@@ -361,9 +361,11 @@ command_segments() {
         # arm). cp_w is the unquoted word being read and cp_wq whether any
         # of it was quoted, cp_cmd whether it stands where a command
         # starts, cp_ps whether a pattern list starts there, cp_bt whether
-        # a backtick is open in the word, and cp_sv[k] whether the $( that
-        # opened depth k sits inside a word, which goes on after its ).
-        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; bal_hn = 0; split("", cp_sv) }
+        # a backtick is open in the word, cp_sv[k] whether the $( or the
+        # process substitution, <( or >(, that opened depth k sits inside
+        # a word, which goes on after its ) (#318), and cp_lc the last
+        # character case_char was given.
+        function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; cp_lc = ""; bal_hn = 0; split("", cp_sv) }
         # case_word: the word just ended, at depth dep. A quoted word is
         # never a reserved word.
         function case_word(dep,   top, kw) {
@@ -380,11 +382,12 @@ command_segments() {
         # case_char: whether c, an unquoted character at depth dep with nx
         # after it, is a paren that opens or ends a case pattern, and so
         # does not count. Any other character adds to the word or ends it.
-        function case_char(c, nx, dep,   top) {
+        function case_char(c, nx, dep,   top, pv) {
+            pv = cp_lc; cp_lc = c
             if (cp_bt) { cp_w = cp_w c; if (c == "`") cp_bt = 0; return 0 }
             if (c == "`") { cp_w = cp_w c; cp_bt = 1; return 0 }
             if (!index(" \t\n;&|()<>", c)) { cp_w = cp_w c; return 0 }
-            if (c == "(" && cp_w ~ /[$]$/) { cp_sv[dep + 1] = 1; cp_w = ""; cp_wq = 0; cp_cmd = 1; return 0 }
+            if (c == "(" && (cp_w ~ /[$]$/ || pv == "<" || pv == ">")) { cp_sv[dep + 1] = 1; cp_w = ""; cp_wq = 0; cp_cmd = 1; return 0 }
             case_word(dep)
             top = (cp_n && cp_d[cp_n] == dep)
             if (top && cp_s[cp_n] == "pat") {

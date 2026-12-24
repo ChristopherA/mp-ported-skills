@@ -417,8 +417,12 @@ echo `echo a`#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
 cat <(echo a)#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
 echo $(case a in a) echo a;; esac)#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
 echo $(echo $(echo a))#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
-echo $((1))#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo "$(cat <(echo a)#)"; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo "$(cat >(cat)#)"; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
 EOF
+# Arithmetic was one word before the change too: a guard that it stays so.
+check "a # after arithmetic is no comment: deny" "deny" \
+    "$(bdecision 0 auto 'echo $((1))#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md' "$repo" "$cfg")"
 # Where the # starts a word, or follows a plain subshell, it is a comment.
 while IFS= read -r p; do
     check "a # that starts a comment: $p: allowed" "" "$(bdecision 0 auto "$p" "$repo" "$cfg")"
