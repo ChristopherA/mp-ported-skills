@@ -32,3 +32,11 @@ transcript_of() {
 transcript_subagents_dir() {
     printf '%s\n' "${1%.jsonl}/subagents"
 }
+
+# transcript_prompt_row_def: a jq def, `prompt_row`, true for a transcript
+# row that is a prompt: a user row nobody marked meta that is no background
+# agent's report (#138). A user row holding only a tool result is one too,
+# so a caller that wants typed text tests for it beside (actions.sh's
+# main_turn). Kept here alone, so record.sh and actions.sh cannot disagree
+# on it (#321). A caller puts it first: jq "$transcript_prompt_row_def ...".
+transcript_prompt_row_def='def prompt_row: .type == "user" and (.isMeta // false | not) and (.origin.kind? != "task-notification");'

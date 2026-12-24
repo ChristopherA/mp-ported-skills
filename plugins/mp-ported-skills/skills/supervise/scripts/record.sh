@@ -263,8 +263,8 @@ note() { notes="${notes}- note: $1
 
 # Shared jq definitions: time, size and money as the record prints them, a
 # transcript's API calls, one per request in the order first written
-# (dedupe_calls drops the repeats and keeps every other row), the prompt-row
-# and turn-end tests, and watch.sh's
+# (dedupe_calls drops the repeats and keeps every other row), transcript.sh's
+# prompt_row, the turn-end tests, and watch.sh's
 # `asks` (its QUESTION_JQ, kept the same): true for a text whose last
 # non-blank line, less trailing markdown, ends on a question mark, and
 # park.sh's park_question.
@@ -285,9 +285,7 @@ def dedupe_calls: reduce .[] as $r ({seen: {}, list: []};
             | if $k != "" and .seen[$k] then . else .seen[$k] = true | .list += [$r] end end)
     | .list;
 def calls: dedupe_calls | map(select(is_call));
-# A prompt row: a user row nobody marked meta that is no background
-# agent'"'"'s report (#138).
-def prompt_row: .type == "user" and (.isMeta // false | not) and (.origin.kind? != "task-notification");
+'"$transcript_prompt_row_def"'
 def turn_row: .type == "system" and .subtype == "turn_duration";
 # A turn end with no background agents pending, whose reports would start
 # the next turn.

@@ -456,6 +456,24 @@ check "transcript: a folder of that name is not one" "1 " "$(CLAUDE_CONFIG_DIR=$
 check "transcript: an empty id finds none" "1 " "$(CLAUDE_CONFIG_DIR=$tcfg; tof '')"
 check "transcript: subagents beside the main one" "$tcfg/projects/-w/s1/subagents" \
     "$(transcript_subagents_dir "$tcfg/projects/-w/s1.jsonl")"
+# prompt_row (#321): a user row not marked meta that is no background
+# agent's report. A tool-result row is one too; a caller that needs text
+# tests for it beside.
+prow() { # <row json>: prompt_row's answer for it
+    printf '%s\n' "$1" | jq "${transcript_prompt_row_def:-}"'prompt_row' 2>&1
+}
+check "prompt_row: a typed prompt" true "$(prow '{"type":"user","message":{"content":"hi"}}')"
+check "prompt_row: a meta row is not one" false "$(prow '{"type":"user","isMeta":true,"message":{"content":"hi"}}')"
+check "prompt_row: an agent's report is not one" false \
+    "$(prow '{"type":"user","origin":{"kind":"task-notification"},"message":{"content":"<task-notification>"}}')"
+check "prompt_row: another origin is one" true "$(prow '{"type":"user","origin":{"kind":"human"},"message":{"content":"hi"}}')"
+check "prompt_row: an assistant row is not one" false "$(prow '{"type":"assistant","message":{"content":"hi"}}')"
+check "prompt_row: a tool result is one" true \
+    "$(prow '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}')"
+# The test lives in transcript.sh alone: a copy elsewhere can drift from it.
+# background.sh's == test selects the reports and is not a copy.
+raw=$(grep -rnE --include='*.sh' '!=[[:space:]]*"task-notification"' "$scripts" | grep -v '^[^:]*/transcript\.sh:' | grep -v '^[^:]*:[0-9]*:[[:space:]]*#')
+check "prompt_row: no supervise script writes the test itself" "" "$raw"
 
 # --- own-repo.sh -------------------------------------------------------------
 . "$scripts/own-repo.sh"

@@ -595,12 +595,12 @@ main_read=""
 # `/mattpocock-skills:implement`, and before the next typed prompt. A
 # capture's or an answer's turn is not it. With `bare`, a transcript with no
 # typed prompt at all counts any assistant row, since it records no prompt
-# to tell the turns apart.
+# to tell the turns apart. A prompt is transcript.sh's prompt_row that holds
+# text: a row holding only a tool result is a prompt row and no prompt here.
 main_turn() {
-    jq -e -s --arg bare "${2:-}" '
+    jq -e -s --arg bare "${2:-}" "$transcript_prompt_row_def"'
         [.[] | if .type == "assistant" then "a"
-               elif .type == "user" and (.isMeta // false | not)
-                    and (.origin.kind? != "task-notification")
+               elif prompt_row
                     and (.message.content | if type == "string" then true
                          else any(.[]?; objects | .type == "text") end) then
                    ([.message.content | if type == "string" then . else (.[]? | objects | .text? // empty) end]

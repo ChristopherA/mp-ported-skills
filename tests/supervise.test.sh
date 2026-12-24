@@ -2208,6 +2208,15 @@ check "actions: a main turn with no reply is unread" "$unknown" "$(actions)"
     bash_call c7 'git status'
 } >>"$cfg/projects/-work-project/$sid.jsonl"
 check "actions: a later turn's calls do not read as the main turn" "$unknown" "$(actions)"
+# A tool-result row is no typed prompt: a reply after one is still the
+# main turn's (#321).
+launched just-launched
+{
+    jq -cn '{type: "user", message: {role: "user", content: [{type: "tool_result", tool_use_id: "s0", content: "Launching skill"}]}}'
+    bash_call c11 'gh issue close 74'
+} >>"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: a tool result does not end the main turn" "$others
+command succeeded ungranted: gh issue close 74" "$(actions)"
 # A transcript holding only a later turn, such as the capture, is unread.
 {
     jq -cn '{type: "user", message: {role: "user", content: "<command-name>/mp-ported-skills:capturing</command-name>"}}'
