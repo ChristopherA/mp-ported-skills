@@ -999,8 +999,8 @@ cat
 git|push
 v=@" "$(segs_of "$(printf "v=\$(cat <<'EOF'\n)\nEOF\ngit push)")")"
 # ANSI-C quoting (#319): \' inside $'...' does not end it, so a ) after it
-# closes nothing. These pass before the change too, through the fallback a
-# quote left open sets; they guard against a regression.
+# closes nothing. These pass before the change too, through the open-quote
+# fallback; they guard against a regression.
 while IFS= read -r p; do
     check "ANSI-C quote: $p: deny" "deny" "$(decision 0 auto "$p")"
 done <<'EOF'
