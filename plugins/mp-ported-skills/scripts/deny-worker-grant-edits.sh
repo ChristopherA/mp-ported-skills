@@ -388,18 +388,25 @@ tokens() {
         # backslash does not count, nor one that opens or ends a case
         # pattern, nor one bal_step steps over. A (( that follows $ or
         # stands where a command starts opens arithmetic, from depth ad
-        # until it closes.
+        # until it closes. In an ANSI-C quote, opened by a $ and a single
+        # quote, a backslash escapes the next character (#319).
         function balanced(   b, depth, bq, k, x, ad) {
             b = ""; depth = 0; bq = ""; case_reset(); ad = 0
             for (; i <= n; i++) {
                 c = substr(s, i, 1); b = b (c == "\n" ? nl : c)
                 if (bq == sq) { if (c == sq) bq = ""; continue }
+                if (bq == "ansi") {
+                    if (c == "\\" && i < n) { i++; c = substr(s, i, 1); b = b (c == "\n" ? nl : c) }
+                    else if (c == sq) bq = ""
+                    continue
+                }
                 if (c == "\\" && i < n && bq != sq) {
                     i++; c = substr(s, i, 1); b = b (c == "\n" ? nl : c)
                     if (bq == "" && c != "\n") cp_wq = 1
                     continue
                 }
                 if (bq == "\"") { if (c == "\"") bq = ""; continue }
+                if (c == "$" && substr(s, i + 1, 1) == sq) { i++; b = b sq; bq = "ansi"; cp_wq = 1; continue }
                 if (c == sq || c == "\"") { bq = c; cp_wq = 1; continue }
                 if (k = bal_step(s, i, depth, ad)) { x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k; continue }
                 if (depth && case_char(c, substr(s, i + 1, 1), depth)) continue
@@ -439,6 +446,13 @@ tokens() {
             for (i = 1; i <= n; i++) {
                 c = substr(s, i, 1)
                 if (q == sq) { if (c == sq) q = ""; else w = w (c == "\n" ? nl : c); continue }
+                # An ANSI-C quote (#319): a backslash escapes the next
+                # character, so a quote after one does not end it.
+                if (q == "ansi") {
+                    if (c == "\\" && i < n) { i++; c = substr(s, i, 1); w = w (c == "\n" ? nl : c); continue }
+                    if (c == sq) q = ""; else w = w (c == "\n" ? nl : c)
+                    continue
+                }
                 if (q == "\"") {
                     if (c == "\\" && i < n && index("\"\\$`", substr(s, i + 1, 1))) { w = w substr(s, i + 1, 1); i++; continue }
                     # A $(...) or backtick substitution inside double quotes
@@ -450,6 +464,7 @@ tokens() {
                     continue
                 }
                 if (c == "\\" && i < n) { if (wanth) hqf = 1; d = substr(s, i + 1, 1); i++; if (d != "\n") { w = w d; inw = 1 }; continue }
+                if (c == "$" && substr(s, i + 1, 1) == sq) { if (wanth) hqf = 1; q = "ansi"; inw = 1; i++; continue }
                 if (c == sq || c == "\"") { if (wanth) hqf = 1; q = c; inw = 1; continue }
                 # Arithmetic, $((...)) or ((...)), is one word: its << and >
                 # are operators, not a heredoc or a redirection. Only when it

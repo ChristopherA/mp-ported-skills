@@ -488,18 +488,26 @@ command_segments() {
         # bclosed whether it closed. A paren that opens or ends a case
         # pattern does not count, nor one bal_step steps over. A (( that
         # follows $ or stands where a command starts opens arithmetic,
-        # from depth ad until it closes.
+        # from depth ad until it closes. In an ANSI-C quote, opened by a $
+        # and a single quote, a backslash escapes the next character, as
+        # the ansi state in lex reads it (#319).
         function balanced(t, j,   b, depth, bq, c, m, k, ad) {
             m = length(t); b = ""; depth = 0; bq = ""; bclosed = 0; case_reset(); ad = 0
             for (; j <= m; j++) {
                 c = substr(t, j, 1); b = b c
                 if (bq == sq) { if (c == sq) bq = ""; continue }
+                if (bq == "ansi") {
+                    if (c == "\\" && j < m) { j++; b = b substr(t, j, 1) }
+                    else if (c == sq) bq = ""
+                    continue
+                }
                 if (c == "\\" && j < m) {
                     j++; b = b substr(t, j, 1)
                     if (bq == "" && substr(t, j, 1) != "\n") cp_wq = 1
                     continue
                 }
                 if (bq == "\"") { if (c == "\"") bq = ""; continue }
+                if (c == "$" && substr(t, j + 1, 1) == sq) { j++; b = b sq; bq = "ansi"; cp_wq = 1; continue }
                 if (c == sq || c == "\"") { bq = c; cp_wq = 1; continue }
                 if (k = bal_step(t, j, depth, ad)) { b = b substr(t, j + 1, k - j); j = k; continue }
                 if (depth && case_char(c, substr(t, j + 1, 1), depth)) continue

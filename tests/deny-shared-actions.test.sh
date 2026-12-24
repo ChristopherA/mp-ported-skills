@@ -998,6 +998,21 @@ check "command_segments: a heredoc body line ) does not close \$(...)" "nofollow
 cat
 git|push
 v=@" "$(segs_of "$(printf "v=\$(cat <<'EOF'\n)\nEOF\ngit push)")")"
+# ANSI-C quoting (#319): \' inside $'...' does not end it, so a ) after it
+# closes nothing. These pass before the change too, through the fallback a
+# quote left open sets; they guard against a regression.
+while IFS= read -r p; do
+    check "ANSI-C quote: $p: deny" "deny" "$(decision 0 auto "$p")"
+done <<'EOF'
+printf '%s' $'it\'s'; git push https://example.invalid/x.git
+echo $'\''; git push https://example.invalid/x.git
+echo "$(echo $'\')'; git push https://example.invalid/x.git)"
+cat <(echo $'\')'; git push https://example.invalid/x.git)
+EOF
+check "command_segments: a ) in \$'...' does not close \$(...)" "nofollow
+echo|')
+git|push
+echo|@" "$(segs_of "echo \"\$(echo \$'\\')'; git push)\"")"
 check "command_segments: a # in a word is no comment" "nofollow
 echo|a#b
 echo|@|>|f" "$(segs_of 'echo "$(echo a#b)" > f')"

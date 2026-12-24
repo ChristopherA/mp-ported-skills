@@ -381,6 +381,29 @@ check "a herestring is no heredoc: the substitution closes: allowed" "" \
     "$(bdecision 0 auto "echo \"\$(cat <<<x) > $cfg/rules/a.md\"" "$repo" "$cfg")"
 check "\${...} closes at its }: the substitution closes: allowed" "" \
     "$(bdecision 0 auto "echo \"\$(echo \${x%a}) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+# ANSI-C quoting (#319): in $'...' a backslash escapes the next character,
+# so \' does not end the quote and a ) inside it closes nothing. Each line
+# is one payload; the hook expands $CLAUDE_CONFIG_DIR. zsh reads $$'a\'b' as
+# the pid and then an ANSI-C quote, where bash reads a plain quote after the
+# pid; the scan reads it as zsh does, and so refuses the write after it.
+while IFS= read -r p; do
+    check "ANSI-C quote: $p: deny" "deny" "$(bdecision 0 auto "$p" "$repo" "$cfg")"
+done <<'EOF'
+printf '%s' $'it\'s'; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo $'\''; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo "$(echo $'\')'; echo x > $CLAUDE_CONFIG_DIR/rules/a.md)"
+cat <(echo $'\')'; echo x > $CLAUDE_CONFIG_DIR/rules/a.md)
+echo $(echo $'\')'; echo x > $CLAUDE_CONFIG_DIR/rules/a.md)
+echo "$'"; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo `echo $'\''`; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo $$'a\'b'; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+EOF
+check "ANSI-C quote: a redirect inside \$'...' is data: allowed" "" \
+    "$(bdecision 0 auto "printf '%s' \$'it\\'s > \$CLAUDE_CONFIG_DIR/rules/a.md'" "$repo" "$cfg")"
+check "ANSI-C quote: in a substitution in an unquoted heredoc body: deny" "deny" \
+    "$(bdecision 0 auto "cat <<EOF
+\$(echo \$'\\')'; echo x > \$CLAUDE_CONFIG_DIR/rules/a.md)
+EOF" "$repo" "$cfg")"
 # The case functions are the same text in both scanners.
 case_block() { # <file>: its case functions, from their comment to balanced
     awk '/# The case statements open in a paren scan/ { on = 1 } /# balanced: / { on = 0 } on' "$1"
