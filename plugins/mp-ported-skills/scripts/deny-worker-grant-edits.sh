@@ -306,15 +306,15 @@ tokens() {
         # The pieces a paren scan steps over (#311): inside a substitution,
         # a ) in a ${...} expansion, a comment or a heredoc body does not
         # close it. bal_step: when t at j, unquoted at depth dep, starts
-        # such a piece, the index where it ends, else 0. ad says whether j
-        # is in arithmetic, where # and << are operators. bal_hn heredocs
-        # wait for their bodies, after the next newline: bal_hq[k] the
-        # delimiter, bal_ht[k] whether it was <<-.
-        function bal_step(t, j, dep, ad,   c, nx) {
+        # such a piece, the index where it ends, else 0. Arithmetic is
+        # stepped over whole first (bal_arith), so # and << here are never
+        # its operators. bal_hn heredocs wait for their bodies, after the
+        # next newline: bal_hq[k] the delimiter, bal_ht[k] whether it was
+        # <<-.
+        function bal_step(t, j, dep,   c, nx) {
             if (!dep || cp_bt) return 0
             c = substr(t, j, 1); nx = substr(t, j + 1, 1)
             if (c == "$" && nx == "{") { cp_w = cp_w "${}"; return bal_param(t, j + 1) }
-            if (ad) return 0
             if (c == "#" && cp_w == "" && !cp_wq) return bal_comment(t, j)
             if (c == "<" && nx == "<") {
                 case_char(c, nx, dep)
@@ -386,15 +386,69 @@ tokens() {
             bal_hn = 0
             return j
         }
+        # bs_save and bs_restore keep the case and heredoc state of a
+        # paren scan on a stack around a nested balanced(), which resets it.
+        function bs_save(   k, v) {
+            bs_lv++
+            bs_st[bs_lv, "n"] = cp_n
+            for (k = 1; k <= cp_n; k++) { bs_st[bs_lv, "d", k] = cp_d[k]; bs_st[bs_lv, "s", k] = cp_s[k] }
+            bs_st[bs_lv, "w"] = cp_w; bs_st[bs_lv, "wq"] = cp_wq; bs_st[bs_lv, "cmd"] = cp_cmd
+            bs_st[bs_lv, "ps"] = cp_ps; bs_st[bs_lv, "bt"] = cp_bt; bs_st[bs_lv, "lc"] = cp_lc
+            bs_st[bs_lv, "hn"] = bal_hn
+            for (k = 1; k <= bal_hn; k++) { bs_st[bs_lv, "hq", k] = bal_hq[k]; bs_st[bs_lv, "ht", k] = bal_ht[k] }
+            v = ""; for (k in cp_sv) { v = v (v == "" ? "" : " ") k; bs_st[bs_lv, "v", k] = cp_sv[k] }
+            bs_st[bs_lv, "vk"] = v; bs_st[bs_lv, "bc"] = bclosed
+        }
+        function bs_restore(   k, nv, vk) {
+            cp_n = bs_st[bs_lv, "n"]
+            for (k = 1; k <= cp_n; k++) { cp_d[k] = bs_st[bs_lv, "d", k]; cp_s[k] = bs_st[bs_lv, "s", k] }
+            cp_w = bs_st[bs_lv, "w"]; cp_wq = bs_st[bs_lv, "wq"]; cp_cmd = bs_st[bs_lv, "cmd"]
+            cp_ps = bs_st[bs_lv, "ps"]; cp_bt = bs_st[bs_lv, "bt"]; cp_lc = bs_st[bs_lv, "lc"]
+            bal_hn = bs_st[bs_lv, "hn"]
+            for (k = 1; k <= bal_hn; k++) { bal_hq[k] = bs_st[bs_lv, "hq", k]; bal_ht[k] = bs_st[bs_lv, "ht", k] }
+            split("", cp_sv); nv = split(bs_st[bs_lv, "vk"], vk, " ")
+            for (k = 1; k <= nv; k++) cp_sv[vk[k]] = bs_st[bs_lv, "v", vk[k]]
+            bclosed = bs_st[bs_lv, "bc"]
+            bs_lv--
+        }
+        # bal_arith: whether t at j, a ((, is arithmetic, as zsh decides
+        # it: the inner paren closes right before the outer one, so
+        # ((cd x; y) ) is two subshells (#320). Inside arithmetic # and <<
+        # are operators, so only quotes, backslashes, ${...}, backticks
+        # and a nested $(...) are stepped over; zsh reads the $(...) as a
+        # command, so a ) ending a case pattern in it closes nothing.
+        # Returns where the outer paren closes, else 0.
+        function bal_arith(t, j,   m, c, q, dep, ie) {
+            m = length(t); q = ""; dep = 0; ie = 0
+            for (; j <= m; j++) {
+                c = substr(t, j, 1)
+                if (q == sq) { if (c == sq) q = ""; continue }
+                if (q == "ansi") { if (c == "\\") j++; else if (c == sq) q = ""; continue }
+                if (c == "\\") { j++; continue }
+                if (q == "\"") { if (c == "\"") q = ""; continue }
+                if (c == "$" && substr(t, j + 1, 1) == sq) { j++; q = "ansi"; continue }
+                if (c == sq || c == "\"") { q = c; continue }
+                if (c == "$" && substr(t, j + 1, 1) == "{") { j = bal_param(t, j + 1); continue }
+                if (c == "$" && substr(t, j + 1, 1) == "(" && substr(t, j + 2, 1) != "(") { j = bal_csub(t, j + 1); continue }
+                if (c == "`") { while (j < m && substr(t, ++j, 1) != "`") if (substr(t, j, 1) == "\\") j++; continue }
+                if (c == "(") dep++
+                else if (c == ")") {
+                    if (--dep == 1 && !ie) ie = j
+                    if (dep == 0) return (ie == j - 1 ? j : 0)
+                }
+            }
+            return 0
+        }
         # balanced: the text from i, an opening paren, to its closing one,
         # with i left on the closing one. A paren inside quotes or after a
         # backslash does not count, nor one that opens or ends a case
-        # pattern, nor one bal_step steps over. A (( that follows $ or
-        # stands where a command starts opens arithmetic, from depth ad
-        # until it closes. In an ANSI-C quote, opened by a $ and a single
-        # quote, a backslash escapes the next character (#319).
-        function balanced(   b, depth, bq, k, x, ad) {
-            b = ""; depth = 0; bq = ""; case_reset(); ad = 0
+        # pattern, nor one bal_step steps over. A (( inside that follows $
+        # or stands where a command starts is stepped over whole when
+        # bal_arith reads it as arithmetic, and read as two parens
+        # otherwise. In an ANSI-C quote, opened by a $ and a single quote,
+        # a backslash escapes the next character (#319).
+        function balanced(   b, depth, bq, k, x) {
+            b = ""; depth = 0; bq = ""; case_reset()
             for (; i <= n; i++) {
                 c = substr(s, i, 1); b = b (c == "\n" ? nl : c)
                 if (bq == sq) { if (c == sq) bq = ""; continue }
@@ -411,17 +465,22 @@ tokens() {
                 if (bq == "\"") { if (c == "\"") bq = ""; continue }
                 if (c == "$" && substr(s, i + 1, 1) == sq) { i++; b = b sq; bq = "ansi"; cp_wq = 1; continue }
                 if (c == sq || c == "\"") { bq = c; cp_wq = 1; continue }
-                if (k = bal_step(s, i, depth, ad)) { x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k; continue }
-                if (depth && case_char(c, substr(s, i + 1, 1), depth)) continue
-                if (c == "(") {
-                    if (!ad && substr(s, i + 1, 1) == "(" && (i == 1 || index("$ \t\n;&|(", substr(s, i - 1, 1)))) ad = depth + 1
-                    depth++
-                } else if (c == ")") {
-                    if (--depth < ad) ad = 0
-                    if (depth == 0) break
+                if (k = bal_step(s, i, depth)) { x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k; continue }
+                if (depth && c == "(" && substr(s, i + 1, 1) == "(" && index("$ \t\n;&|(", substr(s, i - 1, 1)) && (k = bal_arith(s, i))) {
+                    cp_w = cp_w "(())"; x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k; continue
                 }
+                if (depth && case_char(c, substr(s, i + 1, 1), depth)) continue
+                if (c == "(") depth++
+                else if (c == ")" && --depth == 0) break
             }
             return b
+        }
+        # bal_csub: t at j is the ( of a $(: where its ) is, read as a
+        # paren scan reads it. balanced() scans s from i, so i and c are
+        # kept around it.
+        function bal_csub(t, j,   e, si, sc) {
+            si = i; sc = c; bs_save(); i = j; balanced(); e = (i > n ? n : i); bs_restore(); i = si; c = sc
+            return e
         }
         # sub_at: when a $(...) or backtick substitution starts at i (c its
         # first character), print its text as a body, set sw to its text as
@@ -429,8 +488,8 @@ tokens() {
         # $((...)), is not a substitution.
         function sub_at(   i0, j, e) {
             if (c == "$" && substr(s, i + 1, 1) == "(") {
-                i0 = i; i++; b = balanced()
-                if (substr(s, i0 + 2, 1) == "(" && substr(b, length(b) - 1) == "))") { i = i0; c = "$"; return 0 }
+                if (substr(s, i + 2, 1) == "(" && bal_arith(s, i + 1)) return 0
+                i++; b = balanced()
                 print "b" substr(b, 2, length(b) - 2); sw = "$" b; return 1
             }
             if (c != "`") return 0
@@ -474,15 +533,11 @@ tokens() {
                 if (c == "$" && substr(s, i + 1, 1) == sq) { if (wanth) hqf = 1; q = "ansi"; inw = 1; i++; continue }
                 if (c == sq || c == "\"") { if (wanth) hqf = 1; q = c; inw = 1; continue }
                 # Arithmetic, $((...)) or ((...)), is one word: its << and >
-                # are operators, not a heredoc or a redirection. Only when it
-                # closes on )): `((cd x; y) )` is a subshell in a subshell,
-                # and the shell runs it as one.
-                if ((c == "$" && substr(s, i + 1, 2) == "((") || (c == "(" && !inw && substr(s, i + 1, 1) == "(")) {
-                    i0 = i; w0 = w
-                    if (c == "$") { w = w c; i++ }
-                    b = balanced()
-                    if (substr(b, length(b) - 1) == "))") { w = w b; inw = 1; continue }
-                    i = i0; w = w0; c = substr(s, i, 1)
+                # are operators, not a heredoc or a redirection. Only when
+                # bal_arith reads it so: `((cd x; y) )` is a subshell in a
+                # subshell, and the shell runs it as one.
+                if (((c == "$" && substr(s, i + 1, 2) == "((") || (c == "(" && !inw && substr(s, i + 1, 1) == "(")) && (k = bal_arith(s, c == "$" ? i + 1 : i))) {
+                    x = substr(s, i, k - i + 1); gsub("\n", nl, x); w = w x; inw = 1; i = k; continue
                 }
                 if (c == "#" && !inw && !glued) { while (i < n && substr(s, i + 1, 1) != "\n") i++; continue }
                 if (c == " " || c == "\t") { flush(); continue }

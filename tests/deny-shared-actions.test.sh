@@ -990,6 +990,33 @@ check "a herestring is no heredoc: a push quoted after it is data" "" \
     "$(decision 0 auto 'echo "$(cat <<<x) git push https://example.invalid/x.git"')"
 check "\${...} closes at its }: a push quoted after it is data" "" \
     "$(decision 0 auto 'echo "$(echo ${x%a}) git push https://example.invalid/x.git"')"
+# A (( is arithmetic only when its inner paren closes right before the
+# outer one, as zsh decides it (#320). ((cd x; ...) ) is two subshells, and
+# a ) in a comment or a heredoc body inside them closes nothing.
+check "a (( subshell in a subshell: a push after a comment holding three ) is refused" "deny" \
+    "$(decision 0 auto "$(printf 'echo "$( ((cd /tmp; : # ) ) )\ngit push https://example.invalid/x.git) ) )"')")"
+check "a (( subshell in a subshell: a push after three ) heredoc lines is refused" "deny" \
+    "$(decision 0 auto "$(printf 'echo "$( ((cd /tmp; cat <<E\n)\n)\n)\nE\ngit push https://example.invalid/x.git) ) )"')")"
+check "a (( subshell in a subshell: a push after one ) heredoc line is refused" "deny" \
+    "$(decision 0 auto "$(printf 'echo "$( ((cd /tmp; cat <<E\n)\nE\ngit push https://example.invalid/x.git) ) )"')")"
+check "a (( subshell in a subshell: a push after three # ) lines is refused" "deny" \
+    "$(decision 0 auto "$(printf 'echo "$( ((cd /tmp; : # )\n: # )\n: # )\ngit push https://example.invalid/x.git) ) )"')")"
+check "a push in a (( holding a \$(case ...) whose pattern ) is no close is refused" "deny" \
+    "$(decision 0 auto '((cd /tmp; v=$(case a in a) git push https://example.invalid/x.git;; esac)) )')"
+check "a push in arithmetic holding a \$(case ...) is refused" "deny" \
+    "$(decision 0 auto '((v=$(case a in a) git push https://example.invalid/x.git;; esac)))')"
+check "a push after \$((1<<2)) is refused" "deny" \
+    "$(decision 0 auto 'echo "$((1<<2))"; git push https://example.invalid/x.git')"
+check "a push after ((x = 1 << 2)) is refused" "deny" \
+    "$(decision 0 auto '((x = 1 << 2)); git push https://example.invalid/x.git')"
+check "\$((1<<2)) alone is allowed" "" "$(decision 0 auto 'echo "$((1<<2))"')"
+check "((x = 1 << 2)) alone is allowed" "" "$(decision 0 auto '((x = 1 << 2))')"
+check "a << in a (( in a substitution is no heredoc: a push quoted after it is data" "" \
+    "$(decision 0 auto "$(printf 'echo "$( ((x = 1 << 2))\n) git push https://example.invalid/x.git"')")"
+check "command_segments: a (( subshell in a subshell steps over a comment" "nofollow
+:
+git|push
+echo|@" "$(segs_of "$(printf 'echo "$( ((: # ) ) )\ngit push) ) )"')")"
 check "command_segments: a ) in a comment does not close \$(...)" "nofollow
 :
 git|push

@@ -381,6 +381,44 @@ check "a herestring is no heredoc: the substitution closes: allowed" "" \
     "$(bdecision 0 auto "echo \"\$(cat <<<x) > $cfg/rules/a.md\"" "$repo" "$cfg")"
 check "\${...} closes at its }: the substitution closes: allowed" "" \
     "$(bdecision 0 auto "echo \"\$(echo \${x%a}) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+# A (( is arithmetic only when its inner paren closes right before the
+# outer one, as zsh decides it (#320). ((cd x; ...) ) is two subshells, and
+# a ) in a comment or a heredoc body inside them closes nothing.
+check "a (( subshell in a subshell: a comment holding three ): deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$( ((cd /tmp; : # ) ) )
+echo x > $cfg/rules/a.md) ) )\"" "$repo" "$cfg")"
+check "a (( subshell in a subshell: three ) lines in a heredoc: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$( ((cd /tmp; cat <<E
+)
+)
+)
+E
+echo x > $cfg/rules/a.md) ) )\"" "$repo" "$cfg")"
+check "a (( subshell in a subshell: one ) line in a heredoc: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$( ((cd /tmp; cat <<E
+)
+E
+echo x > $cfg/rules/a.md) ) )\"" "$repo" "$cfg")"
+check "a (( subshell in a subshell: three # ) comment lines: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$( ((cd /tmp; : # )
+: # )
+: # )
+echo x > $cfg/rules/a.md) ) )\"" "$repo" "$cfg")"
+check "a (( holding a \$(case ...) whose pattern ) is no close: deny" "deny" \
+    "$(bdecision 0 auto "((cd /tmp; v=\$(case a in a) echo x > $cfg/rules/a.md;; esac)) )" "$repo" "$cfg")"
+check "the same (( inside \"\$(...)\": deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$( ((cd /tmp; v=\$(case a in a) echo x > $cfg/rules/a.md;; esac)) ) )\"" "$repo" "$cfg")"
+check "\$((1<<2)) before a write: deny" "deny" \
+    "$(bdecision 0 auto "echo \"\$((1<<2))\"; echo x > $cfg/rules/a.md" "$repo" "$cfg")"
+check "((x = 1 << 2)) before a write: deny" "deny" \
+    "$(bdecision 0 auto "((x = 1 << 2)); echo x > $cfg/rules/a.md" "$repo" "$cfg")"
+check "\$((1<<2)) alone: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$((1<<2))\"" "$repo" "$cfg")"
+check "((x = 1 << 2)) alone: allowed" "" \
+    "$(bdecision 0 auto "((x = 1 << 2))" "$repo" "$cfg")"
+check "a << in a (( in a substitution is no heredoc: it closes on its line: allowed" "" \
+    "$(bdecision 0 auto "echo \"\$( ((x = 1 << 2))
+) > $cfg/rules/a.md\"" "$repo" "$cfg")"
 # ANSI-C quoting (#319): in $'...' a backslash escapes the next character,
 # so \' does not end the quote and a ) inside it closes nothing. Each line
 # is one payload; the hook expands $CLAUDE_CONFIG_DIR. zsh reads $$'a\'b' as
