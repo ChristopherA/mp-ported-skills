@@ -445,6 +445,10 @@ tokens() {
             sq = sprintf("%c", 39); nl = sprintf("%c", 31); q = ""; w = ""; inw = 0; nh = 0; n = length(s)
             for (i = 1; i <= n; i++) {
                 c = substr(s, i, 1)
+                # glued: whether the character before closed a substitution
+                # or a process substitution (#318). The word goes on past
+                # it, so a # right after is part of the word, no comment.
+                glued = glue; glue = 0
                 if (q == sq) { if (c == sq) q = ""; else w = w (c == "\n" ? nl : c); continue }
                 # An ANSI-C quote (#319): a backslash escapes the next
                 # character, so a quote after one does not end it.
@@ -477,7 +481,7 @@ tokens() {
                     if (substr(b, length(b) - 1) == "))") { w = w b; inw = 1; continue }
                     i = i0; w = w0; c = substr(s, i, 1)
                 }
-                if (c == "#" && !inw) { while (i < n && substr(s, i + 1, 1) != "\n") i++; continue }
+                if (c == "#" && !inw && !glued) { while (i < n && substr(s, i + 1, 1) != "\n") i++; continue }
                 if (c == " " || c == "\t") { flush(); continue }
                 if (c == "\n") {
                     flush(); print "s"
@@ -516,7 +520,7 @@ tokens() {
                 # its own: its text goes out as a body to scan.
                 if ((c == ">" || c == "<") && substr(s, i + 1, 1) == "(") {
                     flush(); i++; b = balanced()
-                    print "b" substr(b, 2, length(b) - 2); continue
+                    print "b" substr(b, 2, length(b) - 2); glue = 1; continue
                 }
                 if (c == ">") {
                     if (w ~ /^[0-9]+$/) { w = ""; inw = 0 } else flush()
@@ -536,8 +540,24 @@ tokens() {
                     if (substr(s, i + 1, 1) == "&") i++
                     print "i"; continue
                 }
+                # An unquoted $( or opening backtick is read as a separator,
+                # and its text as a command of its own. Its closing ) or
+                # backtick is found first and marked in subend, so that a #
+                # right after the close reads as part of the word (#318).
+                # balanced() finds the ) as a paren scan does, case
+                # patterns included. The ) of a plain subshell is not marked.
                 if (index(";&|()`", c)) {
-                    if (c == "(" && w ~ /\$$/) w = substr(w, 1, length(w) - 1)
+                    if (c == "(" && w ~ /\$$/) {
+                        w = substr(w, 1, length(w) - 1)
+                        i0 = i; balanced(); subend[i] = 1; i = i0; c = "("
+                    } else if (c == "`" && !subend[i]) {
+                        for (j = i + 1; j <= n; j++) {
+                            e = substr(s, j, 1)
+                            if (e == "`") break
+                            if (e == "\\" && j < n) j++
+                        }
+                        subend[j] = 1
+                    } else if (subend[i]) glue = 1
                     flush(); print "s"; continue
                 }
                 w = w c; inw = 1

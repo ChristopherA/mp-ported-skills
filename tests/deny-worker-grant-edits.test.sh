@@ -404,6 +404,30 @@ check "ANSI-C quote: in a substitution in an unquoted heredoc body: deny" "deny"
     "$(bdecision 0 auto "cat <<EOF
 \$(echo \$'\\')'; echo x > \$CLAUDE_CONFIG_DIR/rules/a.md)
 EOF" "$repo" "$cfg")"
+# A # straight after the ) or backtick that closes a substitution, or the )
+# that closes a process substitution, is part of the word (#318): zsh and
+# bash both run the write after it. Each line is one payload.
+while IFS= read -r p; do
+    check "a # after a closed substitution is no comment: $p: deny" "deny" "$(bdecision 0 auto "$p" "$repo" "$cfg")"
+done <<'EOF'
+echo "$(echo $(echo a)#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md)"
+echo "$(echo `echo a`#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md)"
+echo $(echo a)#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo `echo a`#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+cat <(echo a)#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo $(case a in a) echo a;; esac)#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo $(echo $(echo a))#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo $((1))#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+EOF
+# Where the # starts a word, or follows a plain subshell, it is a comment.
+while IFS= read -r p; do
+    check "a # that starts a comment: $p: allowed" "" "$(bdecision 0 auto "$p" "$repo" "$cfg")"
+done <<'EOF'
+echo $(echo a) #; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+(echo a)#; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+echo a #) > $CLAUDE_CONFIG_DIR/rules/a.md
+echo `echo a` #; echo x > $CLAUDE_CONFIG_DIR/rules/a.md
+EOF
 # The case functions are the same text in both scanners.
 case_block() { # <file>: its case functions, from their comment to balanced
     awk '/# The case statements open in a paren scan/ { on = 1 } /# balanced: / { on = 0 } on' "$1"
