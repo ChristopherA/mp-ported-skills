@@ -264,7 +264,8 @@ tokens() {
         # a backtick is open in the word, cp_sv[k] whether the $( or the
         # process substitution, <( or >(, that opened depth k sits inside
         # a word, which goes on after its ) (#318), and cp_lc the last
-        # character case_char was given.
+        # character case_char was given. A field added here goes into
+        # bs_save and bs_restore too, which keep it around a nested scan.
         function case_reset() { cp_n = 0; cp_w = ""; cp_wq = 0; cp_cmd = 1; cp_ps = 0; cp_bt = 0; cp_lc = ""; bal_hn = 0; split("", cp_sv) }
         # case_word: the word just ended, at depth dep. A quoted word is
         # never a reserved word.
@@ -417,9 +418,11 @@ tokens() {
         # are operators, so only quotes, backslashes, ${...}, backticks
         # and a nested $(...) are stepped over; zsh reads the $(...) as a
         # command, so a ) ending a case pattern in it closes nothing.
+        # zsh counts a paren inside quotes here too, so it reads
+        # ((: ")"; cmd)) as two subshells where this reads arithmetic.
         # Returns where the outer paren closes, else 0.
-        function bal_arith(t, j,   m, c, q, dep, ie) {
-            m = length(t); q = ""; dep = 0; ie = 0
+        function bal_arith(t, j,   m, c, q, dep, inner_end) {
+            m = length(t); q = ""; dep = 0; inner_end = 0
             for (; j <= m; j++) {
                 c = substr(t, j, 1)
                 if (q == sq) { if (c == sq) q = ""; continue }
@@ -433,8 +436,8 @@ tokens() {
                 if (c == "`") { while (j < m && substr(t, ++j, 1) != "`") if (substr(t, j, 1) == "\\") j++; continue }
                 if (c == "(") dep++
                 else if (c == ")") {
-                    if (--dep == 1 && !ie) ie = j
-                    if (dep == 0) return (ie == j - 1 ? j : 0)
+                    if (--dep == 1 && !inner_end) inner_end = j
+                    if (dep == 0) return (inner_end == j - 1 ? j : 0)
                 }
             }
             return 0
