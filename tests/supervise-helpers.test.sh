@@ -472,7 +472,7 @@ check "prompt_row: a tool result is one" true \
     "$(prow '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}')"
 # The test lives in transcript.sh alone: a copy elsewhere can drift from it.
 # background.sh's == test selects the reports and is not a copy.
-raw=$(grep -rnE --include='*.sh' '!=[[:space:]]*"task-notification"' "$scripts" | grep -v '^[^:]*/transcript\.sh:' | grep -v '^[^:]*:[0-9]*:[[:space:]]*#')
+raw=$(grep -rnE --include='*.sh' '!=[[:space:]]*"task-notification"|"task-notification"[[:space:]]*[|)]*[[:space:]]*\|[[:space:]]*not' "$scripts" | grep -v '^[^:]*/transcript\.sh:' | grep -v '^[^:]*:[0-9]*:[[:space:]]*#')
 check "prompt_row: no supervise script writes the test itself" "" "$raw"
 
 # --- own-repo.sh -------------------------------------------------------------

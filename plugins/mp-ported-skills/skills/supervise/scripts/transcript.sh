@@ -1,8 +1,8 @@
 #!/bin/sh
 # transcript.sh -- sourced by watch.sh, actions.sh, answer.sh,
 # last-message.sh, record.sh and zone.sh: where a session's transcripts are
-# (#172). Keep the one lookup here, so a change to how a transcript is found
-# is one edit.
+# (#172), and which of their rows is a prompt (#321). Keep the one lookup and
+# the one test here, so a change to either is one edit.
 #
 # A session's main transcript is $CLAUDE_CONFIG_DIR/projects/<folder>/<id>.jsonl.
 # The folder is not always the one its cwd maps to: a session that entered a
