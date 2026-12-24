@@ -144,5 +144,26 @@ check "bad line: refused" "1 Error: the findings file $findings holds a line tha
 # --- it changes nothing --------------------------------------------------------
 check "nothing posted or closed: only reads" "" "$(grep -v '^issue view [0-9]* --json state --jq .state$' "$work/gh-calls")"
 
+# --- the question's length limit (#322) -----------------------------------------
+# Claude Code refuses an AskUserQuestion over about 2,000 characters, and the
+# maintainer sees nothing. The texts that build a question from a list say
+# what it always carries, where the rest goes, and how to split it.
+skill="$root/plugins/mp-ported-skills/skills/supervise"
+says() { # <name> <file> <phrase>
+    if grep -qF -- "$3" "$skill/$2"; then check "$1" yes yes; else check "$1" "has: $3" "missing in $2"; fi
+}
+says "review: names the limit" review.md 'about 2,000 characters'
+says "review: a margin under it" review.md 'under 1,800 characters'
+says "review: what it always carries" review.md 'always carries, however long the run: each ticket'"'"'s range with its commit count, every `fail` and `skip` check line word for word, each ticket to close, each post'"'"'s kind with its title or ticket and its target, each link with its parent, and each job'"'"'s command'
+says "review: the rest goes to a file" review.md '`<scratchpad>/review/list.md`'
+says "review: the question names its path" review.md 'Name the file'"'"'s full path in the question'
+says "review: the message is not relied on" review.md 'the maintainer may not see that message while the question is open'
+says "review: never cut an always-carried item" review.md 'Never shorten or drop an item the question always carries'
+says "review: always-carried items past the limit" review.md 'When those items pass the limit by themselves'
+says "review: the second question too" review.md 'under the same limit as step 3'"'"'s'
+says "push: suite output to the list file" push-on-approval.md 'the sweep'"'"'s or the suite'"'"'s indented output (a failing suite shows its last 40 lines) in the review'"'"'s list file'
+says "relay: nothing added to the question" report-states.md 'Add nothing to the question text'
+if grep -qF 'its text holding the whole list' "$skill/review.md"; then check "review: no whole list in the question" absent present; else check "review: no whole list in the question" absent absent; fi
+
 echo "supervise-review: $pass passed, $fail failed"
 [ "$fail" = 0 ]
