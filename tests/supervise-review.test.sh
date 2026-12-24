@@ -163,6 +163,14 @@ says "review: always-carried items past the limit" review.md 'When those items p
 says "review: the second question too" review.md 'under the same limit as step 3'"'"'s'
 says "push: suite output to the list file" push-on-approval.md 'the sweep'"'"'s or the suite'"'"'s indented output (a failing suite shows its last 40 lines) in the review'"'"'s list file'
 says "relay: nothing added to the question" report-states.md 'Add nothing to the question text'
+says "relay: the worker named where it is seen" report-states.md 'Name the worker in the question'"'"'s header'
+says "post: sweep output to the list file" post-on-approval.md 'the sweep'"'"'s indented output in the review'"'"'s list file'
+says "push: counts, not commits, in the question" push-on-approval.md 'with each range'"'"'s commit count, the check lines'
+says "review: Pick's questions keep the limit" review.md 'each under the same limit'
+says "review: a split's answers recorded" review.md 'each part'"'"'s answer in order'
+for f in post-on-approval.md push-on-approval.md; do
+    if grep -qF "output in the review's question" "$skill/$f"; then check "$f: no output in the question" absent present; else check "$f: no output in the question" absent absent; fi
+done
 if grep -qF 'its text holding the whole list' "$skill/review.md"; then check "review: no whole list in the question" absent present; else check "review: no whole list in the question" absent absent; fi
 
 echo "supervise-review: $pass passed, $fail failed"
