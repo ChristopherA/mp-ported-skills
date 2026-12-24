@@ -1027,11 +1027,13 @@ while IFS= read -r p; do
 done <<'EOF'
 : aaaaaaa $(: 'x # y' $(: b)); git push
 : aaaaaaa <(: 'x # y' $(: b)); git push
-: aaaaaaa $(: 'x # y' b); git push
 EOF
-# Before #317, the jump back on this one re-entered the nested
-# substitution on every pass and the scan never ended. The hook runs in
-# its own process group, killed as a whole past 30 seconds.
+check "nested substitution: control, nothing nested: deny" "deny" \
+    "$(decision 0 auto ": aaaaaaa \$(: 'x # y' b); git push")"
+# Before #317, the jump back on these re-entered the nested substitution
+# on every pass and the scan never ended, from a $(...) and from a
+# process substitution. The hook runs in its own process group, killed as
+# a whole past 30 seconds.
 bounded_decision() { # <command>: decision, or "timeout" past the bound
     pl=$(jq -cn --arg cmd "$1" '{hook_event_name:"PreToolUse",session_id:"s1",permission_mode:"auto",tool_name:"Bash",tool_input:{command:$cmd}}')
     printf '%s' "$pl" | CLAUDE_CODE_SESSION_ATTENDED=0 perl -e '
@@ -1040,8 +1042,10 @@ bounded_decision() { # <command>: decision, or "timeout" past the bound
         alarm 30; waitpid($pid, 0)' -- sh -c "$hook_cmd" |
         jq -r 'if .timeout then "timeout" else .hookSpecificOutput.permissionDecision // empty end'
 }
-check "nested substitution: a scan that re-entered itself ends: deny" "deny" \
+check "nested substitution: a scan that re-entered itself in \$(...) ends: deny" "deny" \
     "$(bounded_decision ':  "$(: "x # y" $(: $(: b)))"; git push')"
+check "nested substitution: a scan that re-entered itself in >(...) ends: deny" "deny" \
+    "$(bounded_decision ": a >(: \"\$(: \$(: b) 'x # y')\"); git push")"
 check "command_segments: arithmetic nested in \"\$(...)\" is read once" "nofollow
 echo|\$((1))
 echo|@

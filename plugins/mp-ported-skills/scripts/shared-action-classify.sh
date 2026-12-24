@@ -539,15 +539,21 @@ command_segments() {
             return 1
         }
         # subst: t at j is "$(": lex a command substitution, or take
-        # arithmetic as text. Returns where it ended; sets sarith. The end
-        # is kept in e, and sarith set, after sublex: a substitution in the
-        # body calls balanced and subst again, which overwrite bend and
-        # sarith with a position inside the body (#317).
-        function subst(t, j, d,   b, e) {
+        # arithmetic as text. Returns where it ended; sets sarith, after
+        # sublexbal, since a substitution in the body calls subst again.
+        function subst(t, j, d,   e) {
             if (substr(t, j + 2, 1) == "(" && arith(t, j + 1)) { sarith = 1; return aend }
-            b = balanced(t, j + 1); e = bend
-            sublex(substr(b, 2, length(b) - (bclosed ? 2 : 1)), d + 1)
+            e = sublexbal(t, j + 1, d)
             sarith = 0
+            return e
+        }
+        # sublexbal: t at j is the ( of a substitution: lex its body and
+        # return where the substitution ended. The end is kept before
+        # sublex, because a substitution in the body calls balanced again,
+        # which moves bend to a position inside the body (#317).
+        function sublexbal(t, j, d,   b, e) {
+            b = balanced(t, j); e = bend
+            sublex(substr(b, 2, length(b) - (bclosed ? 2 : 1)), d + 1)
             return e
         }
         # btick: t at j is a backtick: lex up to the next unescaped one.
@@ -609,12 +615,9 @@ command_segments() {
                     x = atext; gsub("\n", nl, x); w = w x; inw = 1; i = aend; continue
                 }
                 if (c == "`") { i = btick(t, i, d); w = w mk; inw = 1; continue }
-                # A process substitution, >(...) or <(...), resuming at its own
-                # closing paren, kept in k before sublex can move bend (#317).
+                # A process substitution, >(...) or <(...).
                 if (c == "(" && w ~ /[<>]$/) {
-                    x = balanced(t, i); k = bend
-                    sublex(substr(x, 2, length(x) - (bclosed ? 2 : 1)), d + 1)
-                    i = k; w = w mk; continue
+                    i = sublexbal(t, i, d); w = w mk; continue
                 }
                 if (c == "#" && !inw) { while (i < n && substr(t, i + 1, 1) != "\n") i++; continue }
                 if (c == " " || c == "\t") { endw(); continue }
