@@ -133,8 +133,8 @@ link_command() {
 job() { jq -cn --arg s "$1" --arg c "$2" --arg n "$3" '{time: 21, session: $s, kind: "job", command: $c, note: $n}' >>"$findings"; }
 link() { job "$1" "$(link_command "$2" "${4:-}")" "$3"; }
 links_and_jobs() { printf '%s\n' "$res" | grep -E '^(link|job)'; }
-check "links: the fixture writes capturing's command" \
-    "gh api --method POST 'repos/{owner}/{repo}/issues/40/sub_issues' -F sub_issue_id=<new ticket id>" "$(link_command 40)"
+check "links: the fixture's command is the one capturing's text gives" "$(link_command '<parent>')" \
+    "$(grep -F -- '--method POST' "$root/plugins/mp-ported-skills/skills/capturing/SKILL.md" | grep -F '<new ticket id>' | sed 's/^ *//')"
 
 ticket 6666aaaa-0000 "Red one"
 link 6666aaaa-0000 40 "link 'Red one' under #40"
@@ -163,7 +163,8 @@ res=$(review --ticket "304:7777bbbb:$s0:$a1")
 check "links: a title that starts another, under one parent" "link post 2 under #40 (worker 7777bbbb): post.sh --link <post 2's number> --parent 40
 link post 1 under #40 (worker 7777bbbb): post.sh --link <post 1's number> --parent 40" "$(links_and_jobs)"
 
-# The third writes the repo out, so its command differs too.
+# The third writes the repo out, so its command differs too: comparing jobs
+# by command fails on it, and by command, note and worker on the first two.
 ticket 8888aaaa-0000 "Written twice"
 link 8888aaaa-0000 40 "link 'Written twice' under #40"
 link 8888aaaa-0000 40 "Written twice goes under the parent"

@@ -34,7 +34,9 @@
 #     (GitHub only), and one already closed reads `closed already`.
 #   - A job that links `<new ticket id>` under a parent (capturing's
 #     unattended link) is the link of the ticket post, written by the same
-#     worker, with the longest title its note holds. It is listed once per
+#     worker, with the longest title its note holds; of two posts with
+#     the same title, the first, since a note cannot tell them apart. It
+#     is listed once per
 #     ticket post and parent, however often and in whatever words it was
 #     written. One whose note holds no such title is a plain job, listed
 #     once per command, note and worker.
