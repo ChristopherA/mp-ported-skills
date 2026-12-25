@@ -73,6 +73,8 @@ add '{"time":6,"session":"2222bbbb-0000","kind":"comment","ticket":278,"body":"s
 add '{"time":7,"session":"2222bbbb-0000","kind":"job","command":"gh issue edit 281 --add-label ready-for-human","note":"live check left"}'
 add '{"time":8,"session":"2222bbbb-0000","kind":"job","command":"gh issue edit 281 --add-label ready-for-human","note":"live check left"}'
 add '{"time":9,"session":"2222bbbb-0000","kind":"job","command":"gh issue close 270","note":""}'
+# An earlier review's mark on a dropped comment (#330) is no item.
+add '{"time":9,"session":"2222bbbb","kind":"dropped","ticket":278}'
 touch "$work/closed-270"
 
 review() { sh "$scripts/review.sh" --dir "$project" --out "$out" "$@" </dev/null 2>&1; }

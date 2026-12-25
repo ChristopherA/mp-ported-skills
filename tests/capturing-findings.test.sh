@@ -75,6 +75,12 @@ git -C "$p" worktree add -q "$work/wt" 2>/dev/null
 sh "$scripts/findings.sh" --dir "$work/wt" add --kind job --command 'git push origin main' >/dev/null
 check "worktree: same file" "4" "$(wc -l <"$file" | tr -d ' ')"
 
+# The review's mark on a comment it dropped (#330), read by launch.sh.
+check "add dropped: reports the file" "finding: dropped -> $file" \
+    "$(sh "$scripts/findings.sh" --dir "$p" --session s1 add --kind dropped --ticket '#257' 2>&1)"
+check "dropped: keeps its worker and ticket" '{"session":"s1","kind":"dropped","ticket":257}' \
+    "$(tail -n 1 "$file" | jq -c 'del(.time)')"
+
 # Refusals write nothing.
 : >"$work/empty.md"
 out=$(sh "$scripts/findings.sh" --dir "$p" add --kind comment --ticket 5 --body-file "$work/empty.md" 2>&1); rc=$?
@@ -84,10 +90,14 @@ check "bad ticket: refused" "1 Error: --kind comment needs --ticket N, a number"
 out=$(sh "$scripts/findings.sh" --dir "$p" add --kind ticket --body-file "$work/t.md" 2>&1); rc=$?
 check "ticket without title: refused" "1 Error: --kind ticket needs --title" "$rc $out"
 out=$(sh "$scripts/findings.sh" --dir "$p" add --kind post --command x 2>&1); rc=$?
-check "unknown kind: refused" "1 Error: --kind must be comment, ticket or job, not 'post'" "$rc $out"
+check "unknown kind: refused" "1 Error: --kind must be comment, ticket, job or dropped, not 'post'" "$rc $out"
+out=$(sh "$scripts/findings.sh" --dir "$p" --session s1 add --kind dropped 2>&1); rc=$?
+check "dropped without ticket: refused" "1 Error: --kind dropped needs --ticket N, a number" "$rc $out"
+out=$(sh "$scripts/findings.sh" --dir "$p" add --kind dropped --ticket 257 2>&1); rc=$?
+check "dropped without session: refused" "1 Error: --kind dropped needs --session ID, the worker that wrote the comment" "$rc $out"
 out=$(sh "$scripts/findings.sh" --dir "$work" path 2>&1); rc=$?
 check "no repo: refused" "1 Error: not in a git repo: $work" "$rc $out"
-check "refusals wrote nothing" "4" "$(wc -l <"$file" | tr -d ' ')"
+check "refusals wrote nothing" "5" "$(wc -l <"$file" | tr -d ' ')"
 
 command rm -rf "$work"
 echo "capturing-findings: $pass passed, $fail failed"

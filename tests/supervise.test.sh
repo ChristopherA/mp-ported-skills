@@ -1134,6 +1134,51 @@ rc=$?
 check "launch --continue: refuses what is not a commit" "1 Error: --continue needs a commit in $project, not 'nope'; not launched" "$rc $out"
 check "launch --continue: a refusal launches nothing" "" "$(command cat "$fake/args" 2>/dev/null)"
 
+# A comment an earlier worker's capture wrote for this ticket waits in the
+# findings file until the loop-end review posts it, so the prompt names it
+# (#330) until the review has posted or dropped it.
+ffile=$(git -C "$project" rev-parse --path-format=absolute --git-path mp-capture-findings)
+fposted=$(git -C "$project" rev-parse --path-format=absolute --git-path mp-supervise-posted)
+fcomment() { printf '{"time":1,"session":%s,"kind":"comment","ticket":%s,"body":"note"}\n' "$1" "$2" >>"$ffile"; }
+prompt_of() { launch "$@" >/dev/null 2>&1; tail -n 1 "$fake/args"; }
+named() { # <sessions> -- the prompt that names #56's waiting comments
+    printf '%s' "/mattpocock-skills:implement #56 with notes not yet on the ticket: the findings file $ffile (one JSON object a line) holds comments an earlier worker's capture wrote for #56 that have not been posted to it, the lines whose kind is comment, whose ticket is 56 and whose session is one of: $1. Read them before you build. The ticket's latest Agent Brief still sets the acceptance criteria."
+}
+plain="/mattpocock-skills:implement #56"
+command rm -f "$ffile" "$fposted"
+fcomment '"aaaa1111-0000"' 56
+check "launch: a waiting comment is named in the prompt" "$(named aaaa1111-0000)" "$(prompt_of --ticket 56)"
+fcomment '"bbbb2222-0000"' 56
+fcomment null 56
+fcomment '"cccc3333-0000"' 5
+check "launch: each session with a waiting comment is named once" "$(named "aaaa1111-0000, bbbb2222-0000, null")" "$(prompt_of --ticket 56)"
+# Posted by the review: another ticket's post, another worker's, a new
+# issue or a close on #56 settle nothing.
+printf '%s\n' 'aaaa1111 2026-12-25T00:00:00Z issue-comment https://github.com/o/r/issues/5#issuecomment-1' \
+    'aaaa1111 2026-12-25T00:00:00Z issue-close https://github.com/o/r/issues/56 project approved' \
+    'dddd4444 2026-12-25T00:00:00Z issue-comment https://github.com/o/r/issues/56#issuecomment-2' \
+    'bbbb2222 2026-12-25T00:00:00Z issue-comment https://github.com/o/r/issues/56#issuecomment-3' >"$fposted"
+check "launch: only a posted comment is left out" "$(named "aaaa1111-0000, null")" "$(prompt_of --ticket 56)"
+# Dropped by the review, under the id the supervisor knows the worker by.
+command rm -f "$ffile"
+fcomment '"aaaa1111-0000"' 56
+fcomment '"bbbb2222-0000"' 56
+sh "$scripts/../../capturing/scripts/findings.sh" --dir "$project" --session aaaa1111 add --kind dropped --ticket 56 >/dev/null 2>&1
+check "launch: only a dropped comment is left out" "$(named bbbb2222-0000)" "$(command mv "$fposted" "$fposted.off"; prompt_of --ticket 56; command mv "$fposted.off" "$fposted")"
+check "launch: every comment posted or dropped leaves the prompt as it is" "$plain" "$(prompt_of --ticket 56)"
+# Two comments by one worker, one of them posted: which one is not known,
+# so its session is still named.
+fcomment '"bbbb2222-0000"' 56
+check "launch: a worker's second comment still waits" "$(named bbbb2222-0000)" "$(prompt_of --ticket 56)"
+check "launch: a ticket with no comment waiting keeps its prompt" "/mattpocock-skills:implement #57" "$(prompt_of --ticket 57)"
+check "launch --continue: the comments are named once, by its own text" "0" "$(prompt_of --ticket 56 --continue "$cstart" | grep -c 'not yet on the ticket')"
+echo '{"time":' >>"$ffile"
+out=$(launch --ticket 56 2>&1); rc=$?
+check "launch: an unreadable findings file is noted, and launches" "0 note: the findings file $ffile could not be read, so the worker was not told whether it holds a comment for #56
+c2a368ee" "$rc $out"
+check "launch: an unreadable findings file leaves the prompt as it is" "$plain" "$(tail -n 1 "$fake/args")"
+command rm -f "$ffile" "$fposted"
+
 launch --ticket 56 --model claude-opus-5-5 >/dev/null 2>&1
 check "launch: --model passes through" "claude-opus-5-5" "$(sed -n 3p "$fake/args")"
 check "launch: no --effort, none passed" "no" "$(grep -qx -- --effort "$fake/args" && echo yes || echo no)"

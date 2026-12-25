@@ -104,6 +104,13 @@
 # names its commits since then as work so far too, and a parked worker
 # resets that repo to it (#263).
 #
+# Without --continue, when an earlier worker's capture wrote a comment for
+# ticket N that the loop-end review has not posted or dropped yet (#330),
+# the prompt names the findings file, N and the sessions that wrote it, so
+# the worker reads what the ticket does not show. findings_waiting in
+# findings-match.sh says which comments still wait. A findings file that
+# cannot be read is a `note:` line on stderr, and the launch goes on.
+#
 # On a Local Markdown tracker the worker is told to park its ticket rather
 # than end on a question when it reaches a decision only the maintainer
 # can make (#158, #235): its work on a local branch parked-N, its checkout
@@ -196,6 +203,7 @@ set -u
 . "$(dirname -- "$0")/tracker.sh"
 . "$(dirname -- "$0")/ticket.sh"
 . "$(dirname -- "$0")/records.sh"
+. "$(dirname -- "$0")/findings-match.sh"
 . "$(dirname -- "$0")/../../../scripts/session-tag.sh"
 
 DIR=""
@@ -376,13 +384,17 @@ if [ -n "$DIST" ]; then
 elif [ -n "$DIST_CONTINUE" ]; then
     fail "--dist-start given, but $DIR names no Distribution repo; not launched"
 fi
+# An unattended capture writes its notes to the findings file, not the
+# ticket (#278), so the prompt names the file (#279, #330).
+findings=$(records_path "$DIR" mp-capture-findings) || fail "could not find the findings file for $DIR; not launched"
 if [ -n "$CONTINUE" ]; then
     work="Its commits since $start"
     [ -z "$DIST_CONTINUE" ] || work="$work, its commits since $dist_start in Distribution repo $DIST,"
-    # An unattended capture writes its notes to the findings file, not the
-    # ticket (#278), so the prompt names the file (#279).
-    findings=$(records_path "$DIR" mp-capture-findings) || fail "could not find the findings file for $DIR; not launched"
     PROMPT="$PROMPT continues: an earlier worker on $REF passed its capture threshold, ran /mp-ported-skills:capturing and was stopped. $work and its capture's notes are the work so far: the comments on $REF, and the lines of the findings file $findings (one JSON object a line) whose kind is comment and whose ticket is $REF, which an unattended capture writes in place of a comment. Build on them and finish the ticket."
+elif ! waiting=$(findings_waiting "$findings" "$(records_path "$DIR" mp-supervise-posted)" "$TICKET"); then
+    printf 'note: the findings file %s could not be read, so the worker was not told whether it holds a comment for %s\n' "$findings" "$REF" >&2
+elif [ -n "$waiting" ]; then
+    PROMPT="$PROMPT with notes not yet on the ticket: the findings file $findings (one JSON object a line) holds comments an earlier worker's capture wrote for $REF that have not been posted to it, the lines whose kind is comment, whose ticket is $TICKET and whose session is one of: $waiting. Read them before you build. The ticket's latest Agent Brief still sets the acceptance criteria."
 fi
 default=$project_default
 

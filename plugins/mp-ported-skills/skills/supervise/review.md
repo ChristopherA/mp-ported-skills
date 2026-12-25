@@ -54,6 +54,13 @@ The run's tickets are every ticket a worker of this run settled, built or parked
 
    `--at` checks that the upstream holds the ticket's last commit, since after a partial push the branch is ahead of its upstream; with a Distribution repo, `close.sh` reads that repo, so pass `--at <dist end>`. `--approved` stands for the maintainer's answer in step 3. A close the review listed for a ticket the run did not build goes the same way, with the id of the worker whose capture wrote it and `--at <first start>` (with a Distribution repo, `--at <first dist start>`), a commit the upstream already holds, since after a partial push the branch is never even with its upstream. The exits are Push on approval's step 4.
 6. **Post.** Each approved post, in its order, with its body file, as Post on approval says (read `${CLAUDE_SKILL_DIR}/post-on-approval.md`), with no question of its own: step 3 asked it. Note each new ticket's number from its `posted issue-create <url>` line.
+   Then mark each comment the maintainer left out under **Pick**, and after **All** or **Pick** each `superseded` comment, with the ticket it was for and the id of the worker that wrote it:
+
+   ```sh
+   sh "${CLAUDE_SKILL_DIR}/../capturing/scripts/findings.sh" --dir "<project folder>" --session <ID> add --kind dropped --ticket <N> </dev/null
+   ```
+
+   Without the mark, `launch.sh` tells that ticket's next worker the comment still waits (#330). `post.sh` records the ones it posts. Mark nothing after **None** or no answer, or for a comment whose post failed: those still wait, and the next worker should read them.
 7. **Link.** Each approved link, once its ticket exists, with that number:
 
    ```sh

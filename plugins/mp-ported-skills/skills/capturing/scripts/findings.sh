@@ -18,10 +18,13 @@
 #    "labels": ["<label>", ...], "body": "<text>"}
 #   {"time": ..., "session": ..., "kind": "job", "command": "<command>",
 #    "note": "<text>"}
+#   {"time": ..., "session": "<id>", "kind": "dropped", "ticket": <N>}
 # A comment is one for an open ticket, which keeps its number; a ticket is
 # a new one, drafted whole; a job is any other action (a relabel, a
 # sub-issue link or reorder, a close, a push, a plugin update), as the
-# command that would take it. Carrying a ticket's Blocked by: line and its
+# command that would take it. A dropped line is the supervisor's, not a
+# capture's: the review left out the comment worker <id> wrote for ticket N,
+# so launch.sh no longer names it to N's worker (#330). Carrying a ticket's Blocked by: line and its
 # place in the parent's order is #124's.
 #
 # Usage:
@@ -29,6 +32,7 @@
 #   findings.sh [--dir DIR] [--session ID] add --kind comment --ticket N --body-file F
 #   findings.sh [--dir DIR] [--session ID] add --kind ticket --title T [--label L]... --body-file F
 #   findings.sh [--dir DIR] [--session ID] add --kind job --command C [--note T]
+#   findings.sh [--dir DIR] --session ID add --kind dropped --ticket N
 #
 # DIR defaults to the working directory. `path` prints the file's path;
 # `add` appends one line and prints `finding: <kind> -> <path>`. Exits 1,
@@ -94,12 +98,16 @@ body_needed() {
     [ -s "$BODY_FILE" ] || fail "body file missing or empty: $BODY_FILE"
 }
 
+ticket_needed() {
+    TICKET=${TICKET#\#}
+    case "$TICKET" in '' | *[!0-9]*) fail "--kind $KIND needs --ticket N, a number" ;; esac
+}
+
 now=$(date +%s)
 case "$KIND" in
     comment)
         body_needed
-        TICKET=${TICKET#\#}
-        case "$TICKET" in '' | *[!0-9]*) fail "--kind comment needs --ticket N, a number" ;; esac
+        ticket_needed
         line=$(jq -cn --argjson t "$now" --arg s "$SESSION" --argjson n "$TICKET" --rawfile b "$BODY_FILE" \
             '{time: $t, session: (if $s == "" then null else $s end), kind: "comment", ticket: $n, body: $b}') ;;
     ticket)
@@ -111,8 +119,13 @@ case "$KIND" in
         [ -n "$COMMAND" ] || fail "--kind job needs --command"
         line=$(jq -cn --argjson t "$now" --arg s "$SESSION" --arg c "$COMMAND" --arg note "$NOTE" \
             '{time: $t, session: (if $s == "" then null else $s end), kind: "job", command: $c, note: $note}') ;;
-    '') fail "--kind is required (comment, ticket or job)" ;;
-    *) fail "--kind must be comment, ticket or job, not '$KIND'" ;;
+    dropped)
+        ticket_needed
+        [ -n "$SESSION" ] || fail "--kind dropped needs --session ID, the worker that wrote the comment"
+        line=$(jq -cn --argjson t "$now" --arg s "$SESSION" --argjson n "$TICKET" \
+            '{time: $t, session: $s, kind: "dropped", ticket: $n}') ;;
+    '') fail "--kind is required (comment, ticket, job or dropped)" ;;
+    *) fail "--kind must be comment, ticket, job or dropped, not '$KIND'" ;;
 esac
 [ -n "$line" ] || fail "could not build the finding"
 printf '%s\n' "$line" >>"$file" || fail "could not write $file"
