@@ -1,6 +1,6 @@
 {
   "name": "mp-ported-skills",
-  "version": "0.8.218",
+  "version": "0.8.219",
   "description": "Skills that supplement Matt Pocock's mattpocock-skills plugin, written in its conventions and vocabulary.",
   "author": {
     "name": "Christopher Allen"
