@@ -455,7 +455,7 @@ echo $(( \$(echo x > $CLAUDE_CONFIG_DIR/rules/a.md) ))
 echo $(( $(echo 'echo x > $CLAUDE_CONFIG_DIR/rules/a.md' | wc -c) ))
 EOF
 # zsh reads a lone quote in double-quoted arithmetic as text, so it hides
-# nothing after it: these guard the scan going on through the arithmetic.
+# nothing after it: the scan steps over the arithmetic whole.
 while IFS= read -r p; do
     check "a lone quote in \"\$((...))\": $p: deny" "deny" "$(bdecision 0 auto "$p" "$repo" "$cfg")"
 done <<'EOF'
@@ -499,10 +499,43 @@ done <<'EOF'
 [[ a == b || ((')) #' != x)) ]]; CMD
 case a in ((')) #'|a)) CMD;; esac
 case a in b) ;; ((')) #'|a)) CMD;; esac
-case a in b|((')) #'|a)) CMD;; esac
+case a in b|((')) #'|a))) CMD;; esac
 [[ a == (('a' #|b)) || 1 -eq 1 ]]; CMD
 [[ a == ((\` #$'\)'|a)) ]]; CMD
 EOF
+# Where the text before a (( leaves open whether a command or a pattern
+# starts there, both readings are scanned, and either may refuse. \n is a
+# newline.
+while IFS= read -r p; do
+    c=$(printf '%s' "$p" | sed -e 's|CMD|echo x > $CLAUDE_CONFIG_DIR/rules/a.md|' -e 's/\\n/\
+/')
+    check "a (( in an open position: $p: deny" "deny" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+    c=$(printf '%s' "$p" | sed -e 's|CMD|echo x|' -e 's/\\n/\
+/')
+    check "a (( in an open position: $p: echo x: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+echo $(date) ((')) #'|*)); CMD
+echo \) ((')) #'|*)); CMD
+echo then ((')) #'|*)); CMD
+for x in 1 ((')) #'|*)); do CMD; done
+a=(1 ((')) #'|*))); CMD
+echo 1 (("a)" #|b)) $(CMD)
+case a in\n((')) #'|a)) CMD;; esac
+case a in b) ;;\n((')) #'|a)) CMD;; esac
+case a in b) ;; # c\n((')) #'|a)) CMD;; esac
+case a in\n((b|a)) CMD;; esac
+a=(\n((')) #'|*)) ); CMD
+case a { ((')) #'|a)) CMD;; }
+echo "$(echo $(date) ((')) #'|*)); CMD)"
+echo hi | ((##')); CMD; echo hi | ((##'))
+>/dev/null ((##')); CMD; ((##'))
+coproc ((##')); CMD; ((##'))
+repeat "1" ((##')); CMD; ((##'))
+echo "a [[ b"; ((##")); CMD; ((##"))
+# [[ x\n((##')); CMD; ((##'))
+EOF
+check "a cd in the first reading does not move the second: deny" "deny" \
+    "$(bdecision 0 auto "cd rules; repeat 1 ((##')); echo x > a.md" "$cfg" "$cfg")"
 # Neither shell runs CMD here: the parens balance, a backslash escapes the
 # ), or it stands in a ${...}, where zsh does not count it.
 while IFS= read -r p; do

@@ -59,11 +59,11 @@
 # detour through the supervisor, where a miss would publish.
 #
 # Known gaps: a push after a pattern such as `(#i)a`, whose # reads as a
-# comment, or after a lone quote in `$[...]` (ADR 0004), a command built from variables (`g=git; $g push`), a
-# wrapper not listed above (`sudo`, `find -exec`), a program that runs a
-# quoted string as code of its own (`perl -e 'system("git push")'`,
-# `python3 -c`, `awk`), which reads as quoted data, and a GraphQL mutation
-# read from a file. The hook sees only the command text, never what a
+# comment, or after a lone quote in `$[...]` (ADR 0004), a command built from
+# variables (`g=git; $g push`), a wrapper not listed above (`sudo`, `find
+# -exec`), a program that runs a quoted string as code of its own (`perl -e
+# 'system("git push")'`, `python3 -c`, `awk`), which reads as quoted data,
+# and a GraphQL mutation read from a file. The hook sees only the command text, never what a
 # script it names goes on to run, so `sh some-script.sh` that pushes gets
 # past this hook whatever it contains. Nor does it see an alias or shell
 # function the user's shell profile defines: where the profile makes `g`

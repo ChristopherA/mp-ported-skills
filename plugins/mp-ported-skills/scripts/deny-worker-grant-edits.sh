@@ -242,7 +242,9 @@ cmd=$(field .tool_input.command)
 # quotes, in an unquoted heredoc's body (#255) or in arithmetic (#327),
 # newlines written as \037. A heredoc's body is otherwise left out: it is
 # data for the command, not commands, and a script written into the job
-# folder may well name a protected path. A comment is left out too.
+# folder may well name a protected path. A comment is left out too. Where
+# the text leaves a (( open to two readings (bal_arith, #326), the tokens of
+# the second follow those of the first after an `a` line.
 tokens() {
     printf '%s' "$1" | awk '
         function flush() {
@@ -415,41 +417,50 @@ tokens() {
         # bal_arith: whether t at j, a ((, is arithmetic, as zsh decides
         # it: bal_math finds the inner paren that closes it, and the outer
         # one follows at once, so ((cd x; y) ) is two subshells (#320).
-        # Returns where the outer paren closes, else 0. A (( that follows
-        # no $ and does not stand where a command starts opens a pattern,
-        # where quotes count, so one holding a quote or a backslash is no
-        # arithmetic there, nor is any after an in or a ;;. ba_memo keeps
-        # each answer, since a nested (( is asked about once per level
-        # around it.
+        # Returns where the outer paren closes, else 0. zsh asks this only
+        # after a $ or where a command starts. Elsewhere a (( opens a
+        # pattern, where quotes count and a # starts no comment, and
+        # ba_ispat is then 1. Where bal_cmdpos cannot tell, ba_open is
+        # set, and reading 0 takes the command position, reading 1 the
+        # pattern: the whole text is scanned once in each.
+        # ba_memo keeps each answer, since a nested (( is asked about once
+        # per level around it.
         function bal_arith(t, j,   e, k, p) {
             if (!(t in ba_id)) ba_id[t] = ++ba_ids
-            k = ba_id[t] SUBSEP j
-            if (k in ba_memo) return ba_memo[k]
-            e = bal_math(t, j + 2, ")")
-            e = (e && substr(t, e + 1, 1) == ")" ? e + 1 : 0)
-            if (e && substr(t, j - 1, 1) != "$" && !(p = bal_cmdpos(t, j)) && (p == "" || index_any(substr(t, j, e - j), sq "\"`\\"))) e = 0
-            return ba_memo[k] = e
+            k = reading SUBSEP ba_id[t] SUBSEP j
+            if (!(k in ba_memo)) {
+                e = bal_math(t, j + 2, ")")
+                e = (e && substr(t, e + 1, 1) == ")" ? e + 1 : 0)
+                p = (substr(t, j - 1, 1) == "$" ? "command" : bal_cmdpos(t, j))
+                if (p == "open") {
+                    ba_open = 1
+                    if (reading) p = "pattern"
+                }
+                ba_memo[k] = (p == "pattern" ? 0 : e); ba_pat[k] = (p == "pattern")
+            }
+            ba_ispat = ba_pat[k]
+            return ba_memo[k]
         }
-        # index_any: whether x holds any character of set.
-        function index_any(x, set,   k) {
-            for (k = 1; k <= length(set); k++) if (index(x, substr(set, k, 1))) return 1
-            return 0
-        }
-        # bal_cmdpos: whether a command starts at j in t, read from the text
-        # before it: a separator, a paren, a backtick, or a word a command
-        # follows. A lone | or a ;; may stand before a case pattern, and an
-        # open [[ holds patterns, so those are none. The answer is "" where
-        # only a pattern can stand, after an in or a ;;, and 0 where the
-        # text leaves it open.
-        function bal_cmdpos(t, j,   x, y, k) {
+        # bal_cmdpos: what may start at j in t, read from the text before
+        # it: "command", "pattern", or "open" where that text does not
+        # settle it. An open paren and a word a command follows, such as
+        # then, are looked behind.
+        function bal_cmdpos(t, j,   x) {
             x = substr(t, 1, j - 1)
-            y = x; while (k = index(y, "]]")) y = substr(y, k + 2)
-            if (y ~ /(^|[ \t\n;&|(])\[\[[ \t]/) return 0
-            sub(/[ \t(]+$/, "", x)
-            if (x == "" || x ~ /[\n)`$<>]$/) return 1
-            if (x ~ /(;;|;&|;[|]|[ \t\n]in)$/) return ""
-            if (x ~ /[;&|]$/) return (x !~ /(^|[^|])[|]$/)
-            return (x ~ /(^|[ \t\n;&|()`])(then|do|else|elif|if|while|until|time|for|repeat|[0-9]+|!|[{]|\]\])$/)
+            for (;;) {
+                sub(/[ \t]+$/, "", x)
+                if (x == "" || x ~ /[$<>][(]$/) return "command"
+                if (x ~ /\\.$/) return "open"
+                if (x ~ /=[(]$/ || x ~ /(;;|;&|;[|]|[ \t\n]in)$/ || x ~ /;;[ \t\n]+$/) return "pattern"
+                if (x ~ /[(]$/) { sub(/[(]$/, "", x); continue }
+                if (x ~ /(^|[ \t\n;&|(])(then|do|else|elif|if|while|until|time|for|repeat[ \t]+[0-9]+|coproc|!|[{])$/) {
+                    sub(/(then|do|else|elif|if|while|until|time|for|repeat[ \t]+[0-9]+|coproc|!|[{])$/, "", x); continue
+                }
+                if (x ~ /;$/) return "command"
+                if (x ~ /(&&|[|][|])$/) return (x ~ /\[\[/ ? "open" : "command")
+                if (x ~ /\n$/) return (x ~ /case|\[\[|=[(]/ ? "open" : "command")
+                return "open"
+            }
         }
         # bal_pat: t at j is the ( of a pattern: where its ) is, quotes
         # and backslashes respected, or the end of t. No # in it starts a
@@ -480,35 +491,35 @@ tokens() {
         # read with end a double quote, do nest. A $(...) is a command,
         # stepped over whole, so a ) ending a case pattern in it closes
         # nothing.
-        function bal_math(t, j, end,   m, c, nx, pct, brct, brc, tick) {
-            m = length(t); pct = 0; brct = 0; brc = 0; tick = 0
+        function bal_math(t, j, end,   m, c, e, nx, paren, sqr, param, tick) {
+            m = length(t); paren = 0; sqr = 0; param = 0; tick = 0
             for (; j <= m; j++) {
                 c = substr(t, j, 1)
-                if (c == end && !brc && !tick && (end == "\"" || (!pct && !brct))) return j
+                if (c == end && !param && !tick && (end == "\"" || (!paren && !sqr))) return j
                 if (c == "\\") {
                     c = substr(t, ++j, 1)
-                    if (index("$\\`\n" end, c) || (c == "}" && brc && !tick) || (end == "]" && index("[](){}", c))) continue
+                    if (index("$\\`\n" end, c) || (c == "}" && param && !tick) || (end == "]" && index("[](){}", c))) continue
                 }
                 if (c == "`") { tick = !tick; continue }
                 if (c == "$" && !tick) {
                     nx = substr(t, j + 1, 1)
-                    if (nx == "(") j = (substr(t, j + 2, 1) == "(" && (c = bal_arith(t, j + 1))) ? c : bal_csub(t, j + 1)
+                    if (nx == "(") j = (substr(t, j + 2, 1) == "(" && (e = bal_arith(t, j + 1))) ? e : bal_csub(t, j + 1)
                     else if (nx == "[") { if (!(j = bal_math(t, j + 2, "]"))) return 0 }
-                    else if (nx == "{") { brc++; j++ }
+                    else if (nx == "{") { param++; j++ }
                     else if (nx == "$") j++
                     continue
                 }
-                if (brc) {
+                if (param) {
                     if (tick) continue
-                    if (c == "}") brc--
+                    if (c == "}") param--
                     else if (c == "\"" && !(j = bal_math(t, j + 1, "\""))) return 0
                     continue
                 }
                 if (end == "\"") continue
-                if (c == "(") pct++
-                else if (c == "[") brct++
-                else if (c == ")" && --pct < 0) return 0
-                else if (c == "]" && --brct < 0) return 0
+                if (c == "(") paren++
+                else if (c == "[") sqr++
+                else if (c == ")" && --paren < 0) return 0
+                else if (c == "]" && --sqr < 0) return 0
             }
             return 0
         }
@@ -520,8 +531,8 @@ tokens() {
         # bal_arith reads it as arithmetic, and read as two parens
         # otherwise. In an ANSI-C quote, opened by a $ and a single quote,
         # a backslash escapes the next character (#319).
-        function balanced(   b, depth, bq, k, x) {
-            b = ""; depth = 0; bq = ""; case_reset()
+        function balanced(   b, depth, bq, k, x, pat) {
+            b = ""; depth = 0; pat = 0; ba_ispat = 0; bq = ""; case_reset()
             for (; i <= n; i++) {
                 c = substr(s, i, 1); b = b (c == "\n" ? nl : c)
                 if (bq == sq) { if (c == sq) bq = ""; continue }
@@ -542,10 +553,12 @@ tokens() {
                 }
                 if (c == "$" && substr(s, i + 1, 1) == sq) { i++; b = b sq; bq = "ansi"; cp_wq = 1; continue }
                 if (c == sq || c == "\"") { bq = c; cp_wq = 1; continue }
-                if (k = bal_step(s, i, depth)) { x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k; continue }
+                if (!(c == "#" && i <= pat) && (k = bal_step(s, i, depth))) { x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k; continue }
                 if (depth && c == "(" && substr(s, i + 1, 1) == "(" && index("$ \t\n;&|(", substr(s, i - 1, 1)) && (k = bal_arith(s, i))) {
                     cp_w = cp_w "(())"; x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k; continue
                 }
+                if (depth && c == "(" && ba_ispat && i > pat) pat = bal_pat(s, i)
+                ba_ispat = 0
                 if (depth && case_char(c, substr(s, i + 1, 1), depth)) continue
                 if (c == "(") depth++
                 else if (c == ")" && --depth == 0) break
@@ -559,6 +572,9 @@ tokens() {
             si = i; sc = c; bs_save(); i = j; balanced(); e = (i > n ? n : i); bs_restore(); i = si; c = sc
             return e
         }
+        # body_out: a body to scan, once: the second reading finds most of
+        # those of the first again.
+        function body_out(x) { if (!(x in bodies)) { bodies[x] = 1; print "b" x } }
         # sub_at: when a $(...) or backtick substitution starts at i (c its
         # first character), print its text as a body, set sw to its text as
         # written, leave i on its last character and return 1. Arithmetic,
@@ -568,7 +584,7 @@ tokens() {
             if (c == "$" && substr(s, i + 1, 1) == "(") {
                 if (substr(s, i + 2, 1) == "(" && bal_arith(s, i + 1)) return 0
                 i++; b = balanced()
-                print "b" substr(b, 2, length(b) - 2)
+                body_out(substr(b, 2, length(b) - 2))
                 sw = "$" b; return 1
             }
             if (c != "`") return 0
@@ -579,7 +595,7 @@ tokens() {
                 if (e == "\\" && j < n && index("\"\\$`", substr(s, j + 1, 1))) { j++; e = substr(s, j, 1); sw = sw e }
                 b = b (e == "\n" ? nl : e)
             }
-            print "b" b
+            body_out(b)
             i = j; return 1
         }
         # arith_at: when arithmetic, $((...)) or ((...), starts at i, print
@@ -598,9 +614,9 @@ tokens() {
             }
             i = k; aw = x; return 1
         }
-        { s = s (NR > 1 ? "\n" : "") $0 }
-        END {
-            sq = sprintf("%c", 39); nl = sprintf("%c", 31); q = ""; w = ""; inw = 0; nh = 0; n = length(s)
+        # read_text: s as tokens, in the current reading (bal_arith).
+        function read_text() {
+            q = ""; w = ""; inw = 0; nh = 0; wanth = 0; hqf = 0; glue = 0; pat = 0; split("", subst_close)
             for (i = 1; i <= n; i++) {
                 c = substr(s, i, 1)
                 # glued: whether the character before closed a substitution
@@ -637,7 +653,7 @@ tokens() {
                 # reads it so: `((cd x; y) )` is a subshell in a subshell,
                 # and the shell runs it as one.
                 if ((c == "$" || (c == "(" && !inw)) && arith_at()) { w = w aw; inw = 1; continue }
-                if (c == "(" && !inw && i > pat && substr(s, i + 1, 1) == "(" && !bal_cmdpos(s, i)) pat = bal_pat(s, i)
+                if (c == "(" && !inw && i > pat && substr(s, i + 1, 1) == "(" && ba_ispat) pat = bal_pat(s, i)
                 if (c == "#" && !inw && !glued && i > pat) { while (i < n && substr(s, i + 1, 1) != "\n") i++; continue }
                 if (c == " " || c == "\t") { flush(); continue }
                 if (c == "\n") {
@@ -677,7 +693,7 @@ tokens() {
                 # its own: its text goes out as a body to scan.
                 if ((c == ">" || c == "<") && substr(s, i + 1, 1) == "(") {
                     flush(); i++; b = balanced()
-                    print "b" substr(b, 2, length(b) - 2); glue = 1; continue
+                    body_out(substr(b, 2, length(b) - 2)); glue = 1; continue
                 }
                 if (c == ">") {
                     if (w ~ /^[0-9]+$/) { w = ""; inw = 0 } else flush()
@@ -720,6 +736,12 @@ tokens() {
                 w = w c; inw = 1
             }
             flush()
+        }
+        { s = s (NR > 1 ? "\n" : "") $0 }
+        END {
+            sq = sprintf("%c", 39); nl = sprintf("%c", 31); n = length(s)
+            reading = 0; read_text()
+            if (ba_open) { print "a"; reading = 1; read_text() }
         }'
 }
 
@@ -941,7 +963,7 @@ command_done() {
 
 # scan <text>: judge each command in the text, in order, following cd.
 scan() {
-    words="" expect=""
+    words="" expect="" was_base=$base was_oldbase=$oldbase was_dirs=$dirs
     IFS='
 '
     for tok in $(tokens "$1"; echo s); do
@@ -949,6 +971,11 @@ scan() {
         t=${tok#?}
         case "$tok" in
             s*) expect=""; [ -z "$words" ] || command_done ;;
+            # The second reading starts from the folder the first did.
+            a*)
+                expect=""; [ -z "$words" ] || command_done
+                base=$was_base oldbase=$was_oldbase dirs=$was_dirs
+                ;;
             r* | d* | i*) expect=${tok%"$t"} ;;
             b*) bodies="$bodies$(printf '\n%s' "$t")" ;;
             w*)

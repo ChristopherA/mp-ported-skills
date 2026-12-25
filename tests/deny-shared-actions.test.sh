@@ -1103,9 +1103,40 @@ done <<'EOF'
 [[ a == b || ((')) #' != x)) ]]; CMD
 case a in ((')) #'|a)) CMD;; esac
 case a in b) ;; ((')) #'|a)) CMD;; esac
-case a in b|((')) #'|a)) CMD;; esac
+case a in b|((')) #'|a))) CMD;; esac
 [[ a == (('a' #|b)) || 1 -eq 1 ]]; CMD
 [[ a == ((\` #$'\)'|a)) ]]; CMD
+EOF
+# Where the text before a (( leaves open whether a command or a pattern
+# starts there, both readings are scanned, and either may refuse. \n is a
+# newline.
+while IFS= read -r p; do
+    check "a (( in an open position: $p: deny" "deny" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed -e 's|CMD|git push https://example.invalid/x.git|' -e 's/\\n/\
+/')")"
+    check "a (( in an open position: $p: echo x: allowed" "" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed -e 's|CMD|echo x|' -e 's/\\n/\
+/')")"
+done <<'EOF'
+echo $(date) ((')) #'|*)); CMD
+echo \) ((')) #'|*)); CMD
+echo then ((')) #'|*)); CMD
+for x in 1 ((')) #'|*)); do CMD; done
+a=(1 ((')) #'|*))); CMD
+echo 1 (("a)" #|b)) $(CMD)
+case a in\n((')) #'|a)) CMD;; esac
+case a in b) ;;\n((')) #'|a)) CMD;; esac
+case a in b) ;; # c\n((')) #'|a)) CMD;; esac
+case a in\n((b|a)) CMD;; esac
+a=(\n((')) #'|*)) ); CMD
+case a { ((')) #'|a)) CMD;; }
+echo "$(echo $(date) ((')) #'|*)); CMD)"
+echo hi | ((##')); CMD; echo hi | ((##'))
+>/dev/null ((##')); CMD; ((##'))
+coproc ((##')); CMD; ((##'))
+repeat "1" ((##')); CMD; ((##'))
+echo "a [[ b"; ((##")); CMD; ((##"))
+# [[ x\n((##')); CMD; ((##'))
 EOF
 # Neither shell runs CMD here: the parens balance, a backslash escapes the
 # ), or it stands in a ${...}, where zsh does not count it.
