@@ -1,7 +1,8 @@
 #!/bin/sh
 # findings-match.sh -- how the supervise scripts read a line of capturing's
-# findings file (mp-capture-findings, findings.sh), as jq definitions to put
-# before a filter, for review.sh and record.sh to source (#280). The two
+# findings file (mp-capture-findings, findings.sh): jq definitions to put
+# before a filter, for review.sh and record.sh to source (#280), and
+# findings_waiting, for launch.sh (#330). review.sh and record.sh
 # must agree on which worker wrote a line and which ticket a held close
 # names: review.sh lists the close for the loop-end review, and record.sh
 # marks the run record `held for review` from the same line.

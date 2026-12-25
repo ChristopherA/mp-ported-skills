@@ -394,7 +394,7 @@ if [ -n "$CONTINUE" ]; then
 elif ! waiting=$(findings_waiting "$findings" "$(records_path "$DIR" mp-supervise-posted)" "$TICKET"); then
     printf 'note: the findings file %s could not be read, so the worker was not told whether it holds a comment for %s\n' "$findings" "$REF" >&2
 elif [ -n "$waiting" ]; then
-    PROMPT="$PROMPT with notes not yet on the ticket: the findings file $findings (one JSON object a line) holds comments an earlier worker's capture wrote for $REF that have not been posted to it, the lines whose kind is comment, whose ticket is $TICKET and whose session is one of: $waiting. Read them before you build. The ticket's latest Agent Brief still sets the acceptance criteria."
+    PROMPT="$PROMPT with notes not yet on the ticket: the findings file $findings (one JSON object a line) holds comments an earlier worker's capture wrote for $REF that are not all posted to it yet, the lines whose kind is comment, whose ticket is $TICKET and whose session is one of: $waiting. Read them before you build. The ticket's latest Agent Brief still sets the acceptance criteria."
 fi
 default=$project_default
 

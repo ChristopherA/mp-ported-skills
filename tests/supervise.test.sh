@@ -1142,7 +1142,7 @@ fposted=$(git -C "$project" rev-parse --path-format=absolute --git-path mp-super
 fcomment() { printf '{"time":1,"session":%s,"kind":"comment","ticket":%s,"body":"note"}\n' "$1" "$2" >>"$ffile"; }
 prompt_of() { launch "$@" >/dev/null 2>&1; tail -n 1 "$fake/args"; }
 named() { # <sessions> -- the prompt that names #56's waiting comments
-    printf '%s' "/mattpocock-skills:implement #56 with notes not yet on the ticket: the findings file $ffile (one JSON object a line) holds comments an earlier worker's capture wrote for #56 that have not been posted to it, the lines whose kind is comment, whose ticket is 56 and whose session is one of: $1. Read them before you build. The ticket's latest Agent Brief still sets the acceptance criteria."
+    printf '%s' "/mattpocock-skills:implement #56 with notes not yet on the ticket: the findings file $ffile (one JSON object a line) holds comments an earlier worker's capture wrote for #56 that are not all posted to it yet, the lines whose kind is comment, whose ticket is 56 and whose session is one of: $1. Read them before you build. The ticket's latest Agent Brief still sets the acceptance criteria."
 }
 plain="/mattpocock-skills:implement #56"
 command rm -f "$ffile" "$fposted"

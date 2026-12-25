@@ -6,7 +6,8 @@
 # The records are mp-supervise-pushed (push.sh), mp-supervise-posted
 # (post.sh, close.sh), mp-supervise-watched (watch.sh) and
 # mp-capture-findings (capturing's findings.sh: what an unattended capture
-# would have posted or run, for the loop-end review; #278), each written
+# would have posted or run, for the loop-end review; #278, and the review's
+# mark on a comment it dropped; #330), each written
 # with --dir the Project folder. records_path resolves a record in the main
 # git folder of the repo holding the folder it is given, the same file
 # `git rev-parse --git-path <name>` names in the Project folder. So a reader

@@ -6,7 +6,8 @@
 # docs/agents/supervision.md grants. So when nobody can answer, capturing
 # writes each thing it would have posted or run here instead, and the
 # loop-end review (#279) reads the file, lists it for the maintainer and
-# posts what is approved.
+# posts what is approved. The review marks there each comment it dropped
+# (#330).
 #
 # The file is mp-capture-findings in the main git folder of the repo
 # holding DIR, found with supervise's records.sh (records_path), so a

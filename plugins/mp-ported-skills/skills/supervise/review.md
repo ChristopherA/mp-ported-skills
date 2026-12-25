@@ -60,7 +60,7 @@ The run's tickets are every ticket a worker of this run settled, built or parked
    sh "${CLAUDE_SKILL_DIR}/../capturing/scripts/findings.sh" --dir "<project folder>" --session <ID> add --kind dropped --ticket <N> </dev/null
    ```
 
-   Without the mark, `launch.sh` tells that ticket's next worker the comment still waits (#330). `post.sh` records the ones it posts. Mark nothing after **None** or no answer, or for a comment whose post failed: those still wait, and the next worker should read them.
+   Without the mark, `launch.sh` tells that ticket's next worker the comment still waits (#330). `post.sh` records the ones it posts. Mark nothing after **None** or no answer, or for a comment whose post failed: those still wait, and the next worker should read them. For a split question, the answer meant here is the one to the question that held the posts. In the report, give the command for a comment that still waits as its `post.sh` command, which records the post, not as a plain `gh issue comment`, which does not.
 7. **Link.** Each approved link, once its ticket exists, with that number:
 
    ```sh
