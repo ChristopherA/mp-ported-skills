@@ -76,7 +76,7 @@ Walk the whole session for what was decided, learned or promised and is not yet 
   sh "${CLAUDE_SKILL_DIR}/scripts/before-clear.sh" --action sub-issue </dev/null
   ```
 
-  On `ungranted`, link nothing and leave the order alone, and write a `job` whose command is the link below, with `<parent>` filled in and `<new ticket id>` left as written, for the review to fill once the ticket exists; its note names the drafted ticket's title. Propose no place in the parent's order: carrying it to the review is #124's, so skip **Placement** for an unattended ticket.
+  On `ungranted`, link nothing and leave the order alone, and write a `job` whose command is the link below, with `<parent>` filled in and `<new ticket id>` left as written, for the review to fill once the ticket exists; its note carries the drafted ticket's whole title, exactly as written in the ticket entry, since the review matches the link to its ticket by that title and lists a shortened one as a plain job. Propose no place in the parent's order: carrying it to the review is #124's, so skip **Placement** for an unattended ticket.
 
   ```sh
   gh api --method POST 'repos/{owner}/{repo}/issues/<parent>/sub_issues' -F sub_issue_id=<new ticket id>

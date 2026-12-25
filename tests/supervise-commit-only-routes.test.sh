@@ -119,6 +119,8 @@ check "push on approval: the close job is this worker's" yes \
 link=$(line "$capturing" "On \`ungranted\`, link nothing and leave the order alone")
 check "capturing: the link keeps its placeholder" yes \
     "$(has_in "$link" "\`<new ticket id>\` left as written")"
+check "capturing: the link's note carries the whole title" yes \
+    "$(has_in "$link" "its note carries the drafted ticket's whole title, exactly as written in the ticket entry")"
 check "capturing: no proposed place in the link's note" no \
     "$(has_in "$link" "the proposed place with its reason")"
 check "capturing: the report proposes no place" no \

@@ -121,6 +121,74 @@ res=$(review --ticket "283:4444dddd:$s0:$a1")
 check "unmatched link: a job" "job (worker 4444dddd): gh api --method POST 'repos/{owner}/{repo}/issues/40/sub_issues' -F sub_issue_id=<new ticket id> -- links something else" \
     "$(printf '%s\n' "$res" | grep '^job')"
 
+# --- each drafted ticket's link, matched and listed once (#329) --------------
+# ticket <session> <title> / link <session> <parent> <note> [<owner/repo>]:
+# a drafted ticket, and the link job an unattended capture writes for it.
+ticket() { jq -cn --arg s "$1" --arg t "$2" '{time: 20, session: $s, kind: "ticket", title: $t, labels: ["needs-triage"], body: "b"}' >>"$findings"; }
+link_command() {
+    lc_repo=${2:-}
+    [ -n "$lc_repo" ] || lc_repo='{owner}/{repo}'
+    printf "gh api --method POST 'repos/%s/issues/%s/sub_issues' -F sub_issue_id=<new ticket id>" "$lc_repo" "$1"
+}
+job() { jq -cn --arg s "$1" --arg c "$2" --arg n "$3" '{time: 21, session: $s, kind: "job", command: $c, note: $n}' >>"$findings"; }
+link() { job "$1" "$(link_command "$2" "${4:-}")" "$3"; }
+links_and_jobs() { printf '%s\n' "$res" | grep -E '^(link|job)'; }
+check "links: the fixture writes capturing's command" \
+    "gh api --method POST 'repos/{owner}/{repo}/issues/40/sub_issues' -F sub_issue_id=<new ticket id>" "$(link_command 40)"
+
+ticket 6666aaaa-0000 "Red one"
+link 6666aaaa-0000 40 "link 'Red one' under #40"
+ticket 6666aaaa-0000 "Blue two"
+link 6666aaaa-0000 40 "link 'Blue two' under #40"
+ticket 6666bbbb-0000 "Green three"
+link 6666bbbb-0000 40 "link 'Green three' under #40"
+res=$(review --ticket "301:6666aaaa:$s0:$a1" --ticket "302:6666bbbb:$a1:$a2")
+check "links: one for each drafted ticket, across workers" "link post 1 under #40 (worker 6666aaaa): post.sh --link <post 1's number> --parent 40
+link post 2 under #40 (worker 6666aaaa): post.sh --link <post 2's number> --parent 40
+link post 3 under #40 (worker 6666bbbb): post.sh --link <post 3's number> --parent 40" "$(links_and_jobs)"
+
+# Two parents, so the commands differ and only the title match is tested.
+ticket 7777aaaa-0000 "Alpha one"
+ticket 7777aaaa-0000 "Alpha one more"
+link 7777aaaa-0000 40 "link 'Alpha one' under #40"
+link 7777aaaa-0000 41 "link 'Alpha one more' under #41"
+res=$(review --ticket "303:7777aaaa:$s0:$a1")
+check "links: the longest title in the note is the ticket" "link post 1 under #40 (worker 7777aaaa): post.sh --link <post 1's number> --parent 40
+link post 2 under #41 (worker 7777aaaa): post.sh --link <post 2's number> --parent 41" "$(links_and_jobs)"
+ticket 7777bbbb-0000 "Alpha one"
+ticket 7777bbbb-0000 "Alpha one more"
+link 7777bbbb-0000 40 "link 'Alpha one more' under #40"
+link 7777bbbb-0000 40 "link 'Alpha one' under #40"
+res=$(review --ticket "304:7777bbbb:$s0:$a1")
+check "links: a title that starts another, under one parent" "link post 2 under #40 (worker 7777bbbb): post.sh --link <post 2's number> --parent 40
+link post 1 under #40 (worker 7777bbbb): post.sh --link <post 1's number> --parent 40" "$(links_and_jobs)"
+
+# The third writes the repo out, so its command differs too.
+ticket 8888aaaa-0000 "Written twice"
+link 8888aaaa-0000 40 "link 'Written twice' under #40"
+link 8888aaaa-0000 40 "Written twice goes under the parent"
+link 8888aaaa-0000 40 "Written twice, again" "o/r"
+res=$(review --ticket "305:8888aaaa:$s0:$a1")
+check "links: one ticket and parent, however worded, once" \
+    "link post 1 under #40 (worker 8888aaaa): post.sh --link <post 1's number> --parent 40" "$(links_and_jobs)"
+
+link 9999aaaa-0000 40 "link the ticket starting 'Short'"
+link 9999aaaa-0000 40 "link the ticket starting 'Other'"
+link 9999aaaa-0000 40 "link the ticket starting 'Other'"
+link 9999bbbb-0000 40 "link the ticket starting 'Other'"
+res=$(review --ticket "306:9999aaaa:$s0:$a1" --ticket "307:9999bbbb:$a1:$a2")
+check "links: unmatched ones are jobs, by note and worker" "job (worker 9999aaaa): $(link_command 40) -- link the ticket starting 'Short'
+job (worker 9999aaaa): $(link_command 40) -- link the ticket starting 'Other'
+job (worker 9999bbbb): $(link_command 40) -- link the ticket starting 'Other'" "$(links_and_jobs)"
+
+job aaaa1111-0000 "git push origin main" "the work"
+job aaaa1111-0000 "claude plugin update p@m" "after the push"
+job aaaa2222-0000 "git push origin main" "its own work"
+job aaaa2222-0000 "claude plugin update p@m" "the new version"
+res=$(review --ticket "308:aaaa1111:$s0:$a1" --ticket "309:aaaa2222:$a1:$a2")
+check "jobs: a push and an update several workers wrote, once each" "job (worker aaaa1111): git push origin main -- the work
+job (worker aaaa1111): claude plugin update p@m -- after the push" "$(links_and_jobs)"
+
 # --- no findings file at all --------------------------------------------------
 command mv "$findings" "$work/findings.saved"
 res=$(review --ticket "279:1111aaaa:$s0:$a2"); rc=$?

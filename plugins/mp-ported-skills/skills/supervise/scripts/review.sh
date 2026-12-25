@@ -27,13 +27,17 @@
 #   - Comments on one ticket from more than one worker: the comments of
 #     the worker that wrote last are offered, the earlier workers' are
 #     listed as superseded (a continuation rewrites its first worker's).
-#   - A job written twice, by command, is listed once.
+#   - A job written twice, by command, is listed once, except a link
+#     (below), since every link under one parent has the same command.
 #   - A job `gh issue close N` is the close of #N; one for a ticket the run
 #     did not build is listed among the closes too. Its state is read
 #     (GitHub only), and one already closed reads `closed already`.
 #   - A job that links `<new ticket id>` under a parent (capturing's
-#     unattended link) is the link of the ticket post whose title its note
-#     holds, written by the same worker; without one it is a plain job.
+#     unattended link) is the link of the ticket post, written by the same
+#     worker, with the longest title its note holds. It is listed once per
+#     ticket post and parent, however often and in whatever words it was
+#     written. One whose note holds no such title is a plain job, listed
+#     once per command, note and worker.
 #
 # Usage:
 #   review.sh --dir DIR --out DIR --ticket N:ID:START:END[:DSTART:DEND]...
@@ -153,7 +157,17 @@ list=$(printf '%s' "$entries" | jq -c --arg nums "$nums" "$findings_defs"'
     | ([.[] | select(.kind == "ticket")]) as $tickets
     | ([$comments[] | select(.superseded | not)] + $tickets | sort_by(.index)
        | to_entries | map(.value + {post: (.key + 1)})) as $posts
-    | ([.[] | select(.kind == "job")] | unique_by(.command) | sort_by(.index)) as $jobs
+    | ([.[] | select(.kind == "job")]
+       | (map(select(link_of == null)) | unique_by(.command)) as $others
+       | map(select(link_of != null) | . as $j
+             | . + {parent: link_of,
+                    # The longest title held; the first post on a tie.
+                    post: ([$posts[] | select(.kind == "ticket" and .worker == $j.worker
+                                              and (.title as $tt | ($j.note // "") | contains($tt)))]
+                           | sort_by(-(.title | length)) | .[0].post)})
+       | (map(select(.post != null)) | unique_by([.post, .parent])) as $links
+       | (map(select(.post == null)) | unique_by([.command, .note, .worker])) as $unmatched
+       | $others + $links + $unmatched | sort_by(.index)) as $jobs
     | [$jobs[] | select(findings_close_of != null) | {n: findings_close_of}] as $closes
     | ([$nums[] as $n | {kind: "close", n: $n, written: any($closes[]; .n == $n)}]
        + [$closes[] | select(.n as $c | $nums | index($c) | not) | {kind: "close", n: .n, written: true}]
@@ -162,12 +176,7 @@ list=$(printf '%s' "$entries" | jq -c --arg nums "$nums" "$findings_defs"'
       + [$posts[] | {kind: "post", post, type: .kind, ticket, title, labels, worker, index}]
       + [$comments[] | select(.superseded) | {kind: "superseded", ticket, worker}]
       + [$jobs[] | select(findings_close_of == null)
-         | . as $j | (link_of) as $p
-         | (if $p == null then null else
-              (first($posts[] | select(.kind == "ticket" and .worker == $j.worker
-                                       and (.title as $tt | ($j.note // "") | contains($tt)))) // null)
-            end) as $t
-         | if $t != null then {kind: "link", post: $t.post, parent: $p, worker}
+         | if .post != null then {kind: "link", post, parent, worker}
            else {kind: "job", command, note, worker} end]
     | .[]') || fail "could not read the findings into the list"
 
