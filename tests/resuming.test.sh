@@ -986,6 +986,31 @@ rec_held 53 "1 commit after $s52"
 jq -c 'map(.body |= sub("- worker: [^\n]*\n"; ""))' "$FAKE_GH/comments-53.json" >"$work/c53" &&
     cp "$work/c53" "$FAKE_GH/comments-53.json"
 check "a held record with no worker: only the ones before it" "#52 $pushed..$held_head, worker aa11" "$(review "$(run)")"
+# The row starts at the upstream's commit, whichever ticket is the next step:
+# one held later, or one never built that was moved ahead.
+rec_held 53 "1 commit after $s52"
+kids "$(issue 53 ready-for-agent)" "$(issue 52 ready-for-agent)" "$(issue 54 ready-for-agent)"
+out=$(run)
+check "held, the order changed since: all named" "$three" "$(review "$out")"
+check "held, the order changed since: no push line" "" "$(pushl "$out")"
+kids "$(issue 51 ready-for-agent)" "$(issue 52 ready-for-agent)"
+printf '[]' >"$FAKE_GH/comments-51.json"
+out=$(run)
+check "held, an unbuilt ticket moved ahead: all named" "$three" "$(review "$out")"
+check "held, an unbuilt ticket moved ahead: no push line" "" "$(pushl "$out")"
+printf '%s\n' "$out" >"$work/state-out"
+check "held, an unbuilt ticket moved ahead: step.sh" "review $three" "$(step3)"
+: >"$FAKE_GH/all-comments.fail"
+out=$(run)
+check "held, an unbuilt ticket moved ahead, records unread: refused" "not offered: the tickets' run records could not be read" "$(sup "$out")"
+check "held, an unbuilt ticket moved ahead, records unread: no push line" "" "$(pushl "$out")"
+command rm -f "$FAKE_GH/all-comments.fail" "$FAKE_GH/comments-51.json"
+kids "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent)"
+# A run with no commits that starts at the upstream's commit may have been
+# reviewed long ago, so it is not in the row.
+rec_held 50 "no commits after $s0"
+check "an old held record with no commits: left out" "$three" "$(review "$(run)")"
+command rm -f "$FAKE_GH/comments-50.json"
 # When the other tickets' records cannot be read, the first is still named.
 rec_held 53 "1 commit after $s52"
 : >"$FAKE_GH/all-comments.fail"
@@ -2055,6 +2080,15 @@ check "local held: two in a row, the last to HEAD" \
 printf 'c\n' >"$lproj/c"; lg add c; lg commit -qm 'Hand work'
 check "local held: two in a row, then hand work" \
     "cr#01 $cstart..$cend, worker w1; cr#02 $c2start..$(lg rev-parse HEAD~2), worker w2" "$(line_of "$(lrun)" review)"
+lg reset -q --hard "$c2start"
+# A second ticket whose own commit changes only .scratch/ keeps its range: the
+# first ends at its own last commit, so declining the second pushes none of it.
+printf 'note\n' >>"$lproj/.scratch/cr/issues/02-t.md"; lg commit -qam 'Work of cr#02'
+printf '\n## Comments\n\n**2026-11-28.** **Supervised run of cr#02.**\n\n- worker: w2\n- outcome: 1 commit after %s, ticket cr#02 open, held for review\n' \
+    "$(lg rev-parse --short "$c2start")" >>"$lproj/.scratch/cr/issues/02-t.md"
+lg commit -qam 'Record a run of cr#02'
+check "local held: a second run of .scratch/ commits only" \
+    "cr#01 $cstart..$cend, worker w1; cr#02 $c2start..$(lg rev-parse HEAD), worker w2" "$(line_of "$(lrun)" review)"
 lg reset -q --hard "$c2start"
 lg reset -q --hard HEAD~1
 crec 'Supervised run of cr#01' "2 commits after $cshort, ticket cr#01 open"

@@ -4,30 +4,30 @@
 #
 # Runs state.sh in the Project's folder and reads its `next:` line. Prints
 # `implement #N` (`implement <feature-slug>#<NN>` on a Local Markdown
-# tracker, #235) when that step is /implement of a ready-for-agent ticket and
-# nothing else is in flight: case 2, or case 1 when its only work in flight is
-# an in-motion parent whose next child is ready-for-agent. When the step is
-# refused only because it carries unpushed commits that a supervised run of
-# the ticket accounts for, state.sh prints `continue: #N from <sha>`, and
-# step.sh prints `continue #N from <sha>`: the supervisor launches a
-# continuation from that start (#214). With a Distribution repo both lines
-# end `, dist start <sha>`, that repo's start (#263). When that record says
-# the ticket finished, its close held for the loop-end review, state.sh
-# prints `review: #N <start>..<end>, worker <id>` and step.sh prints
-# `review #N <start>..<end>, worker <id>`: the supervisor asks that review
-# before any launch (#280); with a Distribution repo, `, dist
-# <start>..<end>` comes before the worker. Every finished ticket held in a
-# row after it follows on the same line, `; ` before each, for one review of
-# them all (#333). When unpushed commits no run accounts for are all that
-# refuses it, state.sh prints `push: #N after ...`, and step.sh prints
-# `push then implement #N`: the supervisor asks the maintainer to push them
-# before it launches #N (#223). Otherwise prints
-# `stop: ` and the `next:` line, for the supervisor to report. A folder in a
-# linked git worktree stops first, with main-checkout.sh's reason in place of
-# the `next:` line. A `plugin:` line in the report, an installed plugin older
+# tracker, #235) when that step is /implement of a ready-for-agent ticket
+# and nothing else is in flight: case 2, or case 1 when its only work in
+# flight is an in-motion parent whose next child is ready-for-agent. When
+# the step is refused only because it carries unpushed commits that a
+# supervised run of the ticket accounts for, state.sh prints `continue: #N
+# from <sha>`, and step.sh prints `continue #N from <sha>`: the supervisor
+# launches a continuation from that start (#214). With a Distribution repo
+# both lines end `, dist start <sha>`, that repo's start (#263). When that
+# record says the ticket finished, its close held for the loop-end review,
+# state.sh prints `review: #N <start>..<end>, worker <id>` and step.sh
+# prints `review #N <start>..<end>, worker <id>`: the supervisor asks that
+# review before any launch (#280); with a Distribution repo, `, dist
+# <start>..<end>` comes before the worker. The line names every finished
+# ticket held in a row from the upstream's commit, `; ` between them, for
+# one review of them all (#333). When unpushed commits no run accounts for
+# are all that refuses it, state.sh prints `push: #N after ...`, and step.sh
+# prints `push then implement #N`: the supervisor asks the maintainer to
+# push them before it launches #N (#223). Otherwise prints `stop: ` and the
+# `next:` line, for the supervisor to report. A folder in a linked git
+# worktree stops first, with main-checkout.sh's reason in place of the
+# `next:` line. A `plugin:` line in the report, an installed plugin older
 # than the checkout's (#238), goes to stderr, as does a `review note:` line,
-# when the tickets held after the first could not be read, so stdout stays
-# the one step line next.sh reads. Writes nothing.
+# when the other held tickets could not be read, so stdout stays the one
+# step line next.sh reads. Writes nothing.
 #
 # Usage:
 #   step.sh DIR          run state.sh in DIR

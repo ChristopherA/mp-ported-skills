@@ -161,6 +161,13 @@ printf 'branch: main\n%s\nreview: %s\n' "$line" "$two" >"$work/state.txt"
 check "step: two held tickets on one line" "review $two" "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
 printf 'branch: main\n%s\nreview: %s; #32 %s\n' "$line" "$two" "$sha" >"$work/state.txt"
 check "step: a held ticket of another shape stops" "stop: $line" "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+# A note that the later tickets could not be read goes to stderr, so stdout
+# stays the one step line.
+note="review note: the other tickets' run records could not be read, so only #28 is named"
+printf 'branch: main\n%s\n%s\n%s\n' "$line" "$note" "$rline" >"$work/state.txt"
+check "step: the held review's note, stdout" "review #28 $sha..$sha2, worker aa11" "$(sh "$scripts/step.sh" --from "$work/state.txt" 2>/dev/null </dev/null)"
+sh "$scripts/step.sh" --from "$work/state.txt" 2>"$work/note.err" >/dev/null </dev/null
+check "step: the held review's note, stderr" "$note" "$(command cat "$work/note.err")"
 # SKILL.md's route for it: one review, before any launch, over them all.
 for phrase in "Ask one review over every ticket the line names, before any launch: read \`\${CLAUDE_SKILL_DIR}/review.md\` and run its steps over them, in the line's order" \
     "passing one \`--ticket \"<N>:<ID>:<start>:<end>\"\` per ticket to \`review.sh\`" \
