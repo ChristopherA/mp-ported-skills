@@ -52,6 +52,8 @@ A check that two files match tests `cmp -s`'s exit status, as `same` in `tests/s
 
 A scratch repo whose upstream a script reads (`@{upstream}`, `@{u}`) has one set: push it with `-u`, or run `git branch -u origin/main main` after the push. A plain `git push origin main` sets none, and the script then takes the no-upstream path, not the one the test means: #186's held-close check read "no upstream" where the test expected a count of unpushed commits.
 
+A test whose expected text holds a path to a plugin script sets `root` with `pwd -P`, since some scripts, such as `stop.sh`, print their own path resolved. `push.sh` runs the suite for a partial push in a copy under macOS's `/var`, a symlink, where a path built from plain `pwd` differs from the printed one only by `/private`, so the test passes in this checkout and fails there: in #331, one check in `tests/supervise-finish.test.sh` and two in `tests/supervise.test.sh` did. Check such a test in a `git archive` copy reached through a symlink.
+
 A check on a line that lists several items, such as `ready, blockers closed:`, compares the whole list with `check`, not `has`. A substring passes when extra items follow it: two tickets that should have read as blocked were listed as ready while a `has` check still passed.
 
 A check that output holds no match for a pattern anchors the pattern to what it looks for, such as `grep '^jq: '` for jq's error lines, never a bare short word. Output that prints a scratch path carries `mktemp`'s random name, and a bare word matches it now and then: `grep jq` in `tests/resuming.test.sh` failed about one run in 400, when the name held `jq` (#128).
