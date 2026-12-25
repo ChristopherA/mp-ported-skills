@@ -1051,9 +1051,9 @@ let "x = $(CMD)"
 a[$(CMD)]=1
 echo ${a[$(CMD)]}
 EOF
-# zsh reads these as two subshells and runs the push, where the lexer reads
-# arithmetic, so the fallback's split stays for them until #326. They were
-# refused before #327 too, and guard against a regression.
+# zsh gives quotes no meaning when it decides whether a (( is arithmetic
+# (#326), so it reads these as two subshells and runs the push. They were
+# refused before #326 too, by the fallback's split.
 while IFS= read -r p; do
     check "a quoted paren in arithmetic: $p: deny" "deny" "$(decision 0 auto "$p")"
 done <<'EOF'
@@ -1066,6 +1066,60 @@ done <<'EOF'
 ((: "\(" $(date) ; git push))
 echo "$((: \( $(date) ; git push))"
 echo "$( ((cd /tmp; : ')' $(date) ; git push)) )"
+EOF
+# The decision counts every paren and square bracket, quoted or not, and a
+# lone quote there opens nothing (#326). Each form runs CMD in zsh.
+while IFS= read -r p; do
+    check "a (( as zsh reads it: $p: a push: deny" "deny" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed 's|CMD|git push https://example.invalid/x.git|')")"
+    check "a (( as zsh reads it: $p: echo x: allowed" "" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed 's|CMD|echo x|')")"
+done <<'EOF'
+((cd /tmp; : ')' ; CMD))
+((cd /tmp; : ")" ; CMD))
+((cd /tmp; : "a)b" ; CMD))
+((cd /tmp; : '(' ; CMD))
+((cd /tmp; : ')(' ; CMD))
+((cd /tmp; : `echo ')'` ; CMD))
+echo $((cd /tmp; : ")" ; CMD))
+echo "$( ((cd /tmp; : ")" ; CMD)) )"
+((: \( ; CMD))
+((cd /tmp; : ']' ; CMD))
+((: \[ ; CMD))
+echo $((##')); CMD
+((\")) ; CMD ; ((\"))
+echo $(( ##' + $(CMD) ))
+echo "$(echo "$((##"))"; CMD)"
+if ((1)) ((##')); CMD
+repeat 1 ((##')); CMD
+EOF
+# Where no command starts, a (( opens a pattern and quotes count, so zsh
+# runs CMD after each of these. The [[ forms were refused before #326 too.
+while IFS= read -r p; do
+    check "a (( in a pattern: $p: deny" "deny" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed 's|CMD|git push https://example.invalid/x.git|')")"
+done <<'EOF'
+[[ a == ((')) #'|a)) ]]; CMD
+[[ a == b || ((')) #' != x)) ]]; CMD
+case a in ((')) #'|a)) CMD;; esac
+case a in b) ;; ((')) #'|a)) CMD;; esac
+case a in b|((')) #'|a)) CMD;; esac
+[[ a == (('a' #|b)) || 1 -eq 1 ]]; CMD
+[[ a == ((\` #$'\)'|a)) ]]; CMD
+EOF
+# Neither shell runs CMD here: the parens balance, a backslash escapes the
+# ), or it stands in a ${...}, where zsh does not count it.
+while IFS= read -r p; do
+    check "a (( that is arithmetic: $p: allowed" "" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed 's|CMD|git push https://example.invalid/x.git|')")"
+done <<'EOF'
+((cd /tmp; : '()' ; CMD))
+((cd /tmp; : \) ; CMD))
+((cd /tmp; : $'\)' ; CMD))
+((cd /tmp; : ${x:-')'} ; CMD))
+echo $((1<<2))
+((x = 1 << 2))
+echo $(( "1" + 2 ))
 EOF
 while IFS= read -r p; do
     check "arithmetic running no push: $p: allowed" "" "$(decision 0 auto "$p")"

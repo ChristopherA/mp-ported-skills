@@ -56,12 +56,10 @@
 # heredoc, takes the whole-text check. Text the splitter cannot read (an
 # unclosed quote or backtick, an empty heredoc delimiter) falls back to the
 # quote-blind split, since in an unattended session a false refusal costs a
-# detour through the supervisor, where a miss would publish. Arithmetic
-# holding a substitution and a quoted or escaped paren gets that split as
-# well as its own scan, until #326.
+# detour through the supervisor, where a miss would publish.
 #
-# Known gaps: a `((` whose quoted or escaped paren makes zsh run it as two
-# subshells where this reads arithmetic (#326; ADR 0004), a command built from variables (`g=git; $g push`), a
+# Known gaps: a push after a pattern such as `(#i)a`, whose # reads as a
+# comment, or after a lone quote in `$[...]` (ADR 0004), a command built from variables (`g=git; $g push`), a
 # wrapper not listed above (`sudo`, `find -exec`), a program that runs a
 # quoted string as code of its own (`perl -e 'system("git push")'`,
 # `python3 -c`, `awk`), which reads as quoted data, and a GraphQL mutation

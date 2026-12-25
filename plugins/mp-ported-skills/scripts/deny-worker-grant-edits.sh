@@ -413,43 +413,102 @@ tokens() {
             bs_lv--
         }
         # bal_arith: whether t at j, a ((, is arithmetic, as zsh decides
-        # it: the inner paren closes right before the outer one, so
-        # ((cd x; y) ) is two subshells (#320). Inside arithmetic # and <<
-        # are operators, so only quotes, backslashes, ${...}, backticks
-        # and a nested $(...) are stepped over; zsh reads the $(...) as a
-        # command, so a ) ending a case pattern in it closes nothing.
-        # zsh counts a paren inside quotes here too, so it reads
-        # ((: ")"; cmd)) as two subshells where this reads arithmetic.
-        # Returns where the outer paren closes, else 0. ba_qp is then
-        # whether it stepped over a paren that is quoted, escaped or inside
-        # backticks, which zsh may count (#326). One inside a $(...) or ${...} is not
-        # such a paren: zsh steps over those whole too. Only the classifier
-        # reads ba_qp.
-        function bal_arith(t, j,   m, c, q, dep, inner_end, qp) {
-            m = length(t); q = ""; dep = 0; inner_end = 0; qp = 0
+        # it: bal_math finds the inner paren that closes it, and the outer
+        # one follows at once, so ((cd x; y) ) is two subshells (#320).
+        # Returns where the outer paren closes, else 0. A (( that follows
+        # no $ and does not stand where a command starts opens a pattern,
+        # where quotes count, so one holding a quote or a backslash is no
+        # arithmetic there, nor is any after an in or a ;;. ba_memo keeps
+        # each answer, since a nested (( is asked about once per level
+        # around it.
+        function bal_arith(t, j,   e, k, p) {
+            if (!(t in ba_id)) ba_id[t] = ++ba_ids
+            k = ba_id[t] SUBSEP j
+            if (k in ba_memo) return ba_memo[k]
+            e = bal_math(t, j + 2, ")")
+            e = (e && substr(t, e + 1, 1) == ")" ? e + 1 : 0)
+            if (e && substr(t, j - 1, 1) != "$" && !(p = bal_cmdpos(t, j)) && (p == "" || index_any(substr(t, j, e - j), sq "\"`\\"))) e = 0
+            return ba_memo[k] = e
+        }
+        # index_any: whether x holds any character of set.
+        function index_any(x, set,   k) {
+            for (k = 1; k <= length(set); k++) if (index(x, substr(set, k, 1))) return 1
+            return 0
+        }
+        # bal_cmdpos: whether a command starts at j in t, read from the text
+        # before it: a separator, a paren, a backtick, or a word a command
+        # follows. A lone | or a ;; may stand before a case pattern, and an
+        # open [[ holds patterns, so those are none. The answer is "" where
+        # only a pattern can stand, after an in or a ;;, and 0 where the
+        # text leaves it open.
+        function bal_cmdpos(t, j,   x, y, k) {
+            x = substr(t, 1, j - 1)
+            y = x; while (k = index(y, "]]")) y = substr(y, k + 2)
+            if (y ~ /(^|[ \t\n;&|(])\[\[[ \t]/) return 0
+            sub(/[ \t(]+$/, "", x)
+            if (x == "" || x ~ /[\n)`$<>]$/) return 1
+            if (x ~ /(;;|;&|;[|]|[ \t\n]in)$/) return ""
+            if (x ~ /[;&|]$/) return (x !~ /(^|[^|])[|]$/)
+            return (x ~ /(^|[ \t\n;&|()`])(then|do|else|elif|if|while|until|time|for|repeat|[0-9]+|!|[{]|\]\])$/)
+        }
+        # bal_pat: t at j is the ( of a pattern: where its ) is, quotes
+        # and backslashes respected, or the end of t. No # in it starts a
+        # comment.
+        function bal_pat(t, j,   m, c, q, dep) {
+            m = length(t); q = ""; dep = 0
             for (; j <= m; j++) {
                 c = substr(t, j, 1)
-                if ((q != "" && (c == "(" || c == ")")) || (c == "\\" && substr(t, j + 1, 1) ~ /[()]/)) qp = 1
                 if (q == sq) { if (c == sq) q = ""; continue }
-                if (q == "ansi") { if (c == "\\") j++; else if (c == sq) q = ""; continue }
                 if (c == "\\") { j++; continue }
-                if (q == "\"") { if (c == "\"") q = ""; continue }
+                if (q != "") { if (c == (q == "ansi" ? sq : q)) q = ""; continue }
                 if (c == "$" && substr(t, j + 1, 1) == sq) { j++; q = "ansi"; continue }
-                if (c == sq || c == "\"") { q = c; continue }
+                if (c == "$" && substr(t, j + 1, 1) == "(") { j = bal_csub(t, j + 1); continue }
                 if (c == "$" && substr(t, j + 1, 1) == "{") { j = bal_param(t, j + 1); continue }
-                if (c == "$" && substr(t, j + 1, 1) == "(" && substr(t, j + 2, 1) != "(") { j = bal_csub(t, j + 1); continue }
-                if (c == "`") {
-                    while (j < m && (c = substr(t, ++j, 1)) != "`") {
-                        if (c == "(" || c == ")") qp = 1
-                        else if (c == "\\" && substr(t, ++j, 1) ~ /[()]/) qp = 1
-                    }
+                if (c == sq || c == "\"" || c == "`") { q = c; continue }
+                if (c == "(") dep++
+                else if (c == ")" && --dep == 0) return j
+            }
+            return m
+        }
+        # bal_math: t at j is inside arithmetic: where end, unnested, closes
+        # it, else 0, as the lexer of zsh reads it (dquote_parse, 5.9). Every
+        # paren and square bracket counts, in quotes or backticks too
+        # (#326); quotes, # and << have no meaning. A backslash escapes $,
+        # a backtick, another one, a newline and end, so \( still counts,
+        # and in $[...] parens and brackets too. A ${...} is read to its },
+        # and in it parens and brackets do not count, while double quotes,
+        # read with end a double quote, do nest. A $(...) is a command,
+        # stepped over whole, so a ) ending a case pattern in it closes
+        # nothing.
+        function bal_math(t, j, end,   m, c, nx, pct, brct, brc, tick) {
+            m = length(t); pct = 0; brct = 0; brc = 0; tick = 0
+            for (; j <= m; j++) {
+                c = substr(t, j, 1)
+                if (c == end && !brc && !tick && (end == "\"" || (!pct && !brct))) return j
+                if (c == "\\") {
+                    c = substr(t, ++j, 1)
+                    if (index("$\\`\n" end, c) || (c == "}" && brc && !tick) || (end == "]" && index("[](){}", c))) continue
+                }
+                if (c == "`") { tick = !tick; continue }
+                if (c == "$" && !tick) {
+                    nx = substr(t, j + 1, 1)
+                    if (nx == "(") j = (substr(t, j + 2, 1) == "(" && (c = bal_arith(t, j + 1))) ? c : bal_csub(t, j + 1)
+                    else if (nx == "[") { if (!(j = bal_math(t, j + 2, "]"))) return 0 }
+                    else if (nx == "{") { brc++; j++ }
+                    else if (nx == "$") j++
                     continue
                 }
-                if (c == "(") dep++
-                else if (c == ")") {
-                    if (--dep == 1 && !inner_end) inner_end = j
-                    if (dep == 0) { ba_qp = qp; return (inner_end == j - 1 ? j : 0) }
+                if (brc) {
+                    if (tick) continue
+                    if (c == "}") brc--
+                    else if (c == "\"" && !(j = bal_math(t, j + 1, "\""))) return 0
+                    continue
                 }
+                if (end == "\"") continue
+                if (c == "(") pct++
+                else if (c == "[") brct++
+                else if (c == ")" && --pct < 0) return 0
+                else if (c == "]" && --brct < 0) return 0
             }
             return 0
         }
@@ -476,7 +535,11 @@ tokens() {
                     if (bq == "" && c != "\n") cp_wq = 1
                     continue
                 }
-                if (bq == "\"") { if (c == "\"") bq = ""; continue }
+                if (bq == "\"") {
+                    if (c == "\"") bq = ""
+                    else if (c == "$" && substr(s, i + 1, 2) == "((" && (k = bal_arith(s, i + 1))) { x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k }
+                    continue
+                }
                 if (c == "$" && substr(s, i + 1, 1) == sq) { i++; b = b sq; bq = "ansi"; cp_wq = 1; continue }
                 if (c == sq || c == "\"") { bq = c; cp_wq = 1; continue }
                 if (k = bal_step(s, i, depth)) { x = substr(s, i + 1, k - i); gsub("\n", nl, x); b = b x; i = k; continue }
@@ -500,14 +563,12 @@ tokens() {
         # first character), print its text as a body, set sw to its text as
         # written, leave i on its last character and return 1. Arithmetic,
         # $((...)), is not a substitution, though it may hold some
-        # (arith_at). printed[i] is whether the one at i went out already,
-        # since the scan of double quotes reaches one twice.
-        function sub_at(   j, e, i0) {
-            i0 = i
+        # (arith_at).
+        function sub_at(   j, e) {
             if (c == "$" && substr(s, i + 1, 1) == "(") {
                 if (substr(s, i + 2, 1) == "(" && bal_arith(s, i + 1)) return 0
                 i++; b = balanced()
-                if (!printed[i0]++) print "b" substr(b, 2, length(b) - 2)
+                print "b" substr(b, 2, length(b) - 2)
                 sw = "$" b; return 1
             }
             if (c != "`") return 0
@@ -518,7 +579,7 @@ tokens() {
                 if (e == "\\" && j < n && index("\"\\$`", substr(s, j + 1, 1))) { j++; e = substr(s, j, 1); sw = sw e }
                 b = b (e == "\n" ? nl : e)
             }
-            if (!printed[i0]++) print "b" b
+            print "b" b
             i = j; return 1
         }
         # arith_at: when arithmetic, $((...)) or ((...), starts at i, print
@@ -560,11 +621,9 @@ tokens() {
                     # runs as a command (#255): its text goes out as a body
                     # to scan and stays in the word, and the scan goes on
                     # past it, so a quote inside it does not end the word.
-                    # The substitutions in arithmetic go out first, and the
-                    # scan still goes on through its text: zsh reads a lone
-                    # quote there as text, where bal_arith reads on to the
-                    # next one, past the end of the arithmetic (#326).
-                    if (c == "$") { i0 = i; arith_at(); i = i0; c = "$" }
+                    # Arithmetic is stepped over the same way, a quote in
+                    # it too, since zsh gives one no meaning there (#326).
+                    if (c == "$" && arith_at()) { w = w aw; continue }
                     if (sub_at()) { w = w sw; continue }
                     if (c == "\"") q = ""; else w = w (c == "\n" ? nl : c)
                     continue
@@ -578,7 +637,8 @@ tokens() {
                 # reads it so: `((cd x; y) )` is a subshell in a subshell,
                 # and the shell runs it as one.
                 if ((c == "$" || (c == "(" && !inw)) && arith_at()) { w = w aw; inw = 1; continue }
-                if (c == "#" && !inw && !glued) { while (i < n && substr(s, i + 1, 1) != "\n") i++; continue }
+                if (c == "(" && !inw && i > pat && substr(s, i + 1, 1) == "(" && !bal_cmdpos(s, i)) pat = bal_pat(s, i)
+                if (c == "#" && !inw && !glued && i > pat) { while (i < n && substr(s, i + 1, 1) != "\n") i++; continue }
                 if (c == " " || c == "\t") { flush(); continue }
                 if (c == "\n") {
                     flush(); print "s"

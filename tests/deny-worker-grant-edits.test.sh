@@ -462,6 +462,61 @@ done <<'EOF'
 echo "$(( ##' ))"; echo x > $CLAUDE_CONFIG_DIR/rules/a.md; echo "$(( ##' ))"
 echo "$(( ' ))" | echo x > $CLAUDE_CONFIG_DIR/rules/a.md; echo "$(( ' ))"
 EOF
+# zsh gives quotes no meaning when it decides whether a (( is arithmetic
+# (#326): it counts every paren and square bracket, and a lone quote opens
+# nothing. Each form runs CMD in zsh.
+while IFS= read -r p; do
+    c=$(printf '%s' "$p" | sed 's|CMD|echo x > $CLAUDE_CONFIG_DIR/rules/a.md|')
+    check "a (( as zsh reads it: $p: a write: deny" "deny" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+    c=$(printf '%s' "$p" | sed 's|CMD|echo x|')
+    check "a (( as zsh reads it: $p: echo x: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+((cd /tmp; : ')' ; CMD))
+((cd /tmp; : ")" ; CMD))
+((cd /tmp; : "a)b" ; CMD))
+((cd /tmp; : '(' ; CMD))
+((cd /tmp; : ')(' ; CMD))
+((cd /tmp; : `echo ')'` ; CMD))
+echo $((cd /tmp; : ")" ; CMD))
+echo "$( ((cd /tmp; : ")" ; CMD)) )"
+((: \( ; CMD))
+((cd /tmp; : ']' ; CMD))
+((: \[ ; CMD))
+echo $((##')); CMD
+((\")) ; CMD ; ((\"))
+echo $(( ##' + $(CMD) ))
+echo "$(echo "$((##"))"; CMD)"
+if ((1)) ((##')); CMD
+repeat 1 ((##')); CMD
+EOF
+# Where no command starts, a (( opens a pattern and quotes count, so zsh
+# runs CMD after each of these. They were refused before #326 too.
+while IFS= read -r p; do
+    c=$(printf '%s' "$p" | sed 's|CMD|echo x > $CLAUDE_CONFIG_DIR/rules/a.md|')
+    check "a (( in a pattern: $p: deny" "deny" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+[[ a == ((')) #'|a)) ]]; CMD
+[[ a == b || ((')) #' != x)) ]]; CMD
+case a in ((')) #'|a)) CMD;; esac
+case a in b) ;; ((')) #'|a)) CMD;; esac
+case a in b|((')) #'|a)) CMD;; esac
+[[ a == (('a' #|b)) || 1 -eq 1 ]]; CMD
+[[ a == ((\` #$'\)'|a)) ]]; CMD
+EOF
+# Neither shell runs CMD here: the parens balance, a backslash escapes the
+# ), or it stands in a ${...}, where zsh does not count it.
+while IFS= read -r p; do
+    c=$(printf '%s' "$p" | sed 's|CMD|echo x > $CLAUDE_CONFIG_DIR/rules/a.md|')
+    check "a (( that is arithmetic: $p: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+((cd /tmp; : '()' ; CMD))
+((cd /tmp; : \) ; CMD))
+((cd /tmp; : $'\)' ; CMD))
+((cd /tmp; : ${x:-')'} ; CMD))
+echo $((1<<2))
+((x = 1 << 2))
+echo $(( "1" + 2 ))
+EOF
 check "a write after arithmetic holding a substitution: deny" "deny" \
     "$(bdecision 0 auto "echo \$(( \$(echo 1) + 2 )) > $cfg/rules/a.md" "$repo" "$cfg")"
 # ANSI-C quoting (#319): in $'...' a backslash escapes the next character,
