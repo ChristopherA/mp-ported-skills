@@ -1071,6 +1071,77 @@ records 52 "1 commit after abc1234" "2 commits after abc1234" "3 commits after a
 check "workers: another start ends the count" "#52 from $pushed" "$(cont "$(run)")"
 records 52 "3 commits after $ps"
 check "workers: one worker continues" "#52 from $pushed" "$(cont "$(run)")"
+# Another ticket moved ahead of #52 since (#338): the run is found from the
+# upstream's commit, whichever ticket is the next step, so it still continues.
+kids "$(issue 51 ready-for-agent)" "$(issue 52 ready-for-agent)"
+printf '[]' >"$FAKE_GH/comments-51.json"
+records 52 "1 commit after $ps" "3 commits after $ps"
+out=$(run)
+check "run behind the next step: next is the ticket moved ahead" "1 work in flight: 3 unpushed commits, in motion #24 t24; next child #51 (ready-for-agent, /implement #51, you type it; user-invoked): t51" "$(next "$out")"
+check "run behind the next step: continue line" "#52 from $pushed" "$(cont "$out")"
+check "run behind the next step: no push line" "" "$(pushl "$out")"
+check "run behind the next step: the loop offered" "$offer" "$(sup "$out")"
+check "run behind the next step: step.sh continues it" "continue #52 from $pushed" "$(step_of "$out")"
+records 52 "1 commit after $ps" "3 commits after $ps" "3 commits after $ps"
+out=$(run)
+check "run behind the next step, stalled: refused" "$stalled52" "$(sup "$out")"
+check "run behind the next step, stalled: no continue line" "" "$(cont "$out")"
+check "run behind the next step, stalled: no push line" "" "$(pushl "$out")"
+records 52 "1 commit after $ps" "2 commits after $ps" "2 commits after $ps" "3 commits after $ps"
+out=$(run)
+check "run behind the next step, capped: refused" "$capped52" "$(sup "$out")"
+check "run behind the next step, capped: no continue line" "" "$(cont "$out")"
+check "run behind the next step, capped: no push line" "" "$(pushl "$out")"
+check "run behind the next step, capped: step.sh stops" "stop: next: $(next "$out")" "$(step_of "$out")"
+# The next step's own older record, of a run already pushed, hides nothing.
+records 51 "1 commit after abc1234"
+records 52 "3 commits after $ps"
+check "run behind the next step, which has a record of its own" "#52 from $pushed" "$(cont "$(run)")"
+printf '[]' >"$FAKE_GH/comments-51.json"
+# Records that do not account for the commits exactly leave the push.
+push51="#51 after 3 unpushed commits; /supervise asks to push them with git push origin main before its first launch"
+records 52 "2 commits after $ps"
+out=$(run)
+check "run behind the next step, a count that does not match: no continue line" "" "$(cont "$out")"
+check "run behind the next step, a count that does not match: a push line" "$push51" "$(pushl "$out")"
+records 52 "3 commits after $ps" hand
+out=$(run)
+check "run behind the next step, a newer hand run: no continue line" "" "$(cont "$out")"
+check "run behind the next step, a newer hand run: a push line" "$push51" "$(pushl "$out")"
+# A run of an open ticket /supervise may not launch is refused, not continued
+# and not pushed: one now blocked by the ticket moved ahead of it, or by hand.
+notfree52="not offered: the 3 unpushed commits are an unfinished run of #52, which is not a ready-for-agent ticket free to start; they wait for the maintainer"
+records 52 "3 commits after $ps"
+for row in "blocked|$(issue 52 ready-for-agent 0 'Blocked by: #51')" "by hand|$(issue 52 ready-for-human)" "parked|$(issue 52 ready-for-agent,parked)"; do
+    what=${row%%|*}
+    kids "$(issue 51 ready-for-agent)" "${row#*|}" "$(issue 53 ready-for-agent)"
+    out=$(run)
+    check "run behind the next step, $what: refused" "$notfree52" "$(sup "$out")"
+    check "run behind the next step, $what: no continue line" "" "$(cont "$out")"
+    check "run behind the next step, $what: no push line" "" "$(pushl "$out")"
+done
+# A closed ticket's commits are nobody's to continue.
+kids "$(issue 51 ready-for-agent)" "$(issue 53 ready-for-agent)"
+out=$(run)
+check "run of a closed ticket: no continue line" "" "$(cont "$out")"
+check "run of a closed ticket: a push line" "$push51" "$(pushl "$out")"
+# One ready ticket ahead of it: a run to continue is worth the loop.
+issues "$(list "$(issue 51 ready-for-agent)" "$(issue 52 ready-for-agent)")"
+check "case 2, run behind the next step: continue line" "#52 from $pushed" "$(cont "$(run)")"
+# A run whose commits hold a merge is not one line of first parents.
+kids "$(issue 51 ready-for-agent)" "$(issue 52 ready-for-agent)"
+g checkout -q -b topic HEAD~1
+g commit -q --allow-empty -m topic
+g checkout -q main
+g merge -q --no-ff --no-edit topic
+records 52 "5 commits after $ps"
+out=$(run)
+check "run behind the next step, a merge in it: continue line" "#52 from $pushed" "$(cont "$out")"
+check "run behind the next step, a merge in it: no push line" "" "$(pushl "$out")"
+g reset -q --hard HEAD~1
+g branch -q -D topic
+command rm -f "$FAKE_GH/comments-51.json"
+kids "$(issue 52 ready-for-agent)" "$(issue 53 ready-for-agent)"
 g reset -q --soft HEAD~2
 record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")"
 # A queue of one is offered the loop when a run is there to continue (#221).
@@ -1448,6 +1519,24 @@ record 52 'Supervised run of #52' "1 commit after $pshort in the Project repo, n
 out=$(run)
 check "both repos, a Distribution commit the record lacks: refused" "$unpushed1" "$(sup "$out")"
 check "both repos, a Distribution commit the record lacks: no continue line" "" "$(cont "$out")"
+# The same run with another ticket moved ahead of it (#338).
+record 52 'Supervised run of #52' "1 commit after $pshort in the Project repo, 1 commit after $dshort in the Distribution repo"
+dist_issues=$(command cat "$FAKE_GH/issues.json") dist_kids=$(command cat "$FAKE_GH/sub-24.json")
+kids "$(issue 51 ready-for-agent)" "$(issue 52 ready-for-agent)"
+printf '[]' >"$FAKE_GH/comments-51.json"
+out=$(run)
+check "both repos, run behind the next step: continue from both starts" "#52 from $pstart, dist start $dstart" "$(cont "$out")"
+check "both repos, run behind the next step: the loop offered" "$offer" "$(sup "$out")"
+check "both repos, run behind the next step: no push line" "" "$(pushl "$out")"
+g reset -q --hard "$pstart"
+record 52 'Supervised run of #52' "no commits after $pshort in the Project repo, 1 commit after $dshort in the Distribution repo"
+out=$(run)
+check "dist only, run behind the next step: continue from both starts" "#52 from $pstart, dist start $dstart" "$(cont "$out")"
+printf '%s\n' "$out" >"$work/state-out"
+check "dist only, run behind the next step: step.sh continues it" "continue #52 from $pstart, dist start $dstart" "$(sh "$step_sh" --from "$work/state-out")"
+command rm -f "$FAKE_GH/comments-51.json"
+issues "$dist_issues"
+printf '%s\n' "$dist_kids" >"$FAKE_GH/sub-24.json"
 g reset -q --hard "$pstart"
 command rm -f "$FAKE_GH/comments-52.json"
 dg push -q
@@ -2059,6 +2148,17 @@ printf '\n## Comments\n\n**2026-11-28.** A summary.\n' >>"$lproj/.scratch/cr/iss
 lg commit -qam 'Post a loop summary'
 out=$(lrun)
 check "local continue: a later .scratch/ commit is allowed" "cr#01 from $cstart" "$(line_of "$out" continue)"
+# Another ticket ahead of it in the order since (#338).
+printf '# t0\n\nStatus: ready-for-agent\n' >"$lproj/.scratch/cr/issues/00-t.md"
+lg add -A; lg commit -qm 'File cr#00'
+out=$(lrun)
+check "local continue: a run behind the next step" "cr#01 from $cstart" "$(line_of "$out" continue)"
+check "local continue: a run behind the next step, no push line" "" "$(line_of "$out" push)"
+crec 'Supervised run of cr#01' "3 commits after $cshort, ticket cr#01 open"
+out=$(lrun)
+check "local continue: a stalled run behind the next step" "" "$(line_of "$out" continue)$(line_of "$out" push)"
+has "local continue: a stalled run behind the next step, refused" "cr#01's run stalled: worker 2 added no commits" "$(sup "$out")"
+lg reset -q --hard HEAD~2
 # A finished run's record (#280): held for review, to HEAD, the later
 # .scratch/ commits included.
 lg reset -q --hard HEAD~2

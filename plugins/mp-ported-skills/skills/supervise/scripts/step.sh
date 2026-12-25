@@ -8,7 +8,8 @@
 # and nothing else is in flight: case 2, or case 1 when its only work in
 # flight is an in-motion parent whose next child is ready-for-agent. When
 # the step is refused only because it carries unpushed commits that a
-# supervised run of the ticket accounts for, state.sh prints `continue: #N
+# unfinished supervised run accounts for, of that ticket or of one it was
+# moved ahead of (#338), state.sh prints `continue: #N
 # from <sha>`, and step.sh prints `continue #N from <sha>`: the supervisor
 # launches a continuation from that start (#214). With a Distribution repo
 # both lines end `, dist start <sha>`, that repo's start (#263). When that

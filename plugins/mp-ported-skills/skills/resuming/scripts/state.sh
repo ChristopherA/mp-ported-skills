@@ -873,10 +873,10 @@ gather() {
     # is one, read and clean. A loop is worth running only for two or more
     # tickets, counting a reorder's, or for a run to continue.
     #
-    # Unpushed commits on the default branch may be a supervised run of the
-    # next ticket that a supervisor ended before pushing (#214). So the offer
-    # reads the step as it would be without them (offer), and when a run
-    # record on that ticket accounts for them exactly (run-start.sh), offers
+    # Unpushed commits on the default branch may be a supervised run, of the
+    # next ticket or another, that a supervisor ended before pushing (#214).
+    # So the offer reads the step as it would be without them (offer), and
+    # when a run record on that ticket accounts for them exactly (run-start.sh), offers
     # the loop and prints `continue: #N from <start>`, which step.sh takes.
     # When they are the only refusal and no run accounts for them, the loop
     # is offered all the same, and a `push:` line names the push /supervise
@@ -893,7 +893,10 @@ gather() {
     # which step.sh takes as the review /supervise asks before any launch.
     # Every finished ticket held in a row from the upstream's commit is on
     # that line, `; ` between them, so one review takes them all, and it is
-    # printed whichever ticket is the step (#333).
+    # printed whichever ticket is the step (#333). With no such ticket, an
+    # unfinished run of any ticket that accounts for the commits continues
+    # the same way (#338): run_n is the ticket the continue: line names, the
+    # step's own or that one.
     # A run continues while each of its workers added commits, up to four
     # workers (run_workers, #281): a run whose last worker added none, or
     # that had four, prints no continue: line and is not offered, its
@@ -1056,7 +1059,7 @@ gather() {
     # it offers no push. Its lines print as a continued run's
     # would, and a refusal set before the read, which holds whatever it
     # finds, stands.
-    start= dist_start= push= records_unread= review= ended=
+    start= dist_start= push= records_unread= review= ended= run_n=$step_n run_free=1
     # run_held <run_start output>: its start (and Distribution start), and
     # its second line, when its record says the ticket finished and its
     # close waits for the loop-end review (#280), as the review: line's
@@ -1071,15 +1074,22 @@ gather() {
     }
     # held_row: the review: line's tickets as every finished ticket held in a
     # row from the upstream's commit, whichever ticket is the step (#333).
-    # With none, what run_held set stands. When the records cannot be read, a
-    # review naming the step's ticket alone stands with a note; with no
-    # review, the commits may be held ones, so nothing is offered to push.
+    # With none, what run_held set stands, and with no review either, an
+    # unfinished run is looked for in the same records (unfinished_run).
+    # Commits that are not one line of first parents hold no row, but can be
+    # an unfinished run. When the records cannot be read, a review naming the
+    # step's ticket alone stands with a note; with no review, the commits may
+    # be a run's, so nothing is offered to push.
     held_row() {
-        hr_base=$(run_held_base .) || return 0
-        hr_dbase=
-        if [ -n "$dist" ]; then hr_dbase=$(run_held_base "$dist") || return 0; fi
+        hr_line=1 hr_dbase= hr_row=
+        hr_base=$(run_held_base .) || hr_line=
+        if [ -n "$dist" ]; then hr_dbase=$(run_held_base "$dist") || hr_line=; fi
+        if [ -z "$hr_line" ]; then
+            [ -z "$review" ] || return 0
+            hr_base=$(git merge-base HEAD '@{upstream}' 2>/dev/null) || return 0
+        fi
         if ! hr_all=$(all_comments "$hr_base") ||
-            ! hr_row=$(run_held_row . "$hr_all" "$hr_base" ${dist:+"$dist" "$hr_dbase"}); then
+            { [ -n "$hr_line" ] && ! hr_row=$(run_held_row . "$hr_all" "$hr_base" ${dist:+"$dist" "$hr_dbase"}); }; then
             if [ -n "$review" ]; then
                 echo "review note: the other tickets' run records could not be read, so only $(ticket_ref "$step_n") is named"
             else
@@ -1087,7 +1097,10 @@ gather() {
             fi
             return 0
         fi
-        [ -n "$hr_row" ] || return 0
+        if [ -z "$hr_row" ]; then
+            [ -n "$review" ] || unfinished_run
+            return 0
+        fi
         start=$hr_base dist_start=$hr_dbase review=
         while read -r hr_n hr_start hr_end hr_worker hr_dstart hr_dend; do
             review="${review:+$review; }$(ticket_ref "$hr_n") $hr_start..$hr_end${dist:+, dist $hr_dstart..$hr_dend}, worker $hr_worker"
@@ -1095,9 +1108,28 @@ gather() {
 $hr_row
 EOF
     }
+    # unfinished_run: sets start (and dist_start), run_n and comments to an
+    # unfinished run of any ticket that accounts for the unpushed commits
+    # (#338), read from held_row's records. A closed ticket's run is passed
+    # over: nothing is left to continue. One of an open ticket /supervise may
+    # not launch (blocked, parked, or not ready-for-agent) is refused, with
+    # no push, since its work is unfinished.
+    unfinished_run() {
+        if ! ur=$(run_unfinished . "$hr_all" ${dist:+"$dist"}); then
+            records_unread="the tickets' run records"
+            return 0
+        fi
+        [ -n "$ur" ] || return 0
+        ur_n=$(printf '%s\n' "$ur" | sed -n 1p)
+        printf '%s' "$rows" | jq -e --arg n "$ur_n" 'any(.[]; (.n | tostring) == $n)' >/dev/null || return 0
+        run_n=$ur_n
+        comments=$(run_records_of "$run_n" "$hr_all")
+        run_held "$(printf '%s\n' "$ur" | sed 1d)"
+        printf '%s' "$ready_rows" | jq -e --arg n "$run_n" 'any(.[]; (.n | tostring) == $n)' >/dev/null || run_free=
+    }
     # all_comments <start>: every ticket's comments, oldest first, as
-    # [{ticket, body}], for run_held_row. On GitHub, one read of the repo's
-    # comments since the commit <start>, before which no run held after it
+    # [{ticket, body}], for run_held_row and run_unfinished. On GitHub, one
+    # read of the repo's comments since the commit <start>, before which no run made after it
     # can have been recorded; on Local Markdown, the ticket files.
     all_comments() {
         if [ "$tracker" = local ]; then
@@ -1136,17 +1168,20 @@ EOF
             run_held "$start"
         fi
         if [ -z "$hard$records_unread" ] && { [ -n "$review" ] || [ -z "$start" ]; }; then held_row; fi
-        # Its workers, for a run left to continue (#281).
+        # Its workers, for a run left to continue (#281), and whether its
+        # ticket may be launched, when it is not the step's (#338).
         if [ -z "$records_unread" ] && [ -n "$start" ] && [ -z "$review" ] &&
-            verdict=$(run_workers "$step_n" "$comments"); then
+            verdict=$(run_workers "$run_n" "$comments"); then
             run_end=
             case $verdict in
-                (capped*) run_end="$(ticket_ref "$step_n")'s run ended at ${verdict#* } workers, the most a ticket gets" ;;
-                (stalled*) run_end="$(ticket_ref "$step_n")'s run stalled: worker ${verdict#* } added no commits" ;;
+                (capped*) run_end="$(ticket_ref "$run_n")'s run ended at ${verdict#* } workers, the most a ticket gets; its $held unpushed commits wait for the maintainer" ;;
+                (stalled*) run_end="$(ticket_ref "$run_n")'s run stalled: worker ${verdict#* } added no commits; its $held unpushed commits wait for the maintainer" ;;
+                (*) [ -n "$run_free" ] ||
+                    run_end="the $held unpushed commits are an unfinished run of $(ticket_ref "$run_n"), which is not a ready-for-agent ticket free to start; they wait for the maintainer" ;;
             esac
             if [ -n "$run_end" ]; then
                 start= dist_start= ended=1
-                [ -n "$hard" ] || refusal="$run_end; its $held unpushed commits wait for the maintainer"
+                [ -n "$hard" ] || refusal=$run_end
             fi
         fi
         if [ -n "$records_unread" ]; then
@@ -1170,7 +1205,7 @@ EOF
     if [ -n "$refusal" ]; then echo "supervise: not offered: $refusal"
     else echo "supervise: $loop $you_type"; fi
     if [ -n "$review" ]; then echo "review: $review"
-    elif [ -n "$start" ]; then echo "continue: $(ticket_ref "$step_n") from $start${dist_start:+, dist start $dist_start}"; fi
+    elif [ -n "$start" ]; then echo "continue: $(ticket_ref "$run_n") from $start${dist_start:+, dist start $dist_start}"; fi
     [ -z "$push" ] ||
         echo "push: $(ticket_ref "$step_n") after $unpushed unpushed commits; /supervise asks to push them with git push origin $default before its first launch"
 }

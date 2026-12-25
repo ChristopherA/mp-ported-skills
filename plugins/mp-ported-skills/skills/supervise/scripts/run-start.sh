@@ -2,8 +2,8 @@
 # run-start.sh -- sourced by resuming's state.sh and supervise's workers.sh:
 # whether the unpushed commits on a checkout's branch are a supervised run
 # of one ticket, that run's start (#214), the finished tickets held in a row
-# there (run_held_row, #333), and how many workers it had (run_workers,
-# #281).
+# there (run_held_row, #333), an unfinished run of any ticket there
+# (run_unfinished, #338), and how many workers it had (run_workers, #281).
 #
 # A supervisor can end between a ticket's zone capture and its continuation,
 # or after a continuation that was captured too, leaving the run's commits
@@ -14,9 +14,9 @@
 # repo's count, `, D commits after <short sha> in the Distribution repo`
 # (record.sh, #216), and its run can leave commits in either repo (#263).
 
-# run_record_def: jq defs shared by run_start, run_held_row and
-# run_workers, so they read record.sh's lines alike. run_records($n; $local) lists the ticket's run
-# records, supervised or by hand, oldest first, each as {body, supervised};
+# run_record_def: jq defs shared by run_start, run_held_row,
+# run_unfinished and run_workers, so they read record.sh's lines alike.
+# run_records($n; $local) lists the ticket's run records, supervised or by hand, oldest first, each as {body, supervised};
 # run_outcome reads a supervised record's body as {k, s, dk, ds, held,
 # worker} from its first `- outcome:` line, or null when it has none.
 run_record_def='
@@ -258,6 +258,32 @@ run_held_next() {
         [ -n "$5" ] && run_start_scratch_only "$1" "$run_held_from...$2" || return 1
     fi
     run_held_to=$(run_start_kth "$1" "$run_held_from" "$4")
+}
+
+# run_unfinished <dir> <records json> [<distribution repo>]: the ticket whose
+# unfinished supervised run accounts for the unpushed commits, whichever
+# ticket is the next step (#338): the ticket on one line, then run_start's
+# start for it. The records json is run_held_row's. A ticket counts when its
+# newest run record is a supervised one not held for review, and run_start
+# accounts for the commits by it. Prints nothing when there is none; exits 1
+# when the records cannot be read.
+run_unfinished() {
+    run_unfinished_list=$(printf '%s' "$2" | jq -r "$run_record_def"'
+        group_by(.ticket)[] | .[0].ticket as $n
+        | run_records($n; if ($n | contains("#")) then "1" else "" end) | last // empty | select(.supervised)
+        | .body | run_outcome // empty | select(.held | not) | $n') || return 1
+    for run_unfinished_n in $run_unfinished_list; do
+        run_unfinished_recs=$(run_records_of "$run_unfinished_n" "$2") || return 1
+        run_unfinished_start=$(run_start "$1" "$run_unfinished_n" "$run_unfinished_recs" "${3:-}") || continue
+        printf '%s\n%s\n' "$run_unfinished_n" "$run_unfinished_start"
+        return 0
+    done
+}
+
+# run_records_of <ticket> <records json>: one ticket's comments out of
+# run_held_row's records json, as run_start and run_workers read them.
+run_records_of() {
+    printf '%s' "$2" | jq -c --arg n "$1" 'map(select(.ticket == $n))'
 }
 
 # The most workers a ticket's run gets (#281): a ticket continues while each

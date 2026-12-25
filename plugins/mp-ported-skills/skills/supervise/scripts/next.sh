@@ -11,8 +11,9 @@
 #                 branch has no upstream, or it has commits its upstream lacks after a
 #                 fetch: the next ticket starts from the default branch as
 #                 pushed, so the loop waits rather than stacking work. Commits
-#                 step.sh reads as a supervised run of its next ticket
-#                 (`continue #N from <sha>`, #214) do not stop it, unless
+#                 step.sh reads as an unfinished supervised run of a ticket
+#                 (`continue #N from <sha>`, #214), the next one or one it
+#                 was moved ahead of (#338), do not stop it, unless
 #                 this loop already ran #N (--ran): this loop continues a
 #                 ticket it ran only from that ticket's zone capture, as
 #                 workers.sh allows, up to four workers (#281), so a ran
@@ -233,7 +234,7 @@ up=$(git -C "$DIR" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/nul
 counts=$(git -C "$DIR" rev-list --left-right --count "$up...HEAD") || fail "could not compare $branch with $up"
 behind=${counts%%[!0-9]*}
 ahead=${counts##*[!0-9]}
-# Unpushed commits a supervised run of the next ticket accounts for are
+# Unpushed commits an unfinished supervised run accounts for are
 # that ticket's continuation, which the loop launches (#214).
 if [ "$ahead" -gt 0 ] && [ -n "$HELD_FROM" ]; then
     if ! held_by_loop "$DIR" "$HELD_FROM" "$up"; then
