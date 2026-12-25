@@ -239,10 +239,10 @@ cmd=$(field .tool_input.command)
 # newline), `r` an output redirection (`>`, `>>`, `>|`, `&>`), `d` a
 # `>&` duplication, `i` an input redirection, `b` the text of a process
 # substitution, or of a `$(...)` or backtick substitution inside double
-# quotes or in an unquoted heredoc's body (#255), newlines written as
-# \037. A heredoc's body is otherwise left out: it is data for the command,
-# not commands, and a script written into the job folder may well name a
-# protected path. A comment is left out too.
+# quotes, in an unquoted heredoc's body (#255) or in arithmetic (#327),
+# newlines written as \037. A heredoc's body is otherwise left out: it is
+# data for the command, not commands, and a script written into the job
+# folder may well name a protected path. A comment is left out too.
 tokens() {
     printf '%s' "$1" | awk '
         function flush() {
@@ -420,11 +420,16 @@ tokens() {
         # command, so a ) ending a case pattern in it closes nothing.
         # zsh counts a paren inside quotes here too, so it reads
         # ((: ")"; cmd)) as two subshells where this reads arithmetic.
-        # Returns where the outer paren closes, else 0.
-        function bal_arith(t, j,   m, c, q, dep, inner_end) {
-            m = length(t); q = ""; dep = 0; inner_end = 0
+        # Returns where the outer paren closes, else 0. ba_qp is then
+        # whether it stepped over a paren inside quotes or backticks, which
+        # zsh would count (#326). One inside a $(...) or ${...} is not
+        # such a paren: zsh steps over those whole too. Only the classifier
+        # reads ba_qp.
+        function bal_arith(t, j,   m, c, q, dep, inner_end, qp) {
+            m = length(t); q = ""; dep = 0; inner_end = 0; qp = 0
             for (; j <= m; j++) {
                 c = substr(t, j, 1)
+                if (q != "" && (c == "(" || c == ")")) qp = 1
                 if (q == sq) { if (c == sq) q = ""; continue }
                 if (q == "ansi") { if (c == "\\") j++; else if (c == sq) q = ""; continue }
                 if (c == "\\") { j++; continue }
@@ -433,11 +438,17 @@ tokens() {
                 if (c == sq || c == "\"") { q = c; continue }
                 if (c == "$" && substr(t, j + 1, 1) == "{") { j = bal_param(t, j + 1); continue }
                 if (c == "$" && substr(t, j + 1, 1) == "(" && substr(t, j + 2, 1) != "(") { j = bal_csub(t, j + 1); continue }
-                if (c == "`") { while (j < m && substr(t, ++j, 1) != "`") if (substr(t, j, 1) == "\\") j++; continue }
+                if (c == "`") {
+                    while (j < m && (c = substr(t, ++j, 1)) != "`") {
+                        if (c == "\\") j++
+                        else if (c == "(" || c == ")") qp = 1
+                    }
+                    continue
+                }
                 if (c == "(") dep++
                 else if (c == ")") {
                     if (--dep == 1 && !inner_end) inner_end = j
-                    if (dep == 0) return (inner_end == j - 1 ? j : 0)
+                    if (dep == 0) { ba_qp = qp; return (inner_end == j - 1 ? j : 0) }
                 }
             }
             return 0
@@ -488,7 +499,8 @@ tokens() {
         # sub_at: when a $(...) or backtick substitution starts at i (c its
         # first character), print its text as a body, set sw to its text as
         # written, leave i on its last character and return 1. Arithmetic,
-        # $((...)), is not a substitution.
+        # $((...)), is not a substitution, though it may hold some
+        # (arith_at).
         function sub_at(   i0, j, e) {
             if (c == "$" && substr(s, i + 1, 1) == "(") {
                 if (substr(s, i + 2, 1) == "(" && bal_arith(s, i + 1)) return 0
@@ -504,6 +516,22 @@ tokens() {
                 b = b (e == "\n" ? nl : e)
             }
             print "b" b; i = j; return 1
+        }
+        # arith_at: when arithmetic, $((...)) or ((...), starts at i, print
+        # each substitution in it as a body (#327), set aw to its text as
+        # written, leave i on its last paren and return 1. A quote does not
+        # stop a substitution there, and a backslash does, as in a heredoc
+        # body. Nested arithmetic is walked through.
+        function arith_at(   j, k, x) {
+            j = (c == "$" ? i + 1 : i)
+            if (substr(s, j, 2) != "((" || !(k = bal_arith(s, j))) return 0
+            x = substr(s, i, k - i + 1); gsub("\n", nl, x)
+            for (i = j; i <= k; i++) {
+                c = substr(s, i, 1)
+                if (c == "\\") i++
+                else sub_at()
+            }
+            i = k; aw = x; return 1
         }
         { s = s (NR > 1 ? "\n" : "") $0 }
         END {
@@ -528,6 +556,7 @@ tokens() {
                     # runs as a command (#255): its text goes out as a body
                     # to scan and stays in the word, and the scan goes on
                     # past it, so a quote inside it does not end the word.
+                    if (c == "$" && arith_at()) { w = w aw; continue }
                     if (sub_at()) { w = w sw; continue }
                     if (c == "\"") q = ""; else w = w (c == "\n" ? nl : c)
                     continue
@@ -536,12 +565,11 @@ tokens() {
                 if (c == "$" && substr(s, i + 1, 1) == sq) { if (wanth) hqf = 1; q = "ansi"; inw = 1; i++; continue }
                 if (c == sq || c == "\"") { if (wanth) hqf = 1; q = c; inw = 1; continue }
                 # Arithmetic, $((...)) or ((...)), is one word: its << and >
-                # are operators, not a heredoc or a redirection. Only when
-                # bal_arith reads it so: `((cd x; y) )` is a subshell in a
-                # subshell, and the shell runs it as one.
-                if (((c == "$" && substr(s, i + 1, 2) == "((") || (c == "(" && !inw && substr(s, i + 1, 1) == "(")) && (k = bal_arith(s, c == "$" ? i + 1 : i))) {
-                    x = substr(s, i, k - i + 1); gsub("\n", nl, x); w = w x; inw = 1; i = k; continue
-                }
+                # are operators, not a heredoc or a redirection, and only a
+                # substitution in it is a command. Only when bal_arith
+                # reads it so: `((cd x; y) )` is a subshell in a subshell,
+                # and the shell runs it as one.
+                if ((c == "$" || (c == "(" && !inw)) && arith_at()) { w = w aw; inw = 1; continue }
                 if (c == "#" && !inw && !glued) { while (i < n && substr(s, i + 1, 1) != "\n") i++; continue }
                 if (c == " " || c == "\t") { flush(); continue }
                 if (c == "\n") {

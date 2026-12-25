@@ -1025,6 +1025,56 @@ check "command_segments: a heredoc body line ) does not close \$(...)" "nofollow
 cat
 git|push
 v=@" "$(segs_of "$(printf "v=\$(cat <<'EOF'\n)\nEOF\ngit push)")")"
+# A substitution inside arithmetic is a command of its own (#327), so a push
+# wrapped in sh -c there is seen. Quotes in arithmetic do not stop it, as
+# they do not inside double quotes; a backslash does.
+while IFS= read -r p; do
+    for push in 'git push https://example.invalid/x.git' "sh -c 'git push https://example.invalid/x.git'"; do
+        check "in arithmetic: $p with $push: deny" "deny" \
+            "$(decision 0 auto "$(printf '%s' "$p" | sed "s|CMD|$push|")")"
+    done
+done <<'EOF'
+echo $(( $(CMD) ))
+(( x = $(CMD) ))
+x=$(( $(CMD) + 1 ))
+echo $(( `CMD` ))
+echo $(( ${x:-$(CMD)} ))
+for ((i=$(CMD); i<1; i++)); do :; done
+echo "$(( $(CMD) ))"
+echo "$(( `CMD` ))"
+echo $(( 1 + $(( $(CMD) )) ))
+echo $(( "$(CMD)" ))
+((cd /tmp; : ')' $(CMD) ; echo x))
+echo $[ $(CMD) ]
+let "x = $(CMD)"
+a[$(CMD)]=1
+echo ${a[$(CMD)]}
+EOF
+# zsh reads these as two subshells and runs the push, where the lexer reads
+# arithmetic, so the fallback's split stays for them until #326.
+while IFS= read -r p; do
+    check "a quoted paren in arithmetic: $p: deny" "deny" "$(decision 0 auto "$p")"
+done <<'EOF'
+((cd /tmp; : ')' $(date) ; git push))
+((cd /tmp; : ")" $(date) ; git push))
+((cd /tmp; : $(date) $'\')' ; git push))
+((cd /tmp; : `echo ')'` ; git push))
+echo "$( ((cd /tmp; : ')' $(date) ; git push)) )"
+EOF
+while IFS= read -r p; do
+    check "arithmetic running no push: $p: allowed" "" "$(decision 0 auto "$p")"
+done <<'EOF'
+echo $((1<<2))
+echo $(( $(echo 1) + 2 ))
+echo $(( $(echo 'git push' | wc -c) ))
+echo $(( $(echo '(git push)' | wc -c) ))
+echo $(( \$(git push) ))
+EOF
+check "command_segments: a substitution in arithmetic is a command of its own" "nofollow
+echo|git push
+date
+echo|\$(( \$(echo 'git push') + \$(( \`date\` )) ))
+ls" "$(segs_of "echo \$(( \$(echo 'git push') + \$(( \`date\` )) )); ls")"
 # ANSI-C quoting (#319): \' inside $'...' does not end it, so a ) after it
 # closes nothing. These pass before the change too, through the open-quote
 # fallback; they guard against a regression.

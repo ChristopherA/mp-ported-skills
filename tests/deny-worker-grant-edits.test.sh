@@ -419,6 +419,43 @@ check "((x = 1 << 2)) alone: allowed" "" \
 check "a << in a (( in a substitution is no heredoc: it closes on its line: allowed" "" \
     "$(bdecision 0 auto "echo \"\$( ((x = 1 << 2))
 ) > $cfg/rules/a.md\"" "$repo" "$cfg")"
+# A substitution inside arithmetic runs as a command (#327). Quotes there
+# do not stop it, as they do not inside double quotes; a backslash does.
+# The first nine lines ran in zsh with a harmless write, and the forms after
+# them were refused before #327. The hook expands $CLAUDE_CONFIG_DIR.
+while IFS= read -r p; do
+    c=$(printf '%s' "$p" | sed 's|CMD|echo x > $CLAUDE_CONFIG_DIR/rules/a.md|')
+    check "in arithmetic: $p: deny" "deny" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+    c=$(printf '%s' "$p" | sed "s|CMD|echo x > $job/tmp/n|")
+    check "in arithmetic: $p, to the job folder: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+echo $(( $(CMD) ))
+(( x = $(CMD) ))
+x=$(( $(CMD) + 1 ))
+echo $(( `CMD` ))
+echo $(( ${x:-$(CMD)} ))
+for ((i=$(CMD); i<1; i++)); do :; done
+echo $(( '$(CMD)' + $(( 1 + $(CMD) )) ))
+echo $(( \\$(CMD) ))
+echo "$(( " '$(CMD)' " ))"
+echo "$(( $(CMD) ))"
+echo "$(( `CMD` ))"
+echo $[ $(CMD) ]
+let "x = $(CMD)"
+a[$(CMD)]=1
+echo ${a[$(CMD)]}
+EOF
+while IFS= read -r p; do
+    check "in arithmetic, no write: $p: allowed" "" "$(bdecision 0 auto "$p" "$repo" "$cfg")"
+done <<'EOF'
+echo $((1<<2))
+echo $(( $(echo 1) + 2 ))
+(( x > $CLAUDE_CONFIG_DIR/rules/a.md ))
+echo $(( \$(echo x > $CLAUDE_CONFIG_DIR/rules/a.md) ))
+echo $(( $(echo 'echo x > $CLAUDE_CONFIG_DIR/rules/a.md' | wc -c) ))
+EOF
+check "a write after arithmetic holding a substitution: deny" "deny" \
+    "$(bdecision 0 auto "echo \$(( \$(echo 1) + 2 )) > $cfg/rules/a.md" "$repo" "$cfg")"
 # ANSI-C quoting (#319): in $'...' a backslash escapes the next character,
 # so \' does not end the quote and a ) inside it closes nothing. Each line
 # is one payload; the hook expands $CLAUDE_CONFIG_DIR. zsh reads $$'a\'b' as
