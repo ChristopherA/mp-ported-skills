@@ -5,9 +5,10 @@
 #
 # Builds a scratch repo whose commits carry set committer dates, and a
 # scratch config dir holding the session's transcript and a subagent's,
-# with only the row shapes the script reads: a first row's timestamp and
-# the toolUseResult.gitOperation.commit rows Claude Code writes for a commit
-# a Bash call made. Touches nothing outside its own mktemp directory.
+# with only the row shapes the script reads: a first row's timestamp, the
+# toolUseResult.gitOperation.commit rows Claude Code writes for a commit a
+# Bash call made, a Bash call's output, and the calls themselves. Touches
+# nothing outside its own mktemp directory.
 #
 # Usage: sh tests/capturing-arrivals.test.sh
 
@@ -164,8 +165,22 @@ check "arrivals: a subagent's tracker commit called through a variable is the se
     "arrival $other another session's commit" "$(run --dir "$repo" --session "$sid")"
 command rm -f "$dir/$sid/subagents/agent-a2.jsonl"
 
+# A Bash call that fails after the commit has its output in a plain string,
+# not an object with a stdout.
+{
+    known
+    ran 2026-09-29T06:39:59.000Z Bash "$variable"
+    jq -cn --arg o "Error: Exit code 1
+committed $tracker: .scratch/api/issues/02-two.md" '{type: "user", timestamp: "2026-09-29T06:40:01.000Z",
+        message: {role: "user", content: [{type: "tool_result", tool_use_id: "b2", is_error: true, content: $o}]},
+        toolUseResult: $o}'
+} >"$dir/$sid.jsonl"
+check "arrivals: a tracker commit in a call that then failed is the session's own" \
+    "arrival $other another session's commit" "$(run --dir "$repo" --session "$sid")"
+
 # A sha the session's output shows anywhere but on such a line credits
-# nothing: git log's own lines, and the words later in a line.
+# nothing: git log's own lines, and the words later in a line. It guards
+# against reading too much, so it passes without the reading of that line.
 {
     known
     committed 2026-09-29T06:40:01.000Z "$tracker"

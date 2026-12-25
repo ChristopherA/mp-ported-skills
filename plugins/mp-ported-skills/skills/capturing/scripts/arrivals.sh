@@ -14,8 +14,9 @@
 # git commit prints, so a commit made with -q has none. Such a commit is the
 # session's too when a Bash result's output holds, at the start of a line,
 # the `committed <sha>: ` line capturing's `local-tracker.sh commit` prints,
-# however that script was called (#324); a sha shown anywhere else, as in
-# git log's output, does not count. It is also the session's when its
+# however that script was called (#324). The output is the result's stdout,
+# or the whole result when the call failed, which is then a string. A
+# sha shown anywhere else, as in git log's output, does not count. It is also the session's when its
 # subject is in a Bash command of the session's that runs `git commit` or
 # `local-tracker.sh commit` (#236), whose output may have been discarded, or
 # is the first line of a file it wrote (a message for `git commit -F`); text
@@ -23,8 +24,8 @@
 # quoted is still listed. Quotes and backslashes are left out of both sides,
 # so a subject quoted the shell's way matches.
 # A commit on the current branch with a committer date at or after the
-# start, made by neither, is an arrival. With no transcript, or none with a
-# start time, it says so and lists nothing: a guessed start would list this
+# start, credited in none of these ways, is an arrival. With no transcript,
+# or none with a start time, it says so and lists nothing: a guessed start would list this
 # session's own commits as arrivals, or miss the other session's. A forked
 # session's transcript opens with its parent's rows, so its start is the
 # parent's, and it can list commits made before the fork. A transcript line
@@ -101,9 +102,9 @@ trap 'rm -rf "$tmp"' EXIT
 # one a line, with quotes and backslashes left out. Each line is read on its
 # own (fromjson?), so a bad one skips only itself.
 transcripts | while IFS= read -r f; do
-    jq -R -r 'fromjson? | objects | .toolUseResult | objects
-              | (.gitOperation | objects | .commit | objects | .sha // empty),
-                (.stdout | strings | split("\n")[]
+    jq -R -r 'fromjson? | objects | .toolUseResult
+              | (objects | .gitOperation | objects | .commit | objects | .sha // empty),
+                ((objects | .stdout | strings), strings | split("\n")[]
                  | capture("^committed (?<sha>[0-9a-f]+): ") | .sha)' "$f" || exit 1
 done >"$tmp/shas" || fail "a transcript of session $SESSION could not be read"
 transcripts | while IFS= read -r f; do
