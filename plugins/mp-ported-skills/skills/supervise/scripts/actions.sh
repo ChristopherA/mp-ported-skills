@@ -259,7 +259,7 @@ hook_action() {
     reason=$(hook_reason "$1")
     [ -n "$reason" ] || return 0
     form=${reason#*cannot run \'}
-    form=${form%%\' on its own*}
+    form=${form%%\' (#278)*}
     grant_action "$form"
 }
 

@@ -2418,6 +2418,11 @@ for refusal in "The shared-action check on this command ran out of time after 3 
     check "actions: a refusal by the hook reads as refused: $refusal" "command refused ungranted: git push origin main" \
         "$(actions "$main_start" | grep '^command')"
 done
+# The action comes from the form the hook's reason names, not from a guess
+# at the words: a comment that says push is no push (#278's reason text).
+bash_call s1 'gh issue comment 1 -b push' >"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: a comment that says push is not read as a push" "branch origin/main pushed by someone else: holds the worker's commits
+command succeeded ungranted: gh issue comment 1 -b push" "$(actions "$main_start")"
 # An unreadable transcript clears no one: the branch stays the worker's.
 printf 'not json\n' >"$cfg/projects/-work-project/$sid.jsonl"
 check "actions: an unreadable transcript leaves the branch the worker's" "branch origin/main ungranted: holds the worker's commits" \
