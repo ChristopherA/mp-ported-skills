@@ -20,7 +20,7 @@
 
 set -u
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 scripts="$root/plugins/mp-ported-skills/skills/supervise/scripts"
 fixtures="$root/tests/fixtures/agents-json"
 transcripts="$root/tests/fixtures/transcripts"
