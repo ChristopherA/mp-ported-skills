@@ -377,7 +377,10 @@ calls() {
 # line in its output, of which there is at least one, names a local path.
 local_push() {
     printf '%s' "$1" | jq -e '.ops | test("^push [^,]*$")' >/dev/null 2>&1 || return 1
-    if gh_write "$2" || [ -n "$(hook_reason "$2" "")" ]; then return 1; fi
+    ! gh_write "$2" || return 1
+    # A scan that ran out of time did not find it local.
+    _lp_reason=$(hook_reason "$2" "") || return 1
+    [ -z "$_lp_reason" ] || return 1
     _lp_to=$(printf '%s' "$1" | jq -r '.to[]') || return 1
     [ -n "$_lp_to" ] || return 1
     while IFS= read -r _lp_url; do

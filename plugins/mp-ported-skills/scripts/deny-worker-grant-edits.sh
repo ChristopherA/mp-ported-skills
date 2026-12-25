@@ -97,15 +97,13 @@ refuse() {
 if [ -z "$scanning" ]; then
     . "$(dirname -- "$0")/scan-limit.sh"
     printf '%s' "$input" | scan_limit "$scan_seconds" "$0"
-    limit_rc=$?
-    case "$limit_rc" in
-        125) ;;
+    case "$?" in
+        0) exit 0 ;;
         124)
             advice="Try the call again."
             [ "$tool" != Bash ] || advice="Split a long command into several shorter Bash calls."
-            refuse "The protected-file check on this call ran out of time after $scan_seconds seconds (#325), so it is refused unread. The command itself was not judged. $advice"
+            refuse "The protected-file check on this call ran out of time after $scan_seconds seconds (#325), so it is refused unread. The call itself was not judged. $advice"
             ;;
-        *) exit "$limit_rc" ;;
     esac
 fi
 

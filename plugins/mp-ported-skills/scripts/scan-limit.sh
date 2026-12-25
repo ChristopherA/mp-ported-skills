@@ -14,10 +14,12 @@
 #   . "$(dirname -- "$0")/scan-limit.sh"
 #   printf '%s' "$input" | scan_limit <seconds> "$0" [<arg>...]
 #
-# scan_limit prints what the scan printed and returns its exit status, or
-# prints nothing and returns 124 when the scan ran past the limit. It
-# returns 125, with nothing run, when no limit can be set (no perl, or no
-# temporary file); the hook then scans without one, as it did before #325.
+# scan_limit prints what the scan printed and returns 0, or
+# prints nothing and returns 124 when the scan ran past the limit. A scan
+# that ran to its end exits 0, so any other status, such as 125 for no perl
+# or no temporary file, or perl's own failure, means the command was not
+# read: the hook then scans it without a limit, as it did before #325,
+# never passes it unread.
 
 . "$(dirname -- "$0")/../skills/supervise/scripts/agents.sh"
 
@@ -29,7 +31,7 @@ scan_limit() {
     scan_limit_out=$(mktemp) || return 125
     agents_limited "$scan_limit_secs" "$scan_limit_out" /dev/null sh "$scan_limit_hook" --scan "$@"
     scan_limit_rc=$?
-    [ "$scan_limit_rc" -eq 124 ] || cat "$scan_limit_out"
+    [ "$scan_limit_rc" -ne 0 ] || cat "$scan_limit_out"
     rm -f "$scan_limit_out"
     return "$scan_limit_rc"
 }

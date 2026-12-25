@@ -1386,53 +1386,15 @@ check "unattended, acceptEdits mode: push allowed" "" "$(decision 0 acceptEdits 
 # A non-Bash tool call is never inspected.
 check "non-Bash tool" "" "$(run 0 auto Write 'git push' | jq -r '.hookSpecificOutput.permissionDecision // empty')"
 
-# A scan that never ends (#325): Claude Code runs the command when a hook
-# passes its timeout, so the hook stops its own scan first and refuses. The
-# scan's awk is a fake that never returns and ignores SIGTERM. Each run is
-# held to the hook's own timeout, as Claude Code holds it, so a hook with no
-# limit prints nothing here.
-hang=$(mktemp -d)
-mkdir "$hang/bin"
-cat >"$hang/bin/awk" <<'FAKE'
-#!/bin/sh
-trap '' TERM
-echo $$ >>"$HANG_PIDS"
-while :; do sleep 1; done
-FAKE
-chmod +x "$hang/bin/awk"
-export HANG_PIDS="$hang/pids"
-check "the fake awk is found" "$hang/bin/awk" "$(PATH="$hang/bin:$PATH"; command -v awk)"
-. "$root/plugins/mp-ported-skills/skills/supervise/scripts/agents.sh"
-hung_run() { # <attended> <mode> <command>: the hook's output within its timeout
-    : >"$HANG_PIDS"
-    jq -cn --arg mode "$2" --arg cmd "$3" --arg cwd "$outside" \
-        '{hook_event_name:"PreToolUse",session_id:"s1",permission_mode:$mode,tool_name:"Bash",tool_input:{command:$cmd},cwd:$cwd}' |
-        (export PATH="$hang/bin:$PATH" CLAUDE_CODE_SESSION_ATTENDED="$1"
-            agents_limited "$(jq -r "$entry | .hooks[0].timeout" "$hooks")" "$hang/out" "$hang/err" sh -c "$hook_cmd")
-    command cat "$hang/out"
-}
-hung_left() { # the fake awks still running, which it then ends
-    while read -r p; do
-        if kill -0 "$p" 2>/dev/null; then echo "$p"; kill -KILL "$p"; fi
-    done <"$HANG_PIDS"
-}
-out=$(hung_run 0 auto 'echo hi')
-check "a scan that never ends: deny" "deny" "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty')"
-check "a scan that never ends: the reason names the time, not an action" \
-    "The shared-action check on this command ran out of time after 3 seconds (#325), so it is refused unread. The command itself was not judged. Split a long command into several shorter Bash calls." \
-    "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')"
-check "a scan that never ends: the scan did start" "yes" "$([ -s "$HANG_PIDS" ] && echo yes)"
-check "a scan that never ends: none of it is left running" "" "$(hung_left)"
-check "a scan that never ends, attended: allowed" "" "$(hung_run 1 auto 'echo hi')"
-check "a scan that never ends, not auto mode: allowed" "" "$(hung_run 0 default 'echo hi')"
-check "out of scope, no scan starts" "" "$(command cat "$HANG_PIDS")"
-long=$(i=0; while [ $i -lt 800 ]; do echo "echo line $i of a long harmless command"; i=$((i + 1)); done)
+# A scan past the hook's time limit is refused (#325).
+. "$root/tests/hung-scan.sh"
+hung_scan_checks "The shared-action check on this command ran out of time after 3 seconds (#325), so it is refused unread. The command itself was not judged. Split a long command into several shorter Bash calls." \
+    'git push origin main' "$outside"
+long=$(hung_long)
 check "an 800-line harmless command is allowed" "" "$(run 0 auto Bash "$long")"
 check "an 800-line command ending in a push: deny, for the push" "A background session cannot run 'git push' (#278)" \
     "$(reason 0 auto "$long
 git push" | cut -c 1-49)"
-command rm -rf "$hang"
-unset HANG_PIDS
 
 # The matcher and timeout Claude Code applies before the script's own check.
 check "matcher: Bash only" "Bash" "$(jq -r "$entry | .matcher" "$hooks")"

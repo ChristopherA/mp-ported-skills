@@ -119,11 +119,10 @@ deny() {
 if [ -z "$scanning" ]; then
     . "$(dirname -- "$0")/scan-limit.sh"
     printf '%s' "$input" | scan_limit "$scan_seconds" "$0" "$@"
-    limit_rc=$?
-    case "$limit_rc:${1:-}" in
-    125:*) ;;
+    case "$?:${1:-}" in
+    0:*) exit 0 ;;
     124:) deny "The shared-action check on this command ran out of time after $scan_seconds seconds (#325), so it is refused unread. The command itself was not judged. Split a long command into several shorter Bash calls." ;;
-    *) exit "$limit_rc" ;;
+    124:*) exit 124 ;;
     esac
 fi
 
