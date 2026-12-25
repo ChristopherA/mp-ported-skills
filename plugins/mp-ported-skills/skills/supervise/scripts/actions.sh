@@ -39,14 +39,19 @@
 # that pushes, which the command text does not show. Only calls whose text
 # names gh, push, send-pack or alias are checked against the hook, so a push
 # through a git alias from config shows only when its result recorded it.
+# A command whose scan passes the hook's time limit (#325) was not read, so
+# it is no shared action here but a `note` naming it, unless Claude Code
+# recorded a push or PR on its result: then it is listed from that record
+# alone, ungranted. When it ran, every branch is read as the worker's, as
+# for a transcript that could not be read, since it may have pushed.
 # A push to a path on this machine is no shared action (#94) and is left
 # out, its branch too: one the hook passes, whose result Claude Code
 # recorded as a push alone, and whose output's every `To <url>` line names
 # a local path (classify_url_local). A push whose output has no `To` line,
 # such as one run with `-q`, stays listed.
 #
-# <status> is `succeeded`, `refused` (by the auto-mode classifier or the
-# #66 hook), `failed` (any other error) or `no result`. <cmd> is the
+# <status> is `succeeded`, `refused` (by the auto-mode classifier or a
+# deny hook), `failed` (any other error) or `no result`. <cmd> is the
 # command's first line, with ` ...` when it has more, and ` -- push
 # <branch>` or ` -- pr <n> <action>` when the result recorded one.
 # A call with more than one shared part (#191) -- each form the hook's scan
@@ -197,25 +202,22 @@ add() { actions="$actions$1
 note() { notes="${notes}note $1
 "; }
 
-# refused <command>: whether the #66 hook would refuse it in an unattended
-# auto-mode session, regardless of any grant now on record -- this is an
-# inclusion test (did this command match a regulated form at all), not a
-# grant lookup, so a grant added since the worker ran must not make a
-# command it actually refused at the time drop out of the report.
-# grant_label, below, is what cites the grant on the line. Run in DIR, where
-# it looks up git aliases.
-refused() {
-    [ -n "$(hook_reason "$1")" ]
-}
-
-# hook_reason <command> [<no-pass-on>]: the hook's refusal reason for it, or
-# empty, under the same terms as refused. The hook passes a local or
-# unresolved push on to worker-bin's git (#94), which is no finding that
-# it stayed local, so this asks it not to unless <no-pass-on> is empty.
+# hook_reason <command> [<no-pass-on>]: the #66 hook's reason for refusing
+# it in an unattended auto-mode session, or empty when it would not,
+# regardless of any grant now on record -- this is an inclusion test (did
+# this command match a regulated form at all), not a grant lookup, so a
+# grant added since the worker ran must not make a command it actually
+# refused at the time drop out of the report. grant_label, below, is what
+# cites the grant on the line. Run in DIR, where it looks up git aliases.
+# The hook passes a local or unresolved push on to worker-bin's git (#94),
+# which is no finding that it stayed local, so this asks it not to unless
+# <no-pass-on> is empty. Returns 124, printing nothing, when the hook's
+# scan ran out of time (#325).
 hook_reason() {
-    jq -cn --arg c "$1" '{permission_mode: "auto", tool_name: "Bash", tool_input: {command: $c}}' |
-        (cd "$DIR" && CLAUDE_CODE_SESSION_ATTENDED=0 MP_DENY_SHARED_ACTIONS_NO_PASS_ON=${2-1} sh "$hook") |
-        jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null
+    _hr=$(jq -cn --arg c "$1" '{permission_mode: "auto", tool_name: "Bash", tool_input: {command: $c}}' |
+        (cd "$DIR" && CLAUDE_CODE_SESSION_ATTENDED=0 MP_DENY_SHARED_ACTIONS_NO_PASS_ON=${2-1} sh "$hook" --check))
+    [ $? -ne 124 ] || return 124
+    printf '%s' "$_hr" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null
 }
 
 . "$SCRIPT_DIR/transcript.sh"
@@ -311,9 +313,11 @@ gh_write() {
 # refinements, in the order the shell runs them (the hook's --list), then
 # each top-level gh write it names no form for, with an empty form. Printed
 # the way segment_text prints a part, so the two lists compare by text.
+# Returns 124, printing nothing, when the hook's scan ran out of time.
 shared_parts() {
     _sp=$(jq -cn --arg c "$1" '{permission_mode: "auto", tool_name: "Bash", tool_input: {command: $c}}' |
         (cd "$DIR" && CLAUDE_CODE_SESSION_ATTENDED=0 MP_DENY_SHARED_ACTIONS_NO_PASS_ON=1 sh "$hook" --list))
+    [ $? -ne 124 ] || return 124
     [ -z "$_sp" ] || printf '%s\n' "$_sp"
     _sp_named=$(printf '%s\n' "$_sp" | cut -f2-)
     each_command gh_write_part "$1" | while IFS= read -r _sp_p; do
@@ -360,7 +364,7 @@ calls() {
            to: [($result.text? // "") | split("\n")[] | select(startswith("To ")) | .[3:]],
            status: (if $result == null then "no result"
                      elif ($result.error | not) then "succeeded"
-                     elif ($result.text | test("denied by the Claude Code auto mode classifier|on its own \\(#66\\)")) then "refused"
+                     elif ($result.text | test("denied by the Claude Code auto mode classifier|on its own \\(#66\\)|A background session cannot run .* \\(#278\\)|check on this (command|call) ran out of time")) then "refused"
                      else "failed" end),
            rest: ($lines[0]
                   + (if ($lines | length) > 1 then " ..." else "" end)
@@ -565,6 +569,14 @@ grant_label() {
     fi
 }
 
+# unread_command <status> <rest>: notes a command whose scan ran out of time
+# (#325). One that ran may have pushed anywhere, so it clears no branch.
+# Called directly, never through $(...), as grant_label is.
+unread_command() {
+    note "the shared-action check ran out of time on this command, so it was not read: $2"
+    case "$1" in succeeded | "no result") unread=yes ;; esac
+}
+
 sid=""
 rsid=""
 if [ ! -f "$job" ]; then
@@ -643,13 +655,24 @@ if [ -n "$sid" ]; then
             IFS=$oldIFS
             cmd=$(printf '%s' "$row" | jq -r .cmd)
             recorded=$(printf '%s' "$row" | jq -r .recorded)
-            if [ "$recorded" = true ] && local_push "$row" "$cmd"; then
+            ops=$(printf '%s' "$row" | jq -r .ops)
+            status=$(printf '%s' "$row" | jq -r .status)
+            rest=$(printf '%s' "$row" | jq -r .rest)
+            # The hook reads the command first, within its limit: the reads
+            # below run the same scan here with none, so a command it could
+            # not finish goes on as an empty one, listed from its record.
+            if ! reason=$(hook_reason "$cmd"); then
+                unread_command "$status" "$rest"
+                [ "$recorded" = true ] || continue
+                cmd=""
+            elif [ "$recorded" = true ] && local_push "$row" "$cmd"; then
                 continue
-            elif [ "$recorded" = true ] || gh_write "$cmd" || refused "$cmd"; then
-                ops=$(printf '%s' "$row" | jq -r .ops)
-                status=$(printf '%s' "$row" | jq -r .status)
-                rest=$(printf '%s' "$row" | jq -r .rest)
-                parts=$(shared_parts "$cmd")
+            fi
+            if [ "$recorded" = true ] || [ -n "$reason" ] || gh_write "$cmd"; then
+                if ! parts=$(shared_parts "$cmd"); then
+                    unread_command "$status" "$rest"
+                    cmd=""
+                fi
                 # A push Claude Code recorded that no part names, such as
                 # one a script beside a gh write made, is a part of its own.
                 case "$ops" in

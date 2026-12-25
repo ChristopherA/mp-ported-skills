@@ -79,6 +79,18 @@
 # Reads the PreToolUse payload on stdin. Prints a deny decision and exits 0
 # when the command matches one of the refused forms; otherwise prints
 # nothing and exits 0.
+#
+# The scan runs within scan_seconds, under the timeout hooks.json gives
+# this hook, since Claude Code runs the command when a hook times out
+# (#325, scan-limit.sh). Past it the scan is killed and the command refused
+# unread. actions.sh passes --check, or --list for the parts (below): with
+# either, a scan past the limit prints nothing and exits 124, so a command
+# that was not read is not taken for a shared action. --scan, which only
+# this script passes to itself, marks the run inside the limit.
+
+scan_seconds=3
+scanning=""
+[ "${1:-}" != --scan ] || { scanning=yes; shift; }
 
 # Like a missing variable, a missing jq or a payload jq cannot read lets the
 # command through: this hook is a backstop, not the deciding layer.
@@ -96,6 +108,24 @@ cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) |
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null) || cwd=""
 [ -n "$cwd" ] || cwd=$(pwd)
 [ -n "$cmd" ] || exit 0
+
+# deny <reason>: prints the deny decision and exits.
+deny() {
+    jq -cn --arg reason "$1" \
+        '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'
+    exit 0
+}
+
+if [ -z "$scanning" ]; then
+    . "$(dirname -- "$0")/scan-limit.sh"
+    printf '%s' "$input" | scan_limit "$scan_seconds" "$0" "$@"
+    limit_rc=$?
+    case "$limit_rc:${1:-}" in
+    125:*) ;;
+    124:) deny "The shared-action check on this command ran out of time after $scan_seconds seconds (#325), so it is refused unread. The command itself was not judged. Split a long command into several shorter Bash calls." ;;
+    *) exit "$limit_rc" ;;
+    esac
+fi
 
 # Read the command as the shell would run it (command_segments, in the
 # classifier): one simple command at a time, quoted text kept as words, a
@@ -498,13 +528,6 @@ case "$matched" in
     matched=$first
     ;;
 esac
-}
-
-# deny <reason>: prints the deny decision and exits.
-deny() {
-    jq -cn --arg reason "$1" \
-        '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'
-    exit 0
 }
 
 # Each part is checked on its own (#191), in the order the shell runs them,

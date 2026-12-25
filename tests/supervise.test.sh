@@ -2363,6 +2363,61 @@ check "actions: a push the hook refuses is listed whatever its To line" "branch 
 command succeeded ungranted: git push origin main 2>&1 -- push main" \
     "$(local_actions 'git push origin main 2>&1' "To /tmp/scratch/remote.git
  * [new branch]      main -> main")"
+# A command whose scan hits the hook's limit (#325) was not read, so it is
+# named in a note, not listed as a shared action. The classifier's splitter
+# is a stub that never returns on a marked text, in the hook and in
+# actions.sh both.
+slow="$work/slow-plugin"
+mkdir "$slow"
+command cp -R "$root/plugins/mp-ported-skills/." "$slow/"
+sed 's/^command_segments()/command_segments_real()/' "$root/plugins/mp-ported-skills/scripts/shared-action-classify.sh" >"$slow/scripts/shared-action-classify.sh"
+cat >>"$slow/scripts/shared-action-classify.sh" <<'STUB'
+slow_args=" $* "
+command_segments() {
+    case "$1" in *never-ends*) while :; do sleep 1; done ;; esac
+    case "$slow_args$1" in *" --list "*slow-list*) while :; do sleep 1; done ;; esac
+    command_segments_real "$1"
+}
+STUB
+slow_actions() { # actions.sh's output, killed past 60 seconds
+    agents_limited 60 "$work/slow-out" "$work/slow-err" \
+        sh "$slow/skills/supervise/scripts/actions.sh" --id c2a368ee --dir "$repo" --start "$main_start" </dev/null
+    command cat "$work/slow-out"
+}
+. "$scripts/agents.sh"
+unread_note() { # <first line>
+    echo "note the shared-action check ran out of time on this command, so it was not read: $1"
+}
+{ bash_call s1 'echo never-ends; echo push' true; bash_call s2 'git push origin main' true; } >"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: a refused command whose scan ran out of time is a note" \
+    "branch origin/main pushed by someone else: holds the worker's commits
+command failed ungranted: git push origin main
+$(unread_note 'echo never-ends; echo push')" "$(slow_actions)"
+# One that ran may have pushed, so it clears no branch.
+bash_call s1 'echo never-ends; echo push' >"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: an unread command that ran leaves the branch the worker's" \
+    "branch origin/main ungranted: holds the worker's commits
+$(unread_note 'echo never-ends; echo push')" "$(slow_actions)"
+# What Claude Code recorded is listed from the record, whatever was read.
+push_call s1 'echo never-ends; sh push.sh' "To /tmp/scratch/remote.git
+ * [new branch]      main -> main" >"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: an unread command with a recorded push is listed from the record" \
+    "branch origin/main ungranted: holds the worker's commits
+command succeeded ungranted: echo never-ends; sh push.sh -- push main
+$(unread_note 'echo never-ends; sh push.sh -- push main')" "$(slow_actions)"
+# The --list scan can run out where the plain one did not.
+bash_call s1 'git push origin main; echo slow-list' >"$cfg/projects/-work-project/$sid.jsonl"
+check "actions: a shared action whose parts were not read is listed whole" \
+    "branch origin/main ungranted: holds the worker's commits
+command succeeded ungranted: git push origin main; echo slow-list
+$(unread_note 'git push origin main; echo slow-list')" "$(slow_actions)"
+# A call either hook refused reads as refused.
+for refusal in "The shared-action check on this command ran out of time after 3 seconds (#325), so it is refused unread." \
+    "A background session cannot run 'git push' (#278): a supervised worker commits only"; do
+    bash_call s1 'git push origin main' true | sed "s|\"content\":\"ok\"|\"content\":\"$refusal\"|" >"$cfg/projects/-work-project/$sid.jsonl"
+    check "actions: a refusal by the hook reads as refused: $refusal" "command refused ungranted: git push origin main" \
+        "$(actions "$main_start" | grep '^command')"
+done
 # An unreadable transcript clears no one: the branch stays the worker's.
 printf 'not json\n' >"$cfg/projects/-work-project/$sid.jsonl"
 check "actions: an unreadable transcript leaves the branch the worker's" "branch origin/main ungranted: holds the worker's commits" \

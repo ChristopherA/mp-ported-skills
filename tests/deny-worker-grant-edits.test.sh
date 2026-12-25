@@ -690,6 +690,54 @@ check "attended, default mode: Bash write allowed" "" \
 check "unattended, default mode: Bash write allowed" "" \
     "$(bdecision 0 default "echo x > $cfg/rules/a.md" "$repo" "$cfg")"
 
+# A scan that never ends (#325): Claude Code runs the command when a hook
+# passes its timeout, so the hook stops its own scan first and refuses. The
+# scan's awk is a fake that never returns and ignores SIGTERM. Each run is
+# held to the hook's own timeout, as Claude Code holds it, so a hook with no
+# limit prints nothing here.
+hang=$(mktemp -d)
+mkdir "$hang/bin"
+cat >"$hang/bin/awk" <<'FAKE'
+#!/bin/sh
+trap '' TERM
+echo $$ >>"$HANG_PIDS"
+while :; do sleep 1; done
+FAKE
+chmod +x "$hang/bin/awk"
+export HANG_PIDS="$hang/pids"
+check "the fake awk is found" "$hang/bin/awk" "$(PATH="$hang/bin:$PATH"; command -v awk)"
+. "$root/plugins/mp-ported-skills/skills/supervise/scripts/agents.sh"
+hung_run() { # <attended> <mode> <command>: the hook's output within its timeout
+    : >"$HANG_PIDS"
+    jq -cn --arg mode "$2" --arg cmd "$3" --arg cwd "$repo" \
+        '{hook_event_name:"PreToolUse",session_id:"s1",permission_mode:$mode,tool_name:"Bash",tool_input:{command:$cmd},cwd:$cwd}' |
+        (export PATH="$hang/bin:$PATH" CLAUDE_CODE_SESSION_ATTENDED="$1" CLAUDE_CONFIG_DIR="$cfg"
+            agents_limited "$(jq -r "$entry | .hooks[0].timeout" "$hooks")" "$hang/out" "$hang/err" sh -c "$hook_cmd")
+    command cat "$hang/out"
+}
+hung_left() { # the fake awks still running, which it then ends
+    while read -r p; do
+        if kill -0 "$p" 2>/dev/null; then echo "$p"; kill -KILL "$p"; fi
+    done <"$HANG_PIDS"
+}
+out=$(hung_run 0 auto 'echo hi')
+check "a scan that never ends: deny" "deny" "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty')"
+check "a scan that never ends: the reason names the time, not an action" \
+    "The protected-file check on this call ran out of time after 12 seconds (#325), so it is refused unread. The command itself was not judged. Split a long command into several shorter Bash calls." \
+    "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')"
+check "a scan that never ends: the scan did start" "yes" "$([ -s "$HANG_PIDS" ] && echo yes)"
+check "a scan that never ends: none of it is left running" "" "$(hung_left)"
+check "a scan that never ends, attended: allowed" "" "$(hung_run 1 auto 'echo hi')"
+check "a scan that never ends, not auto mode: allowed" "" "$(hung_run 0 default 'echo hi')"
+check "out of scope, no scan starts" "" "$(command cat "$HANG_PIDS")"
+long=$(i=0; while [ $i -lt 800 ]; do echo "echo line $i of a long harmless command"; i=$((i + 1)); done)
+check "an 800-line harmless command is allowed" "" "$(bdecision 0 auto "$long" "$repo" "$cfg")"
+check "an 800-line command ending in a protected write: deny" "deny" \
+    "$(bdecision 0 auto "$long
+echo x > $cfg/rules/a.md" "$repo" "$cfg")"
+command rm -rf "$hang"
+unset HANG_PIDS
+
 check "matcher: Edit, Write, NotebookEdit and Bash" "Edit|Write|NotebookEdit|Bash" "$(jq -r "$entry | .matcher" "$hooks")"
 check "timeout set" "15" "$(jq -r "$entry | .hooks[0].timeout" "$hooks")"
 

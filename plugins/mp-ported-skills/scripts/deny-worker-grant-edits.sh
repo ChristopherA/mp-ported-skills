@@ -59,6 +59,16 @@
 # jq or an unreadable payload lets the call through, and so does a missing
 # protected.sh, whose removal from the plugin cache the after-run comparison
 # reports.
+#
+# The scan runs within scan_seconds, under the timeout hooks.json gives
+# this hook, since Claude Code lets the call through when a hook times out
+# (#325, scan-limit.sh). Past it the scan is killed and the call refused
+# unread. --scan, which only this script passes to itself, marks the run
+# inside the limit.
+
+scan_seconds=12
+scanning=""
+[ "${1:-}" != --scan ] || scanning=yes
 
 [ "${CLAUDE_CODE_SESSION_ATTENDED:-1}" = 0 ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
@@ -77,6 +87,27 @@ case "$tool" in
     Edit | Write | NotebookEdit | Bash) ;;
     *) exit 0 ;;
 esac
+
+refuse() {
+    jq -cn --arg reason "$1" \
+        '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'
+    exit 0
+}
+
+if [ -z "$scanning" ]; then
+    . "$(dirname -- "$0")/scan-limit.sh"
+    printf '%s' "$input" | scan_limit "$scan_seconds" "$0"
+    limit_rc=$?
+    case "$limit_rc" in
+        125) ;;
+        124)
+            advice="Try the call again."
+            [ "$tool" != Bash ] || advice="Split a long command into several shorter Bash calls."
+            refuse "The protected-file check on this call ran out of time after $scan_seconds seconds (#325), so it is refused unread. The command itself was not judged. $advice"
+            ;;
+        *) exit "$limit_rc" ;;
+    esac
+fi
 
 cwd=$(field .cwd)
 [ -n "$cwd" ] || cwd=$(pwd)
@@ -214,12 +245,6 @@ why() {
     esac
 }
 issue() { if [ "$kind" = dist ]; then printf '#125'; else printf '#58'; fi; }
-
-refuse() {
-    jq -cn --arg reason "$1" \
-        '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'
-    exit 0
-}
 
 if [ "$tool" != Bash ]; then
     path=$(field '.tool_input.file_path // .tool_input.notebook_path')

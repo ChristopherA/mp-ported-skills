@@ -1,6 +1,8 @@
 #!/bin/sh
 # agents.sh -- read `claude agents --json --all` within a time limit, for
-# the supervise scripts and resuming's state.sh to source (#240).
+# the supervise scripts and resuming's state.sh to source (#240), and run
+# any other command within one (agents_limited), as the plugin's two deny
+# hooks bound their own scans (scan-limit.sh, #325).
 #
 # A `claude agents` call can hang and never return. Twice a watch sat
 # inside one for hours (3h20m, then 14h40m), so it skipped its own stall
@@ -40,9 +42,11 @@ agents_limit() {
 
 agents_tries() { echo 3; }
 
-agents_list() {
-    agents_out=$(mktemp) || return 1
-    agents_err=$(mktemp) || { rm -f "$agents_out"; return 1; }
+# agents_limited <seconds> <out> <err> <command> [<arg>...]: runs the
+# command with this call's stdin, its stdout and stderr in the files <out>
+# and <err>, and returns its exit status, or 124 when it ran past the limit
+# and its process group was killed.
+agents_limited() {
     # shellcheck disable=SC2016
     perl -e '
         my ($limit, $out, $err, @cmd) = @ARGV;
@@ -65,7 +69,13 @@ agents_list() {
         my $s = $?;
         alarm 0;
         exit($s & 127 ? 128 + ($s & 127) : $s >> 8);
-    ' "$(agents_limit)" "$agents_out" "$agents_err" claude agents --json --all </dev/null
+    ' "$@"
+}
+
+agents_list() {
+    agents_out=$(mktemp) || return 1
+    agents_err=$(mktemp) || { rm -f "$agents_out"; return 1; }
+    agents_limited "$(agents_limit)" "$agents_out" "$agents_err" claude agents --json --all </dev/null
     agents_rc=$?
     # Plain cat and rm, not `command cat`: when a function started as a
     # background job (`f &`, as state.sh's gather is) reads this one through
