@@ -242,7 +242,7 @@ A change that deletes a record deletes it after its last reader in the whole run
 
 ## Whose unpushed commits they are
 
-A script that asks which ticket's run made the unpushed commits starts from the upstream's commit and reads every ticket's run records, as `run_held_row` in `supervise`'s `run-start.sh` does, never only the records on the ticket `state.sh` names as the next step. A reorder, or a ticket filed ahead, changes the next step while the commits stay. In #333, the first build followed the row from the next step's ticket, so with another ticket moved ahead three finished tickets read as commits no run made, to be pushed unreviewed and built again; only the spec review tried it. Test such a read with the order changed after the commits were made.
+A script that asks which ticket's run made the unpushed commits starts from the upstream's commit and reads every ticket's run records, as `run_held_row` and `run_unfinished` in `supervise`'s `run-start.sh` do, never only the records on the ticket `state.sh` names as the next step. A reorder, or a ticket filed ahead, changes the next step while the commits stay. In #333, the first build followed the row from the next step's ticket, so with another ticket moved ahead three finished tickets read as commits no run made, to be pushed unreviewed and built again; only the spec review tried it. Test such a read with the order changed after the commits were made.
 
 ## gh api lists
 
