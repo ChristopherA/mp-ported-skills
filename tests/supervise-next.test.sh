@@ -79,6 +79,11 @@ state "7 nothing in motion"
 check "next: nothing left" "stop nothing-left: next: 7 nothing in motion
 exit 2" "$(next "$repo")"
 state "3 /triage ($you): 1 unlabelled, 0 needs-triage, replied needs-info: none"
+sha=0123456789abcdef0123456789abcdef01234567
+printf 'next: 1 work in flight: x\nreview: #61 %s..%s, worker aa11; #62 %s..%s, worker bb22\n' "$sha" "$sha" "$sha" "$sha" >"$work/state.txt"
+check "next: an earlier run's held review, every ticket on one line" "stop other-step: review #61 $sha..$sha, worker aa11; #62 $sha..$sha, worker bb22
+exit 2" "$(next "$repo")"
+state "3 /triage ($you): 1 unlabelled, 0 needs-triage, replied needs-info: none"
 check "next: another step" "stop other-step: next: 3 /triage ($you): 1 unlabelled, 0 needs-triage, replied needs-info: none
 exit 2" "$(next "$repo")"
 

@@ -891,6 +891,8 @@ gather() {
     # whose ticket finished, its close held for the loop-end review (#280),
     # prints `review: #N <start>..<end>, worker <id>` in place of continue:,
     # which step.sh takes as the review /supervise asks before any launch.
+    # Every finished ticket held in a row after it is on the same line, `; `
+    # before each, so one review takes them all (#333).
     # A run continues while each of its workers added commits, up to four
     # workers (run_workers, #281): a run whose last worker added none, or
     # that had four, prints no continue: line and is not offered, its
@@ -1057,7 +1059,8 @@ gather() {
     # run_held <run_start output>: its start (and Distribution start), and
     # its second line, when its record says the ticket finished and its
     # close waits for the loop-end review (#280), as the review: line's
-    # ranges, worker last: `#N <start>..<end>[, dist <start>..<end>], worker <id>`.
+    # ranges, worker last: `#N <start>..<end>[, dist <start>..<end>], worker <id>`,
+    # then the same for each finished ticket held in a row after it (#333).
     run_held() {
         rh_review=$(printf '%s\n' "$1" | sed -n 's/^review //p')
         start=$(printf '%s\n' "$1" | sed -n 1p)
@@ -1065,6 +1068,39 @@ gather() {
         [ -n "$rh_review" ] || return 0
         set -- $rh_review
         review="$(ticket_ref "$step_n") $start..$2${dist:+, dist $dist_start..$3}, worker $1"
+        # With no worker on the first, step.sh takes no review at all.
+        [ "$1" != - ] || return 0
+        if ! rh_all=$(all_comments "$start") ||
+            ! rh_rest=$(run_held_rest . "$step_n" "$rh_all" "$2" ${dist:+"$dist" "$3"}); then
+            echo "review note: the other tickets' run records could not be read, so only $(ticket_ref "$step_n") is named"
+            return 0
+        fi
+        while read -r rh_n rh_start rh_end rh_worker rh_dstart rh_dend; do
+            [ -n "$rh_n" ] || continue
+            review="$review; $(ticket_ref "$rh_n") $rh_start..$rh_end${dist:+, dist $rh_dstart..$rh_dend}, worker $rh_worker"
+        done <<EOF
+$rh_rest
+EOF
+    }
+    # all_comments <start>: every ticket's comments, oldest first, as
+    # [{ticket, body}], for run_held_rest. On GitHub, one read of the repo's
+    # comments since the commit <start>, before which no run held after it
+    # can have been recorded; on Local Markdown, the ticket files.
+    all_comments() {
+        if [ "$tracker" = local ]; then
+            : >"$tmp/all-comments"
+            jq -r '.[].path' "$tmp/local.json" >"$tmp/all-files" || return 1
+            while IFS= read -r ac_file; do
+                ac_nn=${ac_file##*/} ac_slug=${ac_file%/issues/*}
+                ac_id="${ac_slug##*/}#${ac_nn%%-*}"
+                ticket_comments "$ac_file" | jq -c --arg n "$ac_id" '{ticket: $n, body: .}' >>"$tmp/all-comments" || return 1
+            done <"$tmp/all-files"
+            jq -cs . "$tmp/all-comments"
+        else
+            ac_since=$(TZ=UTC0 git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd "$1") || return 1
+            ac_out=$(gh api "repos/{owner}/{repo}/issues/comments?per_page=100&sort=created&direction=asc&since=$ac_since" --paginate 2>/dev/null) || return 1
+            printf '%s' "$ac_out" | jq -cs 'add // [] | map({ticket: (.issue_url | split("/") | last), body})' 2>/dev/null
+        fi
     }
     if [ "$held" -gt 0 ] && [ -z "$early" ]; then
         if [ -n "$hard" ]; then :

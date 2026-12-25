@@ -155,11 +155,18 @@ check "step: a review line with no worker stops" "stop: $line" \
 printf 'branch: main\n%s\nreview: #28 %s..%s, worker -\n' "$line" "$sha" "$sha2" >"$work/state.txt"
 check "step: a review line whose record named no worker stops" "stop: $line" \
     "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
-# SKILL.md's route for it: the review, before any launch, over that ticket.
-for phrase in "Ask that review before any launch: read \`\${CLAUDE_SKILL_DIR}/review.md\` and run its steps over this one ticket" \
-    "passing \`--ticket \"<N>:<ID>:<start>:<end>\"\` to \`review.sh\`" \
-    "push with \`--to <end>\` (with a Distribution repo, \`--dist-to <dist end>\` too)" \
-    "or a close the maintainer declined, launch nothing"; do
+# Several held in a row (#333) stay one line, each checked for its shape.
+two="#28 $sha..$sha2, worker aa11; #31 $sha2..$sha, worker bb22"
+printf 'branch: main\n%s\nreview: %s\n' "$line" "$two" >"$work/state.txt"
+check "step: two held tickets on one line" "review $two" "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+printf 'branch: main\n%s\nreview: %s; #32 %s\n' "$line" "$two" "$sha" >"$work/state.txt"
+check "step: a held ticket of another shape stops" "stop: $line" "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
+# SKILL.md's route for it: one review, before any launch, over them all.
+for phrase in "Ask one review over every ticket the line names, before any launch: read \`\${CLAUDE_SKILL_DIR}/review.md\` and run its steps over them, in the line's order" \
+    "passing one \`--ticket \"<N>:<ID>:<start>:<end>\"\` per ticket to \`review.sh\`" \
+    "split only as its step 3 allows" \
+    "push once, with \`--to\` the last approved ticket's \`<end>\` (with a Distribution repo, \`--dist-to\` its \`<dist end>\` too)" \
+    "or a ticket or close the maintainer declined, launch nothing"; do
     check "skill: held review: $phrase" yes \
         "$(if grep -qF -- "$phrase" "$scripts/../SKILL.md"; then echo yes; else echo no; fi)"
 done

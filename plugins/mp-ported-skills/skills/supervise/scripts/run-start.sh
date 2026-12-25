@@ -1,8 +1,9 @@
 #!/bin/sh
 # run-start.sh -- sourced by resuming's state.sh and supervise's workers.sh:
 # whether the unpushed commits on a checkout's branch are a supervised run
-# of one ticket, that run's start (#214), and how many workers it had
-# (run_workers, #281).
+# of one ticket, that run's start (#214), the finished tickets held in a row
+# after it (run_held_rest, #333), and how many workers it had (run_workers,
+# #281).
 #
 # A supervisor can end between a ticket's zone capture and its continuation,
 # or after a continuation that was captured too, leaving the run's commits
@@ -52,7 +53,7 @@ run_record_def='
 # repo's after it. A loop holds every ticket's commits for one review, so a
 # held run's K commits may be only the first of the unpushed ones, with a
 # later held ticket's after them: its end is then the K-th commit after its
-# start, not HEAD (run_start_repo).
+# start, not HEAD (run_start_repo), and run_held_rest names the later ones.
 #
 # With a Distribution repo, prints `<start> <distribution start>`, both full
 # shas, and the record must account for the unpushed commits in both repos,
@@ -151,13 +152,97 @@ run_start_exact() {
     [ "$run_start_n" -ge "$3" ] || return 1
     if [ "$run_start_n" -gt "$3" ]; then
         [ -n "${4:-}" ] || return 1
-        for run_start_c in $(git -C "$1" rev-list --max-count=$((run_start_n - $3)) HEAD 2>/dev/null); do
-            run_start_paths=$(git -C "$1" diff-tree --no-commit-id --name-only -r "$run_start_c" 2>/dev/null) || return 1
-            [ -n "$run_start_paths" ] || return 1
-            ! printf '%s\n' "$run_start_paths" | grep -qv '^\.scratch/' || return 1
-        done
+        run_start_scratch_only "$1" --max-count=$((run_start_n - $3)) HEAD || return 1
     fi
     printf '%s\n' "$run_start_full"
+}
+
+# run_start_scratch_only <dir> <rev-list argument>...: whether each commit
+# the arguments list changes paths only under .scratch/, as the commits that
+# keep a Local Markdown tracker do.
+run_start_scratch_only() {
+    run_start_dir=$1; shift
+    for run_start_c in $(git -C "$run_start_dir" rev-list "$@" 2>/dev/null); do
+        run_start_paths=$(git -C "$run_start_dir" diff-tree --no-commit-id --name-only -r "$run_start_c" 2>/dev/null) || return 1
+        [ -n "$run_start_paths" ] || return 1
+        ! printf '%s\n' "$run_start_paths" | grep -qv '^\.scratch/' || return 1
+    done
+}
+
+# run_held_rest <dir> <ticket> <records json> <end> [<distribution repo>
+# <distribution end>]: the finished tickets held in a row after <ticket>,
+# whose held run ends at <end> (#333), one line each in the commits' order:
+# `<ticket> <start> <end> <worker>[ <dist start> <dist end>]`, full shas.
+# The records json is every ticket's comments, oldest first, as
+# [{ticket, body}]. A ticket is in the row when its newest run record is a
+# supervised one held for review, with a worker to read its findings by,
+# and starts where the row so far ends, in both repos. So the row stops at
+# the first commit no such record accounts for. A held run with no commits
+# is in the row too, since its close waits. On a Local Markdown tracker,
+# commits that change only .scratch/ may stand between two runs, and after
+# the last, whose end is then HEAD, as run_start_exact allows. A record that
+# did not count the Distribution repo is taken only at that repo's HEAD.
+run_held_rest() {
+    case $2 in
+        (*'#'*) run_held_local=1 ;;
+        (*) run_held_local= ;;
+    esac
+    run_held_recs=$(printf '%s' "$3" | jq -r --arg first "$2" --arg local "$run_held_local" "$run_record_def"'
+        group_by(.ticket)[] | .[0].ticket as $n | select($n != $first)
+        | run_records($n; $local) | last // empty | select(.supervised)
+        | .body | run_outcome // empty | select(.held and .worker != "-")
+        | "\($n) \(.k) \(.s) \(.dk // "-") \(.ds // "-") \(.worker)"') || return 1
+    # In commit order: by how many commits each start has behind it, in both
+    # repos, then a run with none of its own before one with some.
+    printf '%s\n' "$run_held_recs" | while read -r run_held_n run_held_k run_held_s run_held_dk run_held_ds run_held_w; do
+        [ -n "$run_held_n" ] || continue
+        run_held_at=$(git -C "$1" rev-list --count "$run_held_s" -- 2>/dev/null) || continue
+        run_held_dat=0
+        if [ -n "${5:-}" ]; then
+            [ "$run_held_ds" != - ] || run_held_ds=HEAD
+            run_held_dat=$(git -C "$5" rev-list --count "$run_held_ds" -- 2>/dev/null) || continue
+        fi
+        case $run_held_k in (no) run_held_k=0 ;; esac
+        case $run_held_dk in (no | -) run_held_dk=0 ;; esac
+        printf '%s %s %s %s %s %s %s %s\n' $((run_held_at + run_held_dat)) $((run_held_k + run_held_dk)) \
+            "$run_held_n" "$run_held_k" "$run_held_s" "$run_held_dk" "$run_held_ds" "$run_held_w"
+    done | sort -n -k1,1 -k2,2 | {
+        run_held_end=$4 run_held_dend=${6:-} run_held_line=
+        while read -r run_held_at run_held_dat run_held_n run_held_k run_held_s run_held_dk run_held_ds run_held_w; do
+            run_held_next "$1" "$run_held_end" "$run_held_s" "$run_held_k" "$run_held_local" || continue
+            run_held_pfrom=$run_held_from run_held_pto=$run_held_to
+            if [ -n "${5:-}" ]; then
+                run_held_next "$5" "$run_held_dend" "$run_held_ds" "$run_held_dk" "" || continue
+                run_held_dend=$run_held_to
+            fi
+            [ -z "$run_held_line" ] || printf '%s\n' "$run_held_line"
+            run_held_end=$run_held_pto
+            run_held_line="$run_held_n $run_held_pfrom $run_held_pto $run_held_w${5:+ $run_held_from $run_held_to}"
+        done
+        [ -n "$run_held_line" ] || exit 0
+        if [ -n "$run_held_local" ]; then
+            run_held_head=$(git -C "$1" rev-parse HEAD) || exit 1
+            if run_start_scratch_only "$1" "$run_held_end..HEAD"; then
+                set -- $run_held_line
+                run_held_line="$1 $2 $run_held_head $4${5:+ $5 $6}"
+            fi
+        fi
+        printf '%s\n' "$run_held_line"
+    }
+}
+
+# run_held_next <dir> <row end> <start> <count> <local>: whether a run of
+# <count> commits after <start> follows the row ending at <row end>. Sets
+# run_held_from and run_held_to, the full shas of its start and last commit.
+run_held_next() {
+    run_held_from=$(git -C "$1" rev-parse -q --verify "$3^{commit}" 2>/dev/null) || return 1
+    if [ "$run_held_from" != "$2" ]; then
+        [ -n "$5" ] && run_start_scratch_only "$1" "$run_held_from...$2" || return 1
+    fi
+    run_held_to=$run_held_from
+    [ "$4" -gt 0 ] || return 0
+    run_held_to=$(git -C "$1" rev-list --reverse --first-parent "$run_held_from..HEAD" 2>/dev/null | sed -n "${4}p")
+    [ -n "$run_held_to" ]
 }
 
 # The most workers a ticket's run gets (#281): a ticket continues while each

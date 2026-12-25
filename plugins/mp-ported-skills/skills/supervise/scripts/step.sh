@@ -16,15 +16,18 @@
 # prints `review: #N <start>..<end>, worker <id>` and step.sh prints
 # `review #N <start>..<end>, worker <id>`: the supervisor asks that review
 # before any launch (#280); with a Distribution repo, `, dist
-# <start>..<end>` comes before the worker. When unpushed commits no run accounts
-# for are all that refuses it, state.sh prints `push: #N after ...`, and
-# step.sh prints `push then implement #N`: the supervisor asks the
-# maintainer to push them before it launches #N (#223). Otherwise prints
+# <start>..<end>` comes before the worker. Every finished ticket held in a
+# row after it follows on the same line, `; ` before each, for one review of
+# them all (#333). When unpushed commits no run accounts for are all that
+# refuses it, state.sh prints `push: #N after ...`, and step.sh prints
+# `push then implement #N`: the supervisor asks the maintainer to push them
+# before it launches #N (#223). Otherwise prints
 # `stop: ` and the `next:` line, for the supervisor to report. A folder in a
 # linked git worktree stops first, with main-checkout.sh's reason in place of
 # the `next:` line. A `plugin:` line in the report, an installed plugin older
-# than the checkout's (#238), goes to stderr, so stdout stays the one step
-# line next.sh reads. Writes nothing.
+# than the checkout's (#238), goes to stderr, as does a `review note:` line,
+# when the tickets held after the first could not be read, so stdout stays
+# the one step line next.sh reads. Writes nothing.
 #
 # Usage:
 #   step.sh DIR          run state.sh in DIR
@@ -43,7 +46,7 @@ case "${1:-}" in
         report=$(command cat "$2") ;;
     --help)
         printf 'Usage: step.sh DIR | step.sh --from FILE\n'
-        printf 'Prints "implement #N", "review #N A..B, worker ID", "continue #N from SHA",\n'
+        printf 'Prints "implement #N", "review #N A..B, worker ID[; #M ...]", "continue #N from SHA",\n'
         printf '"push then implement #N",\n'
         printf 'or "stop: " and state.sh'\''s next: line.\n'
         exit 0 ;;
@@ -58,7 +61,7 @@ case "${1:-}" in
         report=$(sh "$state" "$1" </dev/null) ;;
 esac
 
-printf '%s\n' "$report" | grep '^plugin: ' >&2 || :
+printf '%s\n' "$report" | grep -e '^plugin: ' -e '^review note: ' >&2 || :
 line=$(printf '%s\n' "$report" | sed -n 's/^next: //p' | head -n 1)
 if [ -z "$line" ]; then
     echo "stop: state.sh printed no next: line"
@@ -74,7 +77,8 @@ push=$(printf '%s\n' "$report" | sed -n "s/^push: \($accept_id_re\) after [0-9][
 # A review: line whose record named no worker (`worker -`) is not taken: the
 # review reads the findings file by that id.
 sha40='[0-9a-f]\{40\}'
-review=$(printf '%s\n' "$report" | sed -n "s/^review: \($accept_id_re $sha40\.\.$sha40\(, dist $sha40\.\.$sha40\)\{0,1\}, worker [^ ,-][^ ,]*\)\$/\1/p" | head -n 1)
+held="$accept_id_re $sha40\.\.$sha40\(, dist $sha40\.\.$sha40\)\{0,1\}, worker [^ ,;-][^ ,;]*"
+review=$(printf '%s\n' "$report" | sed -n "s/^review: \($held\(; $held\)*\)\$/\1/p" | head -n 1)
 cont=$(printf '%s\n' "$report" | sed -n "s/^continue: \($accept_id_re from $sha40\(, dist start $sha40\)\{0,1\}\)\$/\1/p" | head -n 1)
 if [ -n "$n" ]; then
     echo "implement $(ticket_ref "$n")"

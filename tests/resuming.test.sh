@@ -49,6 +49,17 @@ cat >"$work/bin/gh" <<'EOF'
 [ -n "${FAKE_GH_LOG:-}" ] && printf '%s\n' "$*" >>"$FAKE_GH_LOG"
 case "$1 $2" in
     "api user") echo '{"login":"me"}' ;;
+    "api "*/issues/comments*)
+        # Every ticket's comments, one page per ticket; page 2 on only with
+        # --paginate, printed as gh prints pages.
+        [ -f "$FAKE_GH/all-comments.fail" ] && exit 1
+        case $2 in *since=20[0-9][0-9]-*T*Z*) ;; *) exit 1 ;; esac
+        for f in "$FAKE_GH"/comments-[0-9]*.json; do
+            [ -f "$f" ] || continue
+            n=${f##*/comments-}; n=${n%%.*}
+            jq -c --arg n "$n" 'map(. + {issue_url: "https://api.github.com/repos/me/proj/issues/\($n)"})' "$f"
+            case " $* " in *" --paginate "*) ;; *) break ;; esac
+        done ;;
     "api "*/comments*) n=${2%/comments*}; n=${n##*/}
         [ -f "$FAKE_GH/comments-$n.fail" ] && exit 1
         cat "$FAKE_GH/comments-$n.json"
@@ -923,7 +934,66 @@ check "held, a later ticket's commits after it: review to its own end" "#52 $pus
 check "held, a later ticket's commits after it: no push line" "" "$(pushl "$out")"
 record 52 'Supervised run of #52' "1 commit after $(g rev-parse --short "$pushed")"
 check "not held, a later commit after it: no continue line" "" "$(cont "$(run)")"
-g reset -q --soft HEAD~1
+# Every finished ticket held in a row is named on the one review line,
+# oldest first (#333), up to the first commit no held record accounts for.
+h53=$(g rev-parse HEAD)
+g commit -q --allow-empty -m 'held54 one'
+g commit -q --allow-empty -m 'held54 two'
+h54=$(g rev-parse HEAD)
+s0=$(g rev-parse --short "$pushed") s52=$(g rev-parse --short "$held_head") s53=$(g rev-parse --short "$h53")
+rec_held() { record "$1" "Supervised run of #$1" "$2" ', held for review'; }
+rec_held 52 "1 commit after $s0"
+rec_held 53 "1 commit after $s52"
+rec_held 54 "2 commits after $s53"
+three="#52 $pushed..$held_head, worker aa11; #53 $held_head..$h53, worker aa11; #54 $h53..$h54, worker aa11"
+out=$(run)
+check "three held: all named in order" "$three" "$(review "$out")"
+check "three held: no continue line" "" "$(cont "$out")"
+check "three held: no push line" "" "$(pushl "$out")"
+check "three held: the loop offered" "$offer" "$(sup "$out")"
+printf '%s\n' "$out" >"$work/state-out"
+step3() { sh "$root/plugins/mp-ported-skills/skills/supervise/scripts/step.sh" --from "$work/state-out" </dev/null; }
+check "three held: step.sh names all three" "review $three" "$(step3)"
+# The order is the commits', not the tickets' numbers.
+rec_held 53 "2 commits after $s53"
+rec_held 54 "1 commit after $s52"
+check "three held: the commits' order" \
+    "#52 $pushed..$held_head, worker aa11; #54 $held_head..$h53, worker aa11; #53 $h53..$h54, worker aa11" "$(review "$(run)")"
+# A held ticket with no commits of its own waits for its close all the same.
+rec_held 53 "no commits after $s52"
+rec_held 54 "1 commit after $s52"
+check "held with no commits: named in its place" \
+    "#52 $pushed..$held_head, worker aa11; #53 $held_head..$held_head, worker aa11; #54 $held_head..$h53, worker aa11" "$(review "$(run)")"
+# The list stops at the first commit no finished run accounts for.
+rec_held 53 "1 commit after $s52"
+command rm -f "$FAKE_GH/comments-54.json"
+two="#52 $pushed..$held_head, worker aa11; #53 $held_head..$h53, worker aa11"
+check "held, then unaccounted commits: only the held" "$two" "$(review "$(run)")"
+record 54 'Supervised run of #54' "2 commits after $s53"
+check "held, then a run left to continue: only the held" "$two" "$(review "$(run)")"
+rec_held 54 "3 commits after $s53"
+check "held, then a count past HEAD: only the held" "$two" "$(review "$(run)")"
+rec_held 54 "2 commits after $s53"
+record 53 'Supervised run of #53' "1 commit after $s52"
+check "an unfinished ticket between: only the ones before it" "#52 $pushed..$held_head, worker aa11" "$(review "$(run)")"
+# A newer record on a ticket replaces its held one.
+rec_held 53 "1 commit after $s52"
+jq -c '. + [{user: {login: "me"}, body: "## Hand run of #53\n\n- outcome: 1 commit"}]' "$FAKE_GH/comments-53.json" >"$work/c53" &&
+    cp "$work/c53" "$FAKE_GH/comments-53.json"
+check "a hand run after a held record: only the ones before it" "#52 $pushed..$held_head, worker aa11" "$(review "$(run)")"
+# A record with no worker line cannot be reviewed, so it ends the list.
+rec_held 53 "1 commit after $s52"
+jq -c 'map(.body |= sub("- worker: [^\n]*\n"; ""))' "$FAKE_GH/comments-53.json" >"$work/c53" &&
+    cp "$work/c53" "$FAKE_GH/comments-53.json"
+check "a held record with no worker: only the ones before it" "#52 $pushed..$held_head, worker aa11" "$(review "$(run)")"
+# When the other tickets' records cannot be read, the first is still named.
+rec_held 53 "1 commit after $s52"
+: >"$FAKE_GH/all-comments.fail"
+out=$(run)
+check "later held records unread: the first is named" "#52 $pushed..$held_head, worker aa11" "$(review "$out")"
+has "later held records unread: said so" "review note: the other tickets' run records could not be read, so only #52 is named" "$out"
+command rm -f "$FAKE_GH/all-comments.fail" "$FAKE_GH/comments-53.json" "$FAKE_GH/comments-54.json"
+g reset -q --soft HEAD~3
 # A ticket continues while each worker adds commits, up to four workers
 # (#281). Each worker's record counts the commits since the run's first
 # start, so a worker added commits when its count is above the one before.
@@ -1302,6 +1372,24 @@ check "dist only, held for review: both ranges" "#52 $pstart..$pstart, dist $dst
 check "dist only, held for review: no continue line" "" "$(cont "$out")"
 printf '%s\n' "$out" >"$work/state-out"
 check "dist only, held for review: step.sh reads it" "review #52 $pstart..$pstart, dist $dstart..$dhead, worker aa11" "$(sh "$step_sh" --from "$work/state-out")"
+# A second held ticket (#333), with commits in both repos: its ranges follow
+# the first's in each. A Distribution commit it does not name ends the list.
+g commit -q --allow-empty -m 'held53'
+dg commit -q --allow-empty -m 'held53'
+p2=$(g rev-parse HEAD) d2=$(dg rev-parse HEAD) d1short=$(dg rev-parse --short "$dhead")
+first52="#52 $pstart..$pstart, dist $dstart..$dhead, worker aa11"
+record 53 'Supervised run of #53' "1 commit after $pshort in the Project repo, 1 commit after $d1short in the Distribution repo" ', held for review'
+out=$(run)
+check "dist, two held: both ranges of each" "$first52; #53 $pstart..$p2, dist $dhead..$d2, worker aa11" "$(review "$out")"
+printf '%s\n' "$out" >"$work/state-out"
+check "dist, two held: step.sh reads it" "review $first52; #53 $pstart..$p2, dist $dhead..$d2, worker aa11" "$(sh "$step_sh" --from "$work/state-out")"
+record 53 'Supervised run of #53' "1 commit after $pshort in the Project repo, 1 commit after $dshort in the Distribution repo" ', held for review'
+check "dist, two held: another Distribution start ends the list" "$first52" "$(review "$(run)")"
+record 53 'Supervised run of #53' "1 commit after $pshort in the Project repo, commits unknown in the Distribution repo" ', held for review'
+check "dist, two held: an uncounted Distribution commit ends the list" "$first52" "$(review "$(run)")"
+command rm -f "$FAKE_GH/comments-53.json"
+g reset -q --hard HEAD~1
+dg reset -q --hard HEAD~1
 record 52 'Supervised run of #52' "no commits after $pshort in the Project repo, 1 commit after $dshort in the Distribution repo"
 # Commits in either repo that the record does not account for stop as work
 # in flight.
@@ -1955,6 +2043,19 @@ check "local held: a review line" "cr#01 $cstart..$(lg rev-parse HEAD), worker w
 check "local held: no continue line" "" "$(line_of "$out" continue)"
 check "local held: step.sh reads it" "review cr#01 $cstart..$(lg rev-parse HEAD), worker w1" \
     "$(printf '%s\n' "$out" >"$work/lstate.txt"; sh "$root/plugins/mp-ported-skills/skills/supervise/scripts/step.sh" --from "$work/lstate.txt" </dev/null)"
+# A second held ticket after it (#333): the commits that carry the records
+# touch only .scratch/, and may stand between two tickets' ranges.
+cend=$(lg rev-parse HEAD~1) c2start=$(lg rev-parse HEAD)
+printf 'd\n' >"$lproj/d"; lg add d; lg commit -qm 'Work of cr#02'
+printf '\n## Comments\n\n**2026-11-28.** **Supervised run of cr#02.**\n\n- worker: w2\n- outcome: 1 commit after %s, ticket cr#02 open, held for review\n' \
+    "$(lg rev-parse --short "$c2start")" >>"$lproj/.scratch/cr/issues/02-t.md"
+lg commit -qam 'Record a run of cr#02'
+check "local held: two in a row, the last to HEAD" \
+    "cr#01 $cstart..$cend, worker w1; cr#02 $c2start..$(lg rev-parse HEAD), worker w2" "$(line_of "$(lrun)" review)"
+printf 'c\n' >"$lproj/c"; lg add c; lg commit -qm 'Hand work'
+check "local held: two in a row, then hand work" \
+    "cr#01 $cstart..$cend, worker w1; cr#02 $c2start..$(lg rev-parse HEAD~2), worker w2" "$(line_of "$(lrun)" review)"
+lg reset -q --hard "$c2start"
 lg reset -q --hard HEAD~1
 crec 'Supervised run of cr#01' "2 commits after $cshort, ticket cr#01 open"
 printf '\n## Comments\n\n**2026-11-28.** A summary.\n' >>"$lproj/.scratch/cr/issues/02-t.md"
