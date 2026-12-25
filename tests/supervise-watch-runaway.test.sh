@@ -10,7 +10,8 @@
 # records an output file. A fake `lsof` names FAKE_LSOF's pids as holding any
 # file, and a fake `ps` prints FAKE_PS's stub for a `-p` read (and nothing
 # for the signing check's `-axo` read). The transcript's age is set with
-# perl's utime. Touches nothing outside its own mktemp directory.
+# perl's utime. The checks of when the default limit is reached run on
+# fake-clock.sh's clock. Touches nothing outside its own mktemp directory.
 #
 # Usage: sh tests/supervise-watch-runaway.test.sh
 
@@ -35,7 +36,7 @@ check() { # <name> <expected> <actual>
 
 # Every variable the scripts read, set or unset here, so the result does not
 # depend on the session running the test.
-unset CLAUDE_CODE_SESSION_ATTENDED MP_SMART_ZONE_K CLAUDE_AUTOCOMPACT_PCT_OVERRIDE MP_AGENTS_TIMEOUT FAKE_PS FAKE_LSOF FAKE_LIST
+unset CLAUDE_CODE_SESSION_ATTENDED MP_SMART_ZONE_K CLAUDE_AUTOCOMPACT_PCT_OVERRIDE MP_AGENTS_TIMEOUT FAKE_PS FAKE_LSOF FAKE_LIST END
 cfg="$work/config"
 mkdir -p "$cfg"
 export CLAUDE_CONFIG_DIR="$cfg"
@@ -99,7 +100,7 @@ watch() {
 runaway="  900   16:02:12   0.0 /bin/sh replay.sh
   901   16:02:11  99.8 awk -f replay.awk
   1   9-00:00:00   0.1 /sbin/launchd"
-note="note the worker's own background command has run past 1800s while its transcript has not grown in Ns; the worker was left running"
+note="note the worker's own background command has run past 3600s while its transcript has not grown in Ns; the worker was left running"
 
 # --- a runaway background command is reported (#309) --------------------------
 # The #291 case: a replay script ran for 16 hours in the background, its awk
@@ -186,6 +187,65 @@ check "ps fails: waited on, as before" "working
 cwd /work/project
 rc 124" "$(watch)"
 stub "$runaway"
+
+# --- when the default limit is reached (#328) ----------------------------------
+# On the fake clock, one poll every 5 minutes. The command starts, and the
+# worker writes its last row, as the watch does; each sleep brings ps's etime
+# up to the clock. At END seconds, when set, the command ends: its
+# notification and the worker's closing text and turn end are written, and
+# claude agents shows the worker idle.
+. "$root/tests/fake-clock.sh"
+fake_clock_install "$work/clock"
+mv "$work/clock/sleep" "$work/clock/advance"
+cat >"$work/clock/sleep" <<EOF
+#!/bin/sh
+"$work/clock/advance" "\$@" || exit 1
+ran=\$((\$(cat "$work/clock/now") - $fake_clock_start))
+printf '  900   %02d:%02d:%02d   0.0 /bin/sh suite.sh\n' \$((ran / 3600)) \$((ran % 3600 / 60)) \$((ran % 60)) >"$work/ps.txt"
+[ -n "\${END:-}" ] && [ "\$ran" -ge "\$END" ] || exit 0
+cat "$work/ended.jsonl" >>"$tdir/$wsid.jsonl"
+cp "$work/idle.json" "$work/list.json"
+EOF
+chmod +x "$work/clock/sleep"
+jq -cn '
+    {type: "user", isSidechain: false, origin: {kind: "task-notification"}, message: {role: "user",
+        content: "<task-notification>\n<task-id>bsig1</task-id>\n<status>completed</status>\n</task-notification>"}},
+    {type: "assistant", isSidechain: false, message: {role: "assistant", content: [{type: "text", text: "Both suites passed."}]}},
+    {type: "system", subtype: "turn_duration", isSidechain: false}' >"$work/ended.jsonl"
+
+jq 'map(if .id == "c2a368ee" then .status = "idle" else . end)' "$fixtures/working-busy.json" >"$work/idle.json"
+
+# watch_from_start [option]... -- the polling loop from the command's start to
+# the state it returns, then the seconds it waited.
+watch_from_start() {
+    transcript 0 "$out_file"
+    perl -e '$t = shift; utime $t, $t, @ARGV' "$fake_clock_start" "$tdir/$wsid.jsonl"
+    holders 900
+    stub "  900      00:00   0.0 /bin/sh suite.sh"
+    cp "$fixtures/working-busy.json" "$work/list.json"
+    (FAKE_LIST="$work/list.json"; export FAKE_LIST
+        on_clock sh "$scripts/watch.sh" --id c2a368ee --interval 300 --timeout 7200 "$@" </dev/null 2>&1; echo "rc $?")
+    echo "waited $(clock_slept)"
+}
+
+END=2100; export END
+check "default limit: a command that runs 35 minutes and ends is no hang" "done
+cwd /work/project
+rc 0
+waited 2100" "$(watch_from_start | grep -v '^note ')"
+unset END
+check "default limit: a command that never ends is a hang at 60 minutes" "hang
+cwd /work/project
+background bsig1 pid 900 has run 01:00:00 at 0.0% CPU: /bin/sh suite.sh
+note the worker's own background command has run past 3600s while its transcript has not grown in 3600s; the worker was left running
+rc 0
+waited 3600" "$(watch_from_start)"
+check "--background-limit 1800: a command that never ends is a hang at 30 minutes" "hang
+cwd /work/project
+background bsig1 pid 900 has run 00:30:00 at 0.0% CPU: /bin/sh suite.sh
+note the worker's own background command has run past 1800s while its transcript has not grown in 1800s; the worker was left running
+rc 0
+waited 1800" "$(watch_from_start --background-limit 1800)"
 
 # --- --file sees one snapshot and never reports hang ---------------------------
 out=$(sh "$scripts/watch.sh" --id c2a368ee --file "$fixtures/working-busy.json" </dev/null 2>&1)

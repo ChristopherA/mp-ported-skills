@@ -156,7 +156,7 @@
 # may hold steady before a poll reports hang (default 1800), counted only
 # while no signing helper or background task of the worker's runs; --file never
 # reports it, since it has only one snapshot to look at. --background-limit
-# (default 1800) is how long a background command may run, with no new row
+# (default 3600) is how long a background command may run, with no new row
 # in the transcript in that time, before a poll reports it as hang (#309);
 # the transcript's age is its newest file's modification time, so a command
 # that ran away before the watch started is reported at its first poll.
@@ -234,7 +234,7 @@ TICKET_GIVEN=""
 INTERVAL=30
 TIMEOUT=14400
 STALL=1800
-BG_LIMIT=1800
+BG_LIMIT=3600
 
 need_value() { [ $# -ge 2 ] || { printf 'Error: %s needs a value\n' "$1" >&2; exit 1; }; }
 while [ $# -gt 0 ]; do
