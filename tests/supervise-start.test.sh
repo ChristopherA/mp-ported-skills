@@ -68,8 +68,10 @@ args_of() { # <args to the function...> -- claude's arguments, one per line
 nl='
 '
 check "the function's start: the flags, then the loop command as the prompt" \
-    "--disallowedTools${nl}$commas${nl}--no-chrome${nl}/mp-ported-skills:supervise . --loop --model claude-opus-5-5 --effort medium" \
+    "--disallowedTools${nl}$commas${nl}--no-chrome${nl}/mp-ported-skills:supervise . --loop --model claude-opus-5-6 --effort medium" \
     "$(args_of)"
+check "loop.md's example of a 1M window is the start command's model" yes \
+    "$(contains "$dir/loop.md" 'a 1M window, such as `claude-opus-5-6`')"
 check "the function's arguments replace the default command's" \
     "--disallowedTools${nl}$commas${nl}--no-chrome${nl}/mp-ported-skills:supervise ../app --loop 2" \
     "$(args_of ../app --loop 2)"

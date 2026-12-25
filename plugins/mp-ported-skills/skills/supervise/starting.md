@@ -13,7 +13,7 @@ Then type `/mp-ported-skills:supervise ...` in it, or give the command as `claud
 ```sh
 claude-supervise() {
     claude --disallowedTools Artifact,Workflow,ScheduleWakeup,SendFeedback --no-chrome \
-        "/mp-ported-skills:supervise ${*:-. --loop --model claude-opus-5-5 --effort medium}"
+        "/mp-ported-skills:supervise ${*:-. --loop --model claude-opus-5-6 --effort medium}"
 }
 ```
 

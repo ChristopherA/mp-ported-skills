@@ -668,7 +668,7 @@ sup() { printf '%s\n' "$1" | sed -n 's/^supervise: //p'; }
 queue() { line_of "$1" queue; }
 reorder() { line_of "$1" reorder; }
 real=$(cd "$proj" && pwd -P)
-offer="/mp-ported-skills:supervise $proj --loop --model claude-opus-5-5 --effort medium (you type it; user-invoked)"
+offer="/mp-ported-skills:supervise $proj --loop --model claude-opus-5-6 --effort medium (you type it; user-invoked)"
 one() { printf 'not offered: a queue of one (#%s); /supervise is worth running only for two or more tickets' "$1"; }
 move() { # <parent> <ticket> <ahead of>
     printf "gh api --method PATCH 'repos/{owner}/{repo}/issues/%s/sub_issues/priority' -F sub_issue_id=%s -F before_id=%s" \
@@ -696,7 +696,7 @@ check "queue: case 2, two ready tickets" "#52 #53" "$(queue "$out")"
 check "supervise: the loop offered for a queue of two" "$offer" "$(sup "$out")"
 check "supervise: no reorder outside an in-motion parent" "" "$(reorder "$out")"
 check "supervise: the folder as given, . by default" \
-    "/mp-ported-skills:supervise . --loop --model claude-opus-5-5 --effort medium (you type it; user-invoked)" \
+    "/mp-ported-skills:supervise . --loop --model claude-opus-5-6 --effort medium (you type it; user-invoked)" \
     "$(sup "$(cd "$proj" && sh "$state" </dev/null 2>&1)")"
 # A ticket blocked only by queued tickets, by body or GitHub link, joins the
 # queue where the loop would reach it; one with another open blocker, a
@@ -1592,7 +1592,7 @@ check "local: runner-up, with no reply read" "3 /triage (you type it; user-invok
 check "local: the needs-info reply read is skipped with a note" "needs-info replies are not read on Local Markdown, since its comments record no author" "$(line_of "$out" note)"
 check "local: what a ready ticket unblocks" "none" "$(line_of "$out" unblocks)"
 check "local: the queue names the ids" "api#02 web#01 api#01" "$(line_of "$out" queue)"
-check "local: the loop is offered" "/mp-ported-skills:supervise $lproj --loop --model claude-opus-5-5 --effort medium (you type it; user-invoked)" "$(sup "$out")"
+check "local: the loop is offered" "/mp-ported-skills:supervise $lproj --loop --model claude-opus-5-6 --effort medium (you type it; user-invoked)" "$(sup "$out")"
 check "local: no unread line when all is read" "" "$(line_of "$out" unread)"
 check "local: no PR line" "" "$(line_of "$out" 'open PRs from this repo')"
 
@@ -1903,7 +1903,7 @@ Part of: 01-t'
 save
 out=$(lrun)
 check "local offer: a parent's children in NN order" "mo#02 mo#03 mo#05" "$(line_of "$out" queue)"
-check "local offer: a parent's queue is offered" "/mp-ported-skills:supervise $lproj --loop --model claude-opus-5-5 --effort medium (you type it; user-invoked)" "$(sup "$out")"
+check "local offer: a parent's queue is offered" "/mp-ported-skills:supervise $lproj --loop --model claude-opus-5-6 --effort medium (you type it; user-invoked)" "$(sup "$out")"
 check "local offer: no reorder line" "" "$(line_of "$out" reorder)"
 ticket mo 02 'Status: ready-for-human
 Part of: 01-t'
@@ -1938,7 +1938,7 @@ crec() { # <title> <outcome>: the run record finish.sh appends and commits
 crec 'Supervised run of cr#01' "2 commits after $cshort, ticket cr#01 open"
 out=$(lrun)
 check "local continue: the run is continued" "cr#01 from $cstart" "$(line_of "$out" continue)"
-check "local continue: the loop is offered" "/mp-ported-skills:supervise $lproj --loop --model claude-opus-5-5 --effort medium (you type it; user-invoked)" "$(sup "$out")"
+check "local continue: the loop is offered" "/mp-ported-skills:supervise $lproj --loop --model claude-opus-5-6 --effort medium (you type it; user-invoked)" "$(sup "$out")"
 check "local continue: step.sh reads it" "continue cr#01 from $cstart" \
     "$(printf '%s\n' "$out" >"$work/lstate.txt"; sh "$root/plugins/mp-ported-skills/skills/supervise/scripts/step.sh" --from "$work/lstate.txt" </dev/null)"
 # A supervisor's later post on another ticket file is .scratch/ only too.

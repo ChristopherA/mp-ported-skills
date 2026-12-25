@@ -144,6 +144,13 @@ for m in claude-sonnet-5 claude-sonnet-5-5 claude-haiku-5-5 claude-sonnet-5-2026
 capture due at 100% of zone, forced at 108%" "$out"
     check "compact: $m exits 0" "0" "$rc"
 done
+# Opus 5.6, read from status-line records (#332), and 5.5's dated form.
+for m in claude-opus-5-6 claude-opus-5-6-20261201 claude-opus-5-5-20260901; do
+    out=$(compact "$m"); rc=$?
+    check "compact: $m is a 1M window, with no note" "compact point 533% of zone (80% of a 1000k window)
+capture due at 100% of zone, forced at 108%" "$out"
+    check "compact: $m exits 0" "0" "$rc"
+done
 check "compact: claude-sonnet-5 holds a 225k zone" "compact point 355% of zone (80% of a 1000k window)
 capture due at 100% of zone, forced at 108%" \
     "$( (export MP_SMART_ZONE_K=225; compact claude-sonnet-5) )"
@@ -452,6 +459,10 @@ cwd /work/project" "$(watch --zone)"
 job claude-opus-5-5
 check "watch --zone: the low override passes on a 1M model" "working
 cwd /work/project" "$( (export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60; watch --zone) )"
+job claude-opus-5-6
+check "watch --zone: a 300k zone is watched on claude-opus-5-6" "working
+cwd /work/project" "$( (export MP_SMART_ZONE_K=300; watch --zone) )"
+job claude-opus-5-5
 { call 60000 a; result a; call 148500 b; result b; } >"$work/t.jsonl"; put
 check "watch --zone: a 1M model at 99% is still working" "working
 cwd /work/project" "$(watch --zone)"

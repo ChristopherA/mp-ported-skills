@@ -1047,7 +1047,7 @@ gather() {
             refusal="another live background session in distribution repo $dist: $others"
         fi
     fi
-    loop="/mp-ported-skills:supervise $shown --loop --model claude-opus-5-5 --effort medium"
+    loop="/mp-ported-skills:supervise $shown --loop --model claude-opus-5-6 --effort medium"
     # A read of the run records that fails is told apart from one that finds
     # no run (#222): a read that worked might have continued the ticket, so
     # it offers no push. Its lines print as a continued run's
