@@ -132,6 +132,52 @@ check "arrivals: a local-tracker.sh commit is the session's own" \
     "arrival $other another session's commit" "$(run --dir "$repo" --session "$sid")"
 check "arrivals: the tracker commit was made" yes "$([ -n "$tracker" ] && echo yes || echo no)"
 
+# The `committed <sha>: ` line local-tracker.sh prints credits its commit
+# however the call was spelled (#324), here through a variable, which no
+# match on the command text sees.
+printed() { # <time> <stdout> -- a Bash result with no git operation
+    jq -cn --arg t "$1" --arg o "$2" '{type: "user", timestamp: $t, message: {role: "user",
+        content: [{type: "tool_result", tool_use_id: "b2", content: $o}]},
+        toolUseResult: {stdout: $o, stderr: "", interrupted: false}}'
+}
+variable='{"command":"L=/p/capturing/scripts/local-tracker.sh; sh $L commit --message '"'"'Capture the tracker edits'"'"' .scratch/api/issues/02-two.md </dev/null"}'
+known() { # -- the rows crediting every commit but the other session's and the tracker's
+    row 2026-09-29T06:00:00.000Z
+    for sha in "$own" "$quiet" "$written"; do committed 2026-09-29T06:30:00.000Z "$sha"; done
+}
+{
+    known
+    ran 2026-09-29T06:39:59.000Z Bash "$variable"
+    printed 2026-09-29T06:40:01.000Z "wrote .scratch/api/issues/02-two.md
+committed $tracker: .scratch/api/issues/02-two.md"
+} >"$dir/$sid.jsonl"
+check "arrivals: a tracker commit called through a variable is the session's own" \
+    "arrival $other another session's commit" "$(run --dir "$repo" --session "$sid")"
+
+# The same call made by a subagent, whose rows are in its own transcript.
+known >"$dir/$sid.jsonl"
+{
+    ran 2026-09-29T06:39:59.000Z Bash "$variable"
+    printed 2026-09-29T06:40:01.000Z "committed $tracker: .scratch/api/issues/02-two.md"
+} >"$dir/$sid/subagents/agent-a2.jsonl"
+check "arrivals: a subagent's tracker commit called through a variable is the session's own" \
+    "arrival $other another session's commit" "$(run --dir "$repo" --session "$sid")"
+command rm -f "$dir/$sid/subagents/agent-a2.jsonl"
+
+# A sha the session's output shows anywhere but on such a line credits
+# nothing: git log's own lines, and the words later in a line.
+{
+    known
+    committed 2026-09-29T06:40:01.000Z "$tracker"
+    printed 2026-09-29T06:41:00.000Z "commit $full
+$other another session's commit
+    committed $other: quoted in a message
+seen: committed $other: .scratch/api/issues/02-two.md
+committed $other by another session"
+} >"$dir/$sid.jsonl"
+check "arrivals: a sha shown off a committed line is still an arrival" \
+    "arrival $other another session's commit" "$(run --dir "$repo" --session "$sid")"
+
 # A session that began after the last commit: no commit to read at all.
 row 2026-09-29T07:00:00.000Z >"$dir/$sid.jsonl"
 check "arrivals: none when no commit is that new" "arrivals: none" "$(run --dir "$repo" --session "$sid")"

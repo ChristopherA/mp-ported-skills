@@ -12,12 +12,16 @@
 # subagents' (supervise's transcript.sh finds them, wherever a worktree
 # moved them). Claude Code writes that row from the `[<branch> <sha>]` line
 # git commit prints, so a commit made with -q has none. Such a commit is the
-# session's too when its subject is in a Bash command of the session's that
-# runs `git commit` or capturing's `local-tracker.sh commit` (#236), or is
-# the first line of a file it wrote (a message for `git commit -F`); text
-# elsewhere does not count, so another session's
-# subject the session only quoted is still listed. Quotes and backslashes
-# are left out of both sides, so a subject quoted the shell's way matches.
+# session's too when a Bash result's output holds, at the start of a line,
+# the `committed <sha>: ` line capturing's `local-tracker.sh commit` prints,
+# however that script was called (#324); a sha shown anywhere else, as in
+# git log's output, does not count. It is also the session's when its
+# subject is in a Bash command of the session's that runs `git commit` or
+# `local-tracker.sh commit` (#236), whose output may have been discarded, or
+# is the first line of a file it wrote (a message for `git commit -F`); text
+# elsewhere does not count, so another session's subject the session only
+# quoted is still listed. Quotes and backslashes are left out of both sides,
+# so a subject quoted the shell's way matches.
 # A commit on the current branch with a committer date at or after the
 # start, made by neither, is an arrival. With no transcript, or none with a
 # start time, it says so and lists nothing: a guessed start would list this
@@ -91,14 +95,16 @@ transcripts() {
 }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/arrivals.XXXXXX") || fail "no temp folder"
 trap 'rm -rf "$tmp"' EXIT
-# The shas they recorded, one a line, and the text a -q commit's subject
-# may be found in: each Bash command that runs git commit (`C <command>`),
-# and each written file's first line (`F <line>`), one a line, with quotes
-# and backslashes left out. Each
-# line is read on its own (fromjson?), so a bad one skips only itself.
+# The shas they recorded or local-tracker.sh printed, one a line, and the
+# text a -q commit's subject may be found in: each Bash command that runs git
+# commit (`C <command>`), and each written file's first line (`F <line>`),
+# one a line, with quotes and backslashes left out. Each line is read on its
+# own (fromjson?), so a bad one skips only itself.
 transcripts | while IFS= read -r f; do
-    jq -R -r 'fromjson? | objects | .toolUseResult | objects | .gitOperation | objects
-              | .commit | objects | .sha // empty' "$f" || exit 1
+    jq -R -r 'fromjson? | objects | .toolUseResult | objects
+              | (.gitOperation | objects | .commit | objects | .sha // empty),
+                (.stdout | strings | split("\n")[]
+                 | capture("^committed (?<sha>[0-9a-f]+): ") | .sha)' "$f" || exit 1
 done >"$tmp/shas" || fail "a transcript of session $SESSION could not be read"
 transcripts | while IFS= read -r f; do
     jq -R -r 'fromjson? | objects | select(.type == "assistant") | .message.content[]? | objects

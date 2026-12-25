@@ -283,5 +283,7 @@ case $CMD in
     done
     git -C "$top" add -- "$@" || fail "git add failed"
     git -C "$top" commit -q -s -m "$MESSAGE" -- "$@" </dev/null || fail "the commit failed; the edits stay in the working tree"
+    # arrivals.sh reads this line, `committed <sha>: ` at its start, to credit
+    # the commit to the session that made it.
     printf 'committed %s: %s\n' "$(git -C "$top" rev-parse --short HEAD)" "$*" ;;
 esac
