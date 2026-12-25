@@ -70,8 +70,11 @@ nl='
 check "the function's start: the flags, then the loop command as the prompt" \
     "--disallowedTools${nl}$commas${nl}--no-chrome${nl}/mp-ported-skills:supervise . --loop --model claude-opus-5-6 --effort medium" \
     "$(args_of)"
-check "loop.md's example of a 1M window is the start command's model" yes \
-    "$(contains "$dir/loop.md" 'a 1M window, such as `claude-opus-5-6`')"
+model=$(printf '%s\n' "$fn" | sed -n 's/.* --model \([^ ]*\) .*/\1/p')
+check "loop.md's example of a 1M window is the start command's model" "$model" \
+    "$(sed -n 's/.*a 1M window, such as `\([^`]*\)`.*/\1/p' "$dir/loop.md")"
+check "resuming's state.sh offers the start command's model" "$model" \
+    "$(sed -n 's/^ *loop=".* --loop --model \([^ ]*\) .*/\1/p' "$dir/../resuming/scripts/state.sh")"
 check "the function's arguments replace the default command's" \
     "--disallowedTools${nl}$commas${nl}--no-chrome${nl}/mp-ported-skills:supervise ../app --loop 2" \
     "$(args_of ../app --loop 2)"
