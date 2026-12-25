@@ -7,7 +7,7 @@
 # tracker, #235) when that step is /implement of a ready-for-agent ticket
 # and nothing else is in flight: case 2, or case 1 when its only work in
 # flight is an in-motion parent whose next child is ready-for-agent. When
-# the step is refused only because it carries unpushed commits that a
+# the step is refused only because it carries unpushed commits that an
 # unfinished supervised run accounts for, of that ticket or of one it was
 # moved ahead of (#338), state.sh prints `continue: #N
 # from <sha>`, and step.sh prints `continue #N from <sha>`: the supervisor

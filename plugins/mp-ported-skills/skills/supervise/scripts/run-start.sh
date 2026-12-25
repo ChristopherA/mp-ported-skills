@@ -16,9 +16,13 @@
 
 # run_record_def: jq defs shared by run_start, run_held_row,
 # run_unfinished and run_workers, so they read record.sh's lines alike.
-# run_records($n; $local) lists the ticket's run records, supervised or by hand, oldest first, each as {body, supervised};
+# run_records($n; $local) lists the ticket's run records, supervised or by
+# hand, oldest first, each as {body, supervised};
 # run_outcome reads a supervised record's body as {k, s, dk, ds, held,
 # worker} from its first `- outcome:` line, or null when it has none.
+# newest_supervised reads run_held_row's records json, every ticket's
+# comments, as each ticket's newest run record when that is a supervised one
+# with an outcome, with its ticket.
 run_record_def='
     def run_records($n; $local):
         ($n | gsub("\\."; "\\.")) as $id
@@ -33,7 +37,11 @@ run_record_def='
            | (test(", held for review$")) as $held
            | capture("^- outcome: (?<k>no|[0-9]+) commits? after (?<s>[0-9a-f]{7,40})( in the Project repo(, (?<dk>no|[0-9]+) commits? after (?<ds>[0-9a-f]{7,40}) in the Distribution repo)?)?(,|$)")
            | . + {held: $held, worker: $worker}]
-        | first // null;'
+        | first // null;
+    def newest_supervised:
+        group_by(.ticket)[] | .[0].ticket as $n
+        | run_records($n; if ($n | contains("#")) then "1" else "" end) | last // empty | select(.supervised)
+        | .body | run_outcome // empty | . + {ticket: $n};'
 
 # run_start <dir> <ticket> <comments json> [<distribution repo>]: the full
 # sha of the run's start when the newest run record on the ticket (comments
@@ -202,10 +210,8 @@ run_held_base() {
 # Distribution repo is taken only at that repo's HEAD.
 run_held_row() {
     run_held_recs=$(printf '%s' "$2" | jq -r "$run_record_def"'
-        group_by(.ticket)[] | .[0].ticket as $n
-        | run_records($n; if ($n | contains("#")) then "1" else "" end) | last // empty | select(.supervised)
-        | .body | run_outcome // empty | select(.held and .worker != "-")
-        | "\($n) \(.k) \(.s) \(.dk // "-") \(.ds // "-") \(.worker)"') || return 1
+        newest_supervised | select(.held and .worker != "-")
+        | "\(.ticket) \(.k) \(.s) \(.dk // "-") \(.ds // "-") \(.worker)"') || return 1
     # In commit order: by how many commits each start has behind it, in both
     # repos, then a run with none of its own before one with some. Each line
     # is those two sort keys, then the ticket, its count and start, its
@@ -260,23 +266,22 @@ run_held_next() {
     run_held_to=$(run_start_kth "$1" "$run_held_from" "$4")
 }
 
-# run_unfinished <dir> <records json> [<distribution repo>]: the ticket whose
-# unfinished supervised run accounts for the unpushed commits, whichever
-# ticket is the next step (#338): the ticket on one line, then run_start's
-# start for it. The records json is run_held_row's. A ticket counts when its
-# newest run record is a supervised one not held for review, and run_start
-# accounts for the commits by it. Prints nothing when there is none; exits 1
-# when the records cannot be read.
+# run_unfinished <dir> <records json> [<distribution repo>]: the tickets
+# whose unfinished supervised run accounts for the unpushed commits,
+# whichever ticket is the next step (#338), one line each, run_start's start
+# after the ticket: `<ticket> <start>[ <dist start>]`. The records json is
+# run_held_row's. A ticket counts when its newest run record is a supervised
+# one not held for review, and run_start accounts for the commits by it. Two
+# match when both started at the same commit and counted as many, as when one
+# ticket's commits were set aside and another built from there. Prints
+# nothing when there is none; exits 1 when the records cannot be read.
 run_unfinished() {
     run_unfinished_list=$(printf '%s' "$2" | jq -r "$run_record_def"'
-        group_by(.ticket)[] | .[0].ticket as $n
-        | run_records($n; if ($n | contains("#")) then "1" else "" end) | last // empty | select(.supervised)
-        | .body | run_outcome // empty | select(.held | not) | $n') || return 1
+        newest_supervised | select(.held | not) | .ticket') || return 1
     for run_unfinished_n in $run_unfinished_list; do
         run_unfinished_recs=$(run_records_of "$run_unfinished_n" "$2") || return 1
         run_unfinished_start=$(run_start "$1" "$run_unfinished_n" "$run_unfinished_recs" "${3:-}") || continue
-        printf '%s\n%s\n' "$run_unfinished_n" "$run_unfinished_start"
-        return 0
+        printf '%s %s\n' "$run_unfinished_n" "$run_unfinished_start"
     done
 }
 

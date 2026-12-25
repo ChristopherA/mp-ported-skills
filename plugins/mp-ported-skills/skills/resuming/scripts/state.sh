@@ -876,7 +876,7 @@ gather() {
     # Unpushed commits on the default branch may be a supervised run, of the
     # next ticket or another, that a supervisor ended before pushing (#214).
     # So the offer reads the step as it would be without them (offer), and
-    # when a run record on that ticket accounts for them exactly (run-start.sh), offers
+    # when a run record on the ticket accounts for them exactly (run-start.sh), offers
     # the loop and prints `continue: #N from <start>`, which step.sh takes.
     # When they are the only refusal and no run accounts for them, the loop
     # is offered all the same, and a `push:` line names the push /supervise
@@ -1098,7 +1098,7 @@ gather() {
             return 0
         fi
         if [ -z "$hr_row" ]; then
-            [ -n "$review" ] || unfinished_run
+            [ -n "$review" ] || unfinished_run "$hr_all"
             return 0
         fi
         start=$hr_base dist_start=$hr_dbase review=
@@ -1108,24 +1108,33 @@ gather() {
 $hr_row
 EOF
     }
-    # unfinished_run: sets start (and dist_start), run_n and comments to an
-    # unfinished run of any ticket that accounts for the unpushed commits
-    # (#338), read from held_row's records. A closed ticket's run is passed
-    # over: nothing is left to continue. One of an open ticket /supervise may
-    # not launch (blocked, parked, or not ready-for-agent) is refused, with
-    # no push, since its work is unfinished.
+    # unfinished_run <records json>: sets start (and dist_start), run_n and
+    # comments to an unfinished run of any open ticket that accounts for the
+    # unpushed commits (#338), read from every ticket's comments. A closed
+    # ticket's records are left out: nothing is left to continue. Of several
+    # runs that account for them, the first that can continue is taken. A run
+    # of a ticket /supervise may not launch (blocked, parked, or not
+    # ready-for-agent) is refused, with no push, since its work is unfinished.
     unfinished_run() {
-        if ! ur=$(run_unfinished . "$hr_all" ${dist:+"$dist"}); then
-            records_unread="the tickets' run records"
-            return 0
-        fi
+        ur_open=$(printf '%s' "$rows" | jq -c 'map(.n | tostring)') &&
+            ur_recs=$(printf '%s' "$1" | jq -c --argjson open "$ur_open" 'map(select(.ticket as $t | $open | index($t)))') &&
+            ur=$(run_unfinished . "$ur_recs" ${dist:+"$dist"}) ||
+            { records_unread="the tickets' run records"; return 0; }
         [ -n "$ur" ] || return 0
-        ur_n=$(printf '%s\n' "$ur" | sed -n 1p)
-        printf '%s' "$rows" | jq -e --arg n "$ur_n" 'any(.[]; (.n | tostring) == $n)' >/dev/null || return 0
-        run_n=$ur_n
-        comments=$(run_records_of "$run_n" "$hr_all")
-        run_held "$(printf '%s\n' "$ur" | sed 1d)"
-        printf '%s' "$ready_rows" | jq -e --arg n "$run_n" 'any(.[]; (.n | tostring) == $n)' >/dev/null || run_free=
+        ur_found=
+        while read -r ur_n ur_start; do
+            ur_comments=$(run_records_of "$ur_n" "$ur_recs")
+            ur_free=
+            ! printf '%s' "$ready_rows" | jq -e --arg n "$ur_n" 'any(.[]; (.n | tostring) == $n)' >/dev/null || ur_free=1
+            ur_goes=
+            case $ur_free$(run_workers "$ur_n" "$ur_comments") in (1continue*) ur_goes=1 ;; esac
+            [ -n "$ur_goes" ] || [ -z "$ur_found" ] || continue
+            ur_found=1 run_n=$ur_n run_free=$ur_free comments=$ur_comments
+            run_held "$ur_start"
+            [ -z "$ur_goes" ] || break
+        done <<EOF
+$ur
+EOF
     }
     # all_comments <start>: every ticket's comments, oldest first, as
     # [{ticket, body}], for run_held_row and run_unfinished. On GitHub, one
@@ -1196,6 +1205,17 @@ EOF
         else
             refusal=$dist_refusal
         fi
+    fi
+    # The loop continues a run before the ticket moved ahead of it, so the
+    # queue names it first (#338).
+    if [ -n "$start" ] && [ -z "$review" ] && [ "$run_n" != "$step_n" ]; then
+        run_ref=$(ticket_ref "$run_n") run_queue=
+        for r in $(printf '%s\n' "$qout" | sed -n '1s/^queue: //p'); do
+            [ "$r" = "$run_ref" ] || run_queue="$run_queue $r"
+        done
+        qrest=$(printf '%s\n' "$qout" | sed 1d)
+        qout="queue: $run_ref$run_queue"
+        [ -z "$qrest" ] || qout=$(printf '%s\n%s' "$qout" "$qrest")
     fi
     if [ "$held" -gt 0 ] && [ -z "$start$ended" ] && [ -z "$push" ] && [ -z "$records_unread" ]; then
         [ -n "$impl" ] || return 0
