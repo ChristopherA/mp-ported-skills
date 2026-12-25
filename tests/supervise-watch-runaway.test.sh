@@ -36,7 +36,7 @@ check() { # <name> <expected> <actual>
 
 # Every variable the scripts read, set or unset here, so the result does not
 # depend on the session running the test.
-unset CLAUDE_CODE_SESSION_ATTENDED MP_SMART_ZONE_K CLAUDE_AUTOCOMPACT_PCT_OVERRIDE MP_AGENTS_TIMEOUT FAKE_PS FAKE_LSOF FAKE_LIST END
+unset CLAUDE_CODE_SESSION_ATTENDED MP_SMART_ZONE_K CLAUDE_AUTOCOMPACT_PCT_OVERRIDE MP_AGENTS_TIMEOUT FAKE_PS FAKE_LSOF FAKE_LIST FAKE_END
 cfg="$work/config"
 mkdir -p "$cfg"
 export CLAUDE_CONFIG_DIR="$cfg"
@@ -191,7 +191,7 @@ stub "$runaway"
 # --- when the default limit is reached (#328) ----------------------------------
 # On the fake clock, one poll every 5 minutes. The command starts, and the
 # worker writes its last row, as the watch does; each sleep brings ps's etime
-# up to the clock. At END seconds, when set, the command ends: its
+# up to the clock. At FAKE_END seconds, when set, the command ends: its
 # notification and the worker's closing text and turn end are written, and
 # claude agents shows the worker idle.
 . "$root/tests/fake-clock.sh"
@@ -202,11 +202,14 @@ cat >"$work/clock/sleep" <<EOF
 "$work/clock/advance" "\$@" || exit 1
 ran=\$((\$(cat "$work/clock/now") - $fake_clock_start))
 printf '  900   %02d:%02d:%02d   0.0 /bin/sh suite.sh\n' \$((ran / 3600)) \$((ran % 3600 / 60)) \$((ran % 60)) >"$work/ps.txt"
-[ -n "\${END:-}" ] && [ "\$ran" -ge "\$END" ] || exit 0
+[ -n "\${FAKE_END:-}" ] && [ "\$ran" -ge "\$FAKE_END" ] || exit 0
 cat "$work/ended.jsonl" >>"$tdir/$wsid.jsonl"
 cp "$work/idle.json" "$work/list.json"
 EOF
 chmod +x "$work/clock/sleep"
+for c in date sleep; do
+    [ "$(on_clock command -v "$c")" = "$work/clock/$c" ] || { echo "FAIL the fake $c is not first on PATH"; exit 1; }
+done
 jq -cn '
     {type: "user", isSidechain: false, origin: {kind: "task-notification"}, message: {role: "user",
         content: "<task-notification>\n<task-id>bsig1</task-id>\n<status>completed</status>\n</task-notification>"}},
@@ -228,12 +231,13 @@ watch_from_start() {
     echo "waited $(clock_slept)"
 }
 
-END=2100; export END
+FAKE_END=2100; export FAKE_END
 check "default limit: a command that runs 35 minutes and ends is no hang" "done
 cwd /work/project
+note claude agents still said working
 rc 0
-waited 2100" "$(watch_from_start | grep -v '^note ')"
-unset END
+waited 2100" "$(watch_from_start)"
+unset FAKE_END
 check "default limit: a command that never ends is a hang at 60 minutes" "hang
 cwd /work/project
 background bsig1 pid 900 has run 01:00:00 at 0.0% CPU: /bin/sh suite.sh
