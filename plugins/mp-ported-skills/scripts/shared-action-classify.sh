@@ -329,10 +329,12 @@ $(sed -n 's/^distribution //p' "$_cpm" | head -n 1)"
 # An unclosed quote or backtick, or an empty heredoc delimiter, falls back
 # to the quote-blind split: each separator, paren or backtick ends a
 # command, quotes and backslashes are dropped, and the follow line is read
-# from the whole text, so the scan then refuses more, never less. Until
-# #326, arithmetic that holds both a substitution and a paren inside quotes
-# or backticks prints that split and the lexed commands after it, since zsh
-# may run it as two subshells.
+# from the whole text. That refuses more, except that a refused form in a
+# quoted argument, such as the one of `sh -c`, is no longer seen. Until
+# #326, arithmetic that holds both a substitution and a paren that is
+# quoted, escaped or inside backticks prints that split and the lexed
+# commands after it, so a command may come twice, since zsh may run the
+# arithmetic as two subshells.
 classify_rs=$(printf '\036')
 classify_sub=$(printf '\035')
 command_segments() {
@@ -524,15 +526,15 @@ command_segments() {
         # zsh counts a paren inside quotes here too, so it reads
         # ((: ")"; cmd)) as two subshells where this reads arithmetic.
         # Returns where the outer paren closes, else 0. ba_qp is then
-        # whether it stepped over a paren inside quotes or backticks, which
-        # zsh would count (#326). One inside a $(...) or ${...} is not
+        # whether it stepped over a paren that is quoted, escaped or inside
+        # backticks, which zsh may count (#326). One inside a $(...) or ${...} is not
         # such a paren: zsh steps over those whole too. Only the classifier
         # reads ba_qp.
         function bal_arith(t, j,   m, c, q, dep, inner_end, qp) {
             m = length(t); q = ""; dep = 0; inner_end = 0; qp = 0
             for (; j <= m; j++) {
                 c = substr(t, j, 1)
-                if (q != "" && (c == "(" || c == ")")) qp = 1
+                if ((q != "" && (c == "(" || c == ")")) || (c == "\\" && substr(t, j + 1, 1) ~ /[()]/)) qp = 1
                 if (q == sq) { if (c == sq) q = ""; continue }
                 if (q == "ansi") { if (c == "\\") j++; else if (c == sq) q = ""; continue }
                 if (c == "\\") { j++; continue }
@@ -543,8 +545,8 @@ command_segments() {
                 if (c == "$" && substr(t, j + 1, 1) == "(" && substr(t, j + 2, 1) != "(") { j = bal_csub(t, j + 1); continue }
                 if (c == "`") {
                     while (j < m && (c = substr(t, ++j, 1)) != "`") {
-                        if (c == "\\") j++
-                        else if (c == "(" || c == ")") qp = 1
+                        if (c == "(" || c == ")") qp = 1
+                        else if (c == "\\" && substr(t, ++j, 1) ~ /[()]/) qp = 1
                     }
                     continue
                 }
@@ -766,11 +768,12 @@ command_segments() {
             out = ""; w = ""; inw = 0; seg = ""; nseg = 0; nofollow = 0; fallback = 0; splitalso = 0
             lex(s, 0)
             if (fallback) print "fallback"
-            else if (splitalso) printf "fallback\n%s", out
+            else if (splitalso) printf "split\n%s", out
             else printf "%s\n%s", (nofollow ? "nofollow" : "follow"), out
         }')
     case "$_cs_out" in
-    fallback*) ;;
+    fallback) _cs_lexed="" ;;
+    split*) _cs_lexed=${_cs_out#*"$classify_nl"} ;;
     *)
         printf '%s\n' "$_cs_out"
         return 0
@@ -782,8 +785,7 @@ command_segments() {
     esac
     printf '%s\n' "$1" | sed -E 's/(&&|\|\||[;&|()`])/\n/g' | tr -d "\"'\\\\" |
         awk -v rs="$classify_rs" '{ o = ""; for (k = 1; k <= NF; k++) o = o (k > 1 ? rs : "") $k; if (NF) print o }'
-    # The commands lexed beside the split, when there are any.
-    [ "$_cs_out" = fallback ] || printf '%s\n' "${_cs_out#*"$classify_nl"}"
+    [ -z "$_cs_lexed" ] || printf '%s\n' "$_cs_lexed"
 }
 
 # each_command <fn> <command>: runs fn on the words of each simple command

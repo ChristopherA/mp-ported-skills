@@ -454,6 +454,14 @@ echo $(( $(echo 1) + 2 ))
 echo $(( \$(echo x > $CLAUDE_CONFIG_DIR/rules/a.md) ))
 echo $(( $(echo 'echo x > $CLAUDE_CONFIG_DIR/rules/a.md' | wc -c) ))
 EOF
+# zsh reads a lone quote in double-quoted arithmetic as text, so it hides
+# nothing after it: these guard the scan going on through the arithmetic.
+while IFS= read -r p; do
+    check "a lone quote in \"\$((...))\": $p: deny" "deny" "$(bdecision 0 auto "$p" "$repo" "$cfg")"
+done <<'EOF'
+echo "$(( ##' ))"; echo x > $CLAUDE_CONFIG_DIR/rules/a.md; echo "$(( ##' ))"
+echo "$(( ' ))" | echo x > $CLAUDE_CONFIG_DIR/rules/a.md; echo "$(( ' ))"
+EOF
 check "a write after arithmetic holding a substitution: deny" "deny" \
     "$(bdecision 0 auto "echo \$(( \$(echo 1) + 2 )) > $cfg/rules/a.md" "$repo" "$cfg")"
 # ANSI-C quoting (#319): in $'...' a backslash escapes the next character,

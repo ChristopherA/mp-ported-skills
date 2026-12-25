@@ -54,12 +54,14 @@
 # into a shell, eval's words and `env -S`'s string are scanned again on
 # their own; one built from a substitution, or a shell reading a pipe or
 # heredoc, takes the whole-text check. Text the splitter cannot read (an
-# unclosed quote) falls back to the quote-blind split, which refuses more:
-# in an unattended session a false refusal costs a detour through the
-# supervisor, where a miss would publish. Arithmetic holding a substitution
-# and a quoted paren gets that split as well as its own scan, until #326.
+# unclosed quote or backtick, an empty heredoc delimiter) falls back to the
+# quote-blind split, since in an unattended session a false refusal costs a
+# detour through the supervisor, where a miss would publish. Arithmetic
+# holding a substitution and a quoted or escaped paren gets that split as
+# well as its own scan, until #326.
 #
-# Known gaps: a command built from variables (`g=git; $g push`), a
+# Known gaps: a `((` whose quoted or escaped paren makes zsh run it as two
+# subshells where this reads arithmetic (#326; ADR 0004), a command built from variables (`g=git; $g push`), a
 # wrapper not listed above (`sudo`, `find -exec`), a program that runs a
 # quoted string as code of its own (`perl -e 'system("git push")'`,
 # `python3 -c`, `awk`), which reads as quoted data, and a GraphQL mutation

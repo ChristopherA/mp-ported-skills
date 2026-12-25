@@ -421,15 +421,15 @@ tokens() {
         # zsh counts a paren inside quotes here too, so it reads
         # ((: ")"; cmd)) as two subshells where this reads arithmetic.
         # Returns where the outer paren closes, else 0. ba_qp is then
-        # whether it stepped over a paren inside quotes or backticks, which
-        # zsh would count (#326). One inside a $(...) or ${...} is not
+        # whether it stepped over a paren that is quoted, escaped or inside
+        # backticks, which zsh may count (#326). One inside a $(...) or ${...} is not
         # such a paren: zsh steps over those whole too. Only the classifier
         # reads ba_qp.
         function bal_arith(t, j,   m, c, q, dep, inner_end, qp) {
             m = length(t); q = ""; dep = 0; inner_end = 0; qp = 0
             for (; j <= m; j++) {
                 c = substr(t, j, 1)
-                if (q != "" && (c == "(" || c == ")")) qp = 1
+                if ((q != "" && (c == "(" || c == ")")) || (c == "\\" && substr(t, j + 1, 1) ~ /[()]/)) qp = 1
                 if (q == sq) { if (c == sq) q = ""; continue }
                 if (q == "ansi") { if (c == "\\") j++; else if (c == sq) q = ""; continue }
                 if (c == "\\") { j++; continue }
@@ -440,8 +440,8 @@ tokens() {
                 if (c == "$" && substr(t, j + 1, 1) == "(" && substr(t, j + 2, 1) != "(") { j = bal_csub(t, j + 1); continue }
                 if (c == "`") {
                     while (j < m && (c = substr(t, ++j, 1)) != "`") {
-                        if (c == "\\") j++
-                        else if (c == "(" || c == ")") qp = 1
+                        if (c == "(" || c == ")") qp = 1
+                        else if (c == "\\" && substr(t, ++j, 1) ~ /[()]/) qp = 1
                     }
                     continue
                 }
@@ -500,12 +500,15 @@ tokens() {
         # first character), print its text as a body, set sw to its text as
         # written, leave i on its last character and return 1. Arithmetic,
         # $((...)), is not a substitution, though it may hold some
-        # (arith_at).
-        function sub_at(   i0, j, e) {
+        # (arith_at). printed[i] is whether the one at i went out already,
+        # since the scan of double quotes reaches one twice.
+        function sub_at(   j, e, i0) {
+            i0 = i
             if (c == "$" && substr(s, i + 1, 1) == "(") {
                 if (substr(s, i + 2, 1) == "(" && bal_arith(s, i + 1)) return 0
                 i++; b = balanced()
-                print "b" substr(b, 2, length(b) - 2); sw = "$" b; return 1
+                if (!printed[i0]++) print "b" substr(b, 2, length(b) - 2)
+                sw = "$" b; return 1
             }
             if (c != "`") return 0
             b = ""; sw = c
@@ -515,7 +518,8 @@ tokens() {
                 if (e == "\\" && j < n && index("\"\\$`", substr(s, j + 1, 1))) { j++; e = substr(s, j, 1); sw = sw e }
                 b = b (e == "\n" ? nl : e)
             }
-            print "b" b; i = j; return 1
+            if (!printed[i0]++) print "b" b
+            i = j; return 1
         }
         # arith_at: when arithmetic, $((...)) or ((...), starts at i, print
         # each substitution in it as a body (#327), set aw to its text as
@@ -556,7 +560,11 @@ tokens() {
                     # runs as a command (#255): its text goes out as a body
                     # to scan and stays in the word, and the scan goes on
                     # past it, so a quote inside it does not end the word.
-                    if (c == "$" && arith_at()) { w = w aw; continue }
+                    # The substitutions in arithmetic go out first, and the
+                    # scan still goes on through its text: zsh reads a lone
+                    # quote there as text, where bal_arith reads on to the
+                    # next one, past the end of the arithmetic (#326).
+                    if (c == "$") { i0 = i; arith_at(); i = i0; c = "$" }
                     if (sub_at()) { w = w sw; continue }
                     if (c == "\"") q = ""; else w = w (c == "\n" ? nl : c)
                     continue

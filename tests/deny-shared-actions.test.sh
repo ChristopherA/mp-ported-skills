@@ -1027,7 +1027,8 @@ git|push
 v=@" "$(segs_of "$(printf "v=\$(cat <<'EOF'\n)\nEOF\ngit push)")")"
 # A substitution inside arithmetic is a command of its own (#327), so a push
 # wrapped in sh -c there is seen. Quotes in arithmetic do not stop it, as
-# they do not inside double quotes; a backslash does.
+# they do not inside double quotes; a backslash does. The plain push rows,
+# and the last four forms, were refused before #327 too.
 while IFS= read -r p; do
     for push in 'git push https://example.invalid/x.git' "sh -c 'git push https://example.invalid/x.git'"; do
         check "in arithmetic: $p with $push: deny" "deny" \
@@ -1051,7 +1052,8 @@ a[$(CMD)]=1
 echo ${a[$(CMD)]}
 EOF
 # zsh reads these as two subshells and runs the push, where the lexer reads
-# arithmetic, so the fallback's split stays for them until #326.
+# arithmetic, so the fallback's split stays for them until #326. They were
+# refused before #327 too, and guard against a regression.
 while IFS= read -r p; do
     check "a quoted paren in arithmetic: $p: deny" "deny" "$(decision 0 auto "$p")"
 done <<'EOF'
@@ -1059,6 +1061,10 @@ done <<'EOF'
 ((cd /tmp; : ")" $(date) ; git push))
 ((cd /tmp; : $(date) $'\')' ; git push))
 ((cd /tmp; : `echo ')'` ; git push))
+((: \( $(date) ; git push))
+((: \( `date` ; git push))
+((: "\(" $(date) ; git push))
+echo "$((: \( $(date) ; git push))"
 echo "$( ((cd /tmp; : ')' $(date) ; git push)) )"
 EOF
 while IFS= read -r p; do
