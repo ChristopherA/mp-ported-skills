@@ -28,10 +28,13 @@
 # Exits 0 only when every file passed, 1 when one did not or an option is
 # wrong. An INT, TERM, HUP or QUIT stops the files it started, with TERM and
 # then, after 2 seconds, KILL, and exits 128 plus the signal's number.
+# Started with `&` from a script, it has INT and QUIT ignored, as sh leaves
+# them: stop it there with TERM.
 
 set -u
 
-# The files that fail under load, one per line, each with its reason.
+# The files that have failed beside other test files, one per line, each with
+# what was seen.
 run_alone() {
     cat <<'EOF'
 live-worker-cleanup  its INT checks failed beside another suite run (#235)
@@ -121,7 +124,7 @@ pool() {
                 my $name = shift @names;
                 sigprocmask(SIG_BLOCK, $held);
                 my $pid = fork;
-                defined $pid or die "fork: $!\n";
+                defined $pid or do { print STDERR "fork: $!\n"; $stop->() };
                 if ($pid == 0) {
                     $SIG{$_} = "DEFAULT" for @sigs;
                     setpgrp(0, 0);
@@ -176,13 +179,13 @@ fi
 total=0 passed=0 failed=""
 for name in $together $alone; do
     total=$((total + 1))
-    status=$(cat "$out/$name.status" 2>/dev/null)
-    if [ "$status" = "exit 0" ]; then
+    ended=$(cat "$out/$name.status" 2>/dev/null)
+    if [ "$ended" = "exit 0" ]; then
         passed=$((passed + 1))
         continue
     fi
     failed="$failed $name"
-    printf 'FAIL %s: %s\n' "$name" "${status:-no status reported}"
+    printf 'FAIL %s: %s\n' "$name" "${ended:-no status reported}"
     cat "$out/$name.out" 2>/dev/null
     echo
 done

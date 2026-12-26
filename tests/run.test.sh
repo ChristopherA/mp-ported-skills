@@ -104,6 +104,8 @@ file a </dev/null
 mkdir "$work/no-perl"
 printf '#!/bin/sh\nexit 126\n' >"$work/no-perl/perl"
 chmod +x "$work/no-perl/perl"
+check "no status: the fake perl is found" "$work/no-perl/perl" \
+    "$(PATH="$work/no-perl:$PATH"; export PATH; command -v perl)"
 out=$(PATH="$work/no-perl:$PATH"; export PATH; sh "$dir/tests/run.sh" </dev/null 2>&1)
 rc=$?
 check "no status: exits 1" 1 "$rc"
@@ -196,14 +198,14 @@ check "a test file can trap INT" "trapped" "$(cat "$dir/marks/int" 2>/dev/null)"
 
 # An interrupted runner stops the files it started, one that ignores TERM
 # and their children included, and starts no other.
-for sig in INT TERM HUP; do
-    case $sig in INT) want=130 ;; TERM) want=143 ;; HUP) want=129 ;; esac
+for sig in INT TERM HUP QUIT; do
+    case $sig in INT) want=130 ;; TERM) want=143 ;; HUP) want=129 ;; QUIT) want=131 ;; esac
     checkout "stop-$sig"
     echo 'trap "echo cleaned >\"\$M/cleaned\"" EXIT; sleep 60 & echo $! >"$M/child"; echo $$ >"$M/a"; wait' | file aaa
     echo 'trap "" TERM; echo $$ >"$M/b"; while :; do sleep 0.2; done # the ignoring one' | file bbb
     echo ': >"$M/late"' | file c
     # perl gives the runner the signal's default back, as a terminal does.
-    perl -e '$SIG{$_} = "DEFAULT" for qw(INT TERM HUP); exec @ARGV' \
+    perl -e '$SIG{$_} = "DEFAULT" for qw(INT TERM HUP QUIT); exec @ARGV' \
         sh "$dir/tests/run.sh" --jobs 2 </dev/null >"$dir/out" 2>&1 &
     run_pid=$!
     until_true test -s "$dir/marks/a" -a -s "$dir/marks/b"
