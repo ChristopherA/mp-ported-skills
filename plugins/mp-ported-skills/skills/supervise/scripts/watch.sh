@@ -136,13 +136,24 @@
 # <time>, <N>h <M>m ago` (claude agents keeps a worker that ended on a
 # question blocked until someone answers, and a watch that waited for it to
 # leave blocked sat silent for hours, #58); or when its turn has not ended
-# (a permission prompt, or a question asked through a tool) and its
-# transcript did not grow between two polls, with a last line `note still
-# blocked; its transcript has not grown in <N>s`. --file sees one snapshot,
-# so it adds only the first note.
+# (a question asked through a tool) and its transcript did not grow between
+# two polls, with a last line `note still blocked; its transcript has not
+# grown in <N>s`. --file sees one snapshot, so it adds only the first note.
+#
+# A permission prompt under --wait-blocked is waited on longer (#342), since
+# one can end by itself: Claude Code refuses an unanswered prompt of its
+# removal check after 120 seconds, and the worker goes on. It is returned,
+# with the same `note still blocked` line, once the transcript has not grown
+# in --prompt-limit seconds (default 180: the 120, and time for the worker's
+# next row). An ordinary prompt waits until someone answers it, so it reaches
+# that limit. A prompt this watch did not start on is a second one, which
+# the maintainer has not been told of: one after a working poll, or one whose
+# needs line names something else. It is returned at once, with no such note.
+# Whether a prompt still waits is read from claude agents alone: the job's
+# state.json reads `state: working` with a null block all the while.
 #
 # Usage:
-#   watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] [--interval SECONDS] [--timeout SECONDS] [--stall SECONDS] [--background-limit SECONDS]
+#   watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked [--prompt-limit SECONDS]] [--detail PATH [--capture]] [--interval SECONDS] [--timeout SECONDS] [--stall SECONDS] [--background-limit SECONDS]
 #       poll while working (and, with --wait-blocked, while blocked as
 #       above); on timeout print the last
 #       one and exit 124
@@ -235,6 +246,7 @@ INTERVAL=30
 TIMEOUT=14400
 STALL=1800
 BG_LIMIT=3600
+PROMPT_LIMIT=180
 
 need_value() { [ $# -ge 2 ] || { printf 'Error: %s needs a value\n' "$1" >&2; exit 1; }; }
 while [ $# -gt 0 ]; do
@@ -249,6 +261,7 @@ while [ $# -gt 0 ]; do
         --held)     need_value "$@"; HELD="$2"; shift 2 ;;
         --ticket)   need_value "$@"; TICKET="${2#\#}"; TICKET_GIVEN=1; shift 2 ;;
         --wait-blocked) WAIT_BLOCKED=1; shift ;;
+        --prompt-limit) need_value "$@"; PROMPT_LIMIT="$2"; shift 2 ;;
         --detail)   need_value "$@"; DETAIL="$2"; shift 2 ;;
         --capture)  CAPTURE=1; shift ;;
         --interval) need_value "$@"; INTERVAL="$2"; shift 2 ;;
@@ -256,7 +269,7 @@ while [ $# -gt 0 ]; do
         --stall)    need_value "$@"; STALL="$2"; shift 2 ;;
         --background-limit) need_value "$@"; BG_LIMIT="$2"; shift 2 ;;
         --help)
-            printf 'Usage: watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] [--interval S] [--timeout S] [--stall S] [--background-limit S] | watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] --file PATH | watch.sh --dir DIR --snapshot\n'
+            printf 'Usage: watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked [--prompt-limit S]] [--detail PATH [--capture]] [--interval S] [--timeout S] [--stall S] [--background-limit S] | watch.sh --id ID [--dir DIR [--since FILE]] [--after EPOCH] [--ticket N] [--zone [--held PID]] [--wait-blocked] [--detail PATH [--capture]] --file PATH | watch.sh --dir DIR --snapshot\n'
             printf 'Prints: working, moved, done, blocked signing approval, parked, capture-due, hang, blocked <what>, stopped, gone or unknown <state>; then cwd, reading, needs, helper, background, after, question, worktree, branch and commit lines.\n'
             exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 1 ;;
@@ -307,6 +320,7 @@ case $INTERVAL in '' | *[!0-9]*) fail "--interval needs whole seconds, not '$INT
 case $TIMEOUT in '' | *[!0-9]*) fail "--timeout needs whole seconds, not '$TIMEOUT'" ;; esac
 case $STALL in '' | *[!0-9]*) fail "--stall needs whole seconds, not '$STALL'" ;; esac
 case $BG_LIMIT in '' | *[!0-9]*) fail "--background-limit needs whole seconds, not '$BG_LIMIT'" ;; esac
+case $PROMPT_LIMIT in '' | *[!0-9]*) fail "--prompt-limit needs whole seconds, not '$PROMPT_LIMIT'" ;; esac
 case $AFTER in *[!0-9]*) fail "--after needs epoch seconds, not '$AFTER'" ;; esac
 case $HELD in *[!0-9]*) fail "--held needs the pid on a helper line, not '$HELD'" ;; esac
 [ -z "$HELD" ] || [ -n "$ZONE" ] || fail "--held is read only with --zone"
@@ -938,6 +952,8 @@ stall_since=$start
 block_seen=""
 block_size=""
 block_since=$start
+block_needs=""
+worked=""
 hung=0
 while :; do
     # A read past agents.sh's limit is one failed poll, read again at the
@@ -990,21 +1006,36 @@ while :; do
             fi ;;
     esac
     case $out in
-        working*) ;;
+        working*) worked=1 ;;
         "blocked signing approval"*) returned "$out"; verdict "$out" "$list"; exit 0 ;;
         blocked*)
             # With --wait-blocked, a block mid-turn is waited on while its
-            # transcript grows; report() added the note to one whose turn
-            # ended.
+            # transcript grows, and a permission prompt until it has held
+            # still for --prompt-limit; report() added the note to one whose
+            # turn ended.
             [ -n "$WAIT_BLOCKED" ] || { returned "$out"; verdict "$out" "$list"; exit 0; }
             sid=$(session_id_of "$list")
             turn_ended "$sid" && { returned "$out"; verdict "$out" "$list"; exit 0; }
             size=$(transcript_size "$sid")
-            if [ -n "$block_seen" ] && [ "$size" = "$block_size" ]; then
+            limit=0
+            case $out in
+                "blocked permission prompt"*)
+                    limit=$PROMPT_LIMIT
+                    # A second prompt. An empty needs line is no other
+                    # prompt: an answer can clear it before the list leaves
+                    # blocked.
+                    needs=$(printf '%s\n' "$out" | sed -n 's/^needs //p')
+                    if [ -n "$worked" ] || { [ -n "$block_seen" ] && [ -n "$needs" ] && [ "$needs" != "$block_needs" ]; }; then
+                        returned "$out"; verdict "$out" "$list"; exit 0
+                    fi
+                    [ -z "$needs" ] || block_needs=$needs ;;
+            esac
+            if [ -z "$block_seen" ] || [ "$size" != "$block_size" ]; then
+                block_seen=1 block_size=$size block_since=$now
+            elif [ $((now - block_since)) -ge "$limit" ]; then
                 out=$(printf '%s\nnote still blocked; its transcript has not grown in %ss' "$out" "$((now - block_since))")
                 returned "$out"; verdict "$out" "$list"; exit 0
-            fi
-            block_seen=1 block_size=$size block_since=$now ;;
+            fi ;;
         *) returned "$out"; verdict "$out" "$list"; exit 0 ;;
     esac
     if [ $((now - start)) -ge "$TIMEOUT" ]; then
