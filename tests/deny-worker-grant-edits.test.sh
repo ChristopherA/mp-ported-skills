@@ -550,6 +550,86 @@ echo $((1<<2))
 ((x = 1 << 2))
 echo $(( "1" + 2 ))
 EOF
+# Four forms that hid a command from the scan (#334): one after a ((...))
+# with no separator, one after a # in a pattern's parens, one in a case arm
+# whose pattern opens with a paren that closes before its end, and one after
+# a lone quote in $[...]. Each form runs CMD in zsh. \n is a newline.
+while IFS= read -r p; do
+    for w in 'echo x > $CLAUDE_CONFIG_DIR/rules/a.md' 'touch $CLAUDE_CONFIG_DIR/rules/a.md'; do
+        c=$(printf '%s' "$p" | sed -e "s|CMD|$w|" -e 's/\\n/\
+/')
+        check "a form that hid a command: $p: $w: deny" "deny" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+    done
+    c=$(printf '%s' "$p" | sed -e 's|CMD|echo x|' -e 's/\\n/\
+/')
+    check "a form that hid a command: $p: echo x: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+if ((1)) then CMD; fi
+if ((1)) CMD
+if ((1))then CMD; fi
+while ((1)) do CMD; break; done
+for ((i=0; i<1; i++)) CMD
+echo "$(if ((1)) then CMD; fi)"
+echo "$(if ((1)) then case a in a) CMD;; esac; fi)"
+[[ a == (#i)A ]]; CMD
+[[ a == (b #c) ]]; CMD
+[[ a == b || a == (#i)A ]]; CMD
+[[ a == (a)# ]]; CMD
+[[ a == ((a)|b)# ]]; CMD
+echo "$([[ a == (a)# ]]; CMD)"
+[[ a == (a|$(echo a # it's\n)) ]]; CMD
+`(# "a" it's (b)\n CMD)`
+`a=(# it's\n a); CMD`
+a[$(echo 1)]=(# it's\n a); CMD
+setopt nonomatch; x=1 a=(# it's\n a ((#i)(a))); CMD
+{(# it's\n CMD) }
+echo "$([[ a == (#i)A ]]; CMD)"
+setopt nonomatch; echo (#i)A; CMD
+echo ${(#)x}; CMD
+case a in (b #c)|a) CMD;; esac
+echo "$(case a in (b #c)|a) CMD;; esac)"
+echo "$(case a in (a)) CMD;; esac)"
+echo "$(case a in (a) ) CMD;; esac)"
+echo "$(case a in (b)|a) CMD;; esac)"
+echo "$(case a in (b) | a) CMD;; esac)"
+echo "$(case ab in (a)b) CMD;; esac)"
+echo "$(case a in (a)(|b)) CMD;; esac)"
+echo "$(case a in (a)"") CMD;; esac)"
+echo "$(case 5 in (|x)<->) CMD;; esac)"
+echo "$(case a in b) ;; (a)) CMD;; esac)"
+echo "$(case a in (a) CMD;; esac)"
+echo "$(case a in (a|b) CMD;; esac)"
+echo "$(case a in (($((##")))}\'|a)) CMD;; esac)"
+case a in (($((##")))}\'|a)) CMD;; esac
+echo $[##']; CMD; echo $[##']
+echo "$[##"]"; CMD; echo "$[##"]"
+echo "$(echo $[##']; CMD)"
+echo "$(echo "$[##"]"; CMD)"
+echo $[1<<2]\nCMD
+echo $[ $(CMD) ]
+echo "$[ $(CMD) ]"
+echo $[ 1 + $[ `CMD` ] ]
+EOF
+# What those rules must leave alone: a comment in a subshell, an array or a
+# substitution, and an operator inside $[...].
+while IFS= read -r p; do
+    c=$(printf '%s' "$p" | sed -e 's|CMD|touch $CLAUDE_CONFIG_DIR/rules/a.md|' -e 's/\\n/\
+/g')
+    check "no command runs a write: $p: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+(# CMD\n echo a)
+echo a | (# (CMD)\n cat)
+a=(# it (CMD)\n b)
+f() (# (CMD)\n echo a)
+echo "$(# (CMD)\n echo a)"
+((1)) # (CMD)
+echo $[ 1 #; CMD ]
+echo $[ 2 > $CLAUDE_CONFIG_DIR/rules/a.md ]
+EOF
+# A substitution in $[...] runs in the folder it stands in, whatever a later
+# cd does. Refused before the change too.
+check "a write in \$[...] before a cd away: deny" "deny" \
+    "$(bdecision 0 auto "cd rules; echo \$[ \$(echo x > a.md) ]; cd /tmp" "$cfg" "$cfg")"
 check "a write after arithmetic holding a substitution: deny" "deny" \
     "$(bdecision 0 auto "echo \$(( \$(echo 1) + 2 )) > $cfg/rules/a.md" "$repo" "$cfg")"
 # ANSI-C quoting (#319): in $'...' a backslash escapes the next character,

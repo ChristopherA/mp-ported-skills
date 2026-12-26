@@ -1161,6 +1161,79 @@ echo $(( $(echo 'git push' | wc -c) ))
 echo $(( $(echo '(git push)' | wc -c) ))
 echo $(( \$(git push) ))
 EOF
+# Four forms that hid a command from the scan (#334): one after a ((...))
+# with no separator, one after a # in a pattern's parens, one in a case arm
+# whose pattern opens with a paren that closes before its end, and one after
+# a lone quote in $[...]. Each form runs CMD in zsh. \n is a newline.
+while IFS= read -r p; do
+    check "a form that hid a command: $p: a push: deny" "deny" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed -e 's|CMD|git push https://example.invalid/x.git|' -e 's/\\n/\
+/')")"
+    check "a form that hid a command: $p: echo x: allowed" "" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed -e 's|CMD|echo x|' -e 's/\\n/\
+/')")"
+done <<'EOF'
+if ((1)) then CMD; fi
+if ((1)) CMD
+if ((1))then CMD; fi
+while ((1)) do CMD; break; done
+for ((i=0; i<1; i++)) CMD
+echo "$(if ((1)) then CMD; fi)"
+echo "$(if ((1)) then case a in a) CMD;; esac; fi)"
+[[ a == (#i)A ]]; CMD
+[[ a == (b #c) ]]; CMD
+[[ a == b || a == (#i)A ]]; CMD
+[[ a == (a)# ]]; CMD
+[[ a == ((a)|b)# ]]; CMD
+echo "$([[ a == (a)# ]]; CMD)"
+[[ a == (a|$(echo a # it's\n)) ]]; CMD
+`(# "a" it's (b)\n CMD)`
+`a=(# it's\n a); CMD`
+a[$(echo 1)]=(# it's\n a); CMD
+setopt nonomatch; x=1 a=(# it's\n a ((#i)(a))); CMD
+{(# it's\n CMD) }
+echo "$([[ a == (#i)A ]]; CMD)"
+setopt nonomatch; echo (#i)A; CMD
+echo ${(#)x}; CMD
+case a in (b #c)|a) CMD;; esac
+echo "$(case a in (b #c)|a) CMD;; esac)"
+echo "$(case a in (a)) CMD;; esac)"
+echo "$(case a in (a) ) CMD;; esac)"
+echo "$(case a in (b)|a) CMD;; esac)"
+echo "$(case a in (b) | a) CMD;; esac)"
+echo "$(case ab in (a)b) CMD;; esac)"
+echo "$(case a in (a)(|b)) CMD;; esac)"
+echo "$(case a in (a)"") CMD;; esac)"
+echo "$(case 5 in (|x)<->) CMD;; esac)"
+echo "$(case a in b) ;; (a)) CMD;; esac)"
+echo "$(case a in (a) CMD;; esac)"
+echo "$(case a in (a|b) CMD;; esac)"
+echo "$(case a in (($((##")))}\'|a)) CMD;; esac)"
+case a in (($((##")))}\'|a)) CMD;; esac
+echo $[##']; CMD; echo $[##']
+echo "$[##"]"; CMD; echo "$[##"]"
+echo "$(echo $[##']; CMD)"
+echo "$(echo "$[##"]"; CMD)"
+echo $[1<<2]\nCMD
+echo $[ $(CMD) ]
+echo "$[ $(CMD) ]"
+echo $[ 1 + $[ `CMD` ] ]
+EOF
+# What those rules must leave alone: a comment in a subshell, an array or a
+# substitution, and a separator or a comment sign inside $[...].
+while IFS= read -r p; do
+    check "no command runs a push: $p: allowed" "" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed 's/\\n/\
+/g')")"
+done <<'EOF'
+(# git push\n echo a)
+echo a | (# (git push)\n cat)
+a=(# it (git push)\n b)
+f() (# (git push)\n echo a)
+echo "$(# (git push)\n echo a)"
+((1)) # (git push)
+echo $[ 1 #; git push ]
+EOF
 check "command_segments: a substitution in arithmetic is a command of its own" "nofollow
 echo|git push
 date
