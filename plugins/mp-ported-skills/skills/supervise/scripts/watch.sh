@@ -145,10 +145,15 @@
 # removal check after 120 seconds, and the worker goes on. It is returned,
 # with the same `note still blocked` line, once the transcript has not grown
 # in --prompt-limit seconds (default 180: the 120, and time for the worker's
-# next row). An ordinary prompt waits until someone answers it, so it reaches
-# that limit. A prompt this watch did not start on is a second one, which
-# the maintainer has not been told of: one after a working poll, or one whose
-# needs line names something else. It is returned at once, with no such note.
+# next row), or once the same prompt has shown for twice that while the
+# transcript grew, as a subagent's rows can grow it with nobody answering:
+# `note still blocked; the same prompt has shown for <N>s while its
+# transcript grew`. An ordinary prompt can wait until someone answers it, so
+# it reaches the limit. Whether its turn reads as ended is not asked. A
+# prompt this watch did not start on is a second one, which the maintainer
+# has not been told of: one after a working poll or another block, or one
+# whose needs line names something else. It is returned at once, with no
+# such note.
 # Whether a prompt still waits is read from claude agents alone: the job's
 # state.json reads `state: working` with a null block all the while.
 #
@@ -247,6 +252,7 @@ TIMEOUT=14400
 STALL=1800
 BG_LIMIT=3600
 PROMPT_LIMIT=180
+PROMPT_LIMIT_GIVEN=""
 
 need_value() { [ $# -ge 2 ] || { printf 'Error: %s needs a value\n' "$1" >&2; exit 1; }; }
 while [ $# -gt 0 ]; do
@@ -261,7 +267,7 @@ while [ $# -gt 0 ]; do
         --held)     need_value "$@"; HELD="$2"; shift 2 ;;
         --ticket)   need_value "$@"; TICKET="${2#\#}"; TICKET_GIVEN=1; shift 2 ;;
         --wait-blocked) WAIT_BLOCKED=1; shift ;;
-        --prompt-limit) need_value "$@"; PROMPT_LIMIT="$2"; shift 2 ;;
+        --prompt-limit) need_value "$@"; PROMPT_LIMIT="$2"; PROMPT_LIMIT_GIVEN=1; shift 2 ;;
         --detail)   need_value "$@"; DETAIL="$2"; shift 2 ;;
         --capture)  CAPTURE=1; shift ;;
         --interval) need_value "$@"; INTERVAL="$2"; shift 2 ;;
@@ -324,6 +330,7 @@ case $PROMPT_LIMIT in '' | *[!0-9]*) fail "--prompt-limit needs whole seconds, n
 case $AFTER in *[!0-9]*) fail "--after needs epoch seconds, not '$AFTER'" ;; esac
 case $HELD in *[!0-9]*) fail "--held needs the pid on a helper line, not '$HELD'" ;; esac
 [ -z "$HELD" ] || [ -n "$ZONE" ] || fail "--held is read only with --zone"
+[ -z "$PROMPT_LIMIT_GIVEN" ] || [ -n "$WAIT_BLOCKED" ] || fail "--prompt-limit is read only with --wait-blocked"
 [ -z "$TICKET_GIVEN" ] || ticket_kind "$TICKET" >/dev/null ||
     fail "--ticket needs the ticket's number or its <feature-slug>#<NN> id, not '$TICKET'"
 # The parked branch's name carries the id as ticket_key gives it,
@@ -795,7 +802,7 @@ report() {
     fi
     if [ -n "$WAIT_BLOCKED" ]; then
         case $out in
-            "blocked signing approval"*) ;;
+            "blocked signing approval"* | "blocked permission prompt"*) ;;
             blocked*)
                 sid=$(session_id_of "$1")
                 if turn_ended "$sid"; then
@@ -938,6 +945,9 @@ returned() {
     return 0
 }
 
+# finish_watch: end the polling loop on this poll's report.
+finish_watch() { returned "$out"; verdict "$out" "$list"; exit 0; }
+
 if [ -n "$FILE" ]; then
     [ -f "$FILE" ] || { printf 'Error: no such file: %s\n' "$FILE" >&2; exit 1; }
     list=$(command cat "$FILE")
@@ -952,7 +962,8 @@ stall_since=$start
 block_seen=""
 block_size=""
 block_since=$start
-block_needs=""
+prompt_since=""
+prompt_needs=""
 worked=""
 hung=0
 while :; do
@@ -1007,36 +1018,43 @@ while :; do
     esac
     case $out in
         working*) worked=1 ;;
-        "blocked signing approval"*) returned "$out"; verdict "$out" "$list"; exit 0 ;;
+        "blocked signing approval"*) finish_watch ;;
         blocked*)
             # With --wait-blocked, a block mid-turn is waited on while its
-            # transcript grows, and a permission prompt until it has held
-            # still for --prompt-limit; report() added the note to one whose
-            # turn ended.
-            [ -n "$WAIT_BLOCKED" ] || { returned "$out"; verdict "$out" "$list"; exit 0; }
+            # transcript grows; report() added the note to one whose turn
+            # ended. A permission prompt is waited on for --prompt-limit.
+            [ -n "$WAIT_BLOCKED" ] || finish_watch
             sid=$(session_id_of "$list")
-            turn_ended "$sid" && { returned "$out"; verdict "$out" "$list"; exit 0; }
             size=$(transcript_size "$sid")
-            limit=0
+            still=0
             case $out in
                 "blocked permission prompt"*)
-                    limit=$PROMPT_LIMIT
-                    # A second prompt. An empty needs line is no other
-                    # prompt: an answer can clear it before the list leaves
-                    # blocked.
+                    still=$PROMPT_LIMIT
                     needs=$(printf '%s\n' "$out" | sed -n 's/^needs //p')
-                    if [ -n "$worked" ] || { [ -n "$block_seen" ] && [ -n "$needs" ] && [ "$needs" != "$block_needs" ]; }; then
-                        returned "$out"; verdict "$out" "$list"; exit 0
+                    # A second prompt: the worker went on, or was blocked on
+                    # something else, or the needs line changed. An empty
+                    # one says nothing, since an answer can clear it before
+                    # the list leaves blocked.
+                    [ -z "$worked" ] || finish_watch
+                    if [ -z "$prompt_since" ]; then
+                        [ -z "$block_seen" ] || finish_watch
+                        prompt_since=$now
+                    elif [ -n "$needs" ] && [ -n "$prompt_needs" ] && [ "$needs" != "$prompt_needs" ]; then
+                        finish_watch
+                    elif [ $((now - prompt_since)) -ge $((2 * PROMPT_LIMIT)) ]; then
+                        out=$(printf '%s\nnote still blocked; the same prompt has shown for %ss while its transcript grew' "$out" "$((now - prompt_since))")
+                        finish_watch
                     fi
-                    [ -z "$needs" ] || block_needs=$needs ;;
+                    [ -z "$needs" ] || prompt_needs=$needs ;;
+                *) ! turn_ended "$sid" || finish_watch ;;
             esac
             if [ -z "$block_seen" ] || [ "$size" != "$block_size" ]; then
                 block_seen=1 block_size=$size block_since=$now
-            elif [ $((now - block_since)) -ge "$limit" ]; then
+            elif [ $((now - block_since)) -ge "$still" ]; then
                 out=$(printf '%s\nnote still blocked; its transcript has not grown in %ss' "$out" "$((now - block_since))")
-                returned "$out"; verdict "$out" "$list"; exit 0
+                finish_watch
             fi ;;
-        *) returned "$out"; verdict "$out" "$list"; exit 0 ;;
+        *) finish_watch ;;
     esac
     if [ $((now - start)) -ge "$TIMEOUT" ]; then
         verdict "$out" "$list"

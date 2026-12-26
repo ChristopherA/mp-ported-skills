@@ -43,6 +43,10 @@ check "it watches again with --wait-blocked" yes \
     "$(has_in "$route" "run the same watch again, in the background, with the same options and \`--wait-blocked\` added")"
 check "a second prompt goes to the maintainer too" yes \
     "$(has_in "$route" "with no \`note still blocked\` line is a second prompt")"
+check "so does one with another needs line than the one reported" yes \
+    "$(has_in "$route" "whose \`needs\` line is not the one you told the maintainer")"
+check "a watch that timed out on it is no second prompt" yes \
+    "$(has_in "$route" "or from a watch that exited 124, is still waiting")"
 check "claude agents, not state.json, says whether it still waits" yes \
     "$(has_in "$route" "Whether a prompt still waits is what \`claude agents\` says, which the watch reads, never the job's \`state.json\`")"
 check "one still waiting is reported as stuck, after the route" yes \

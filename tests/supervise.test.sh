@@ -1045,6 +1045,8 @@ command rm -rf "$cfg/projects" "$cfg/jobs/c2a368ee"
 # prompt, one the maintainer was not told of, at once.
 prompt_file="$cfg/projects/-work-project/91a06a74-3c17-4d7f-a012-61d07453d1c8.jsonl"
 prompt_state="$cfg/jobs/91a06a74/state.json"
+prompt_asks='approve Bash: rm -rf "$d"'
+prompt_needs=$prompt_asks
 prompt_row() { # <name> <jq edit of the worker's row>
     jq "map(if .id == \"91a06a74\" then $2 else . end)" "$fixtures/blocked-permission-prompt.json" >"$work/prompt-$1.json"
 }
@@ -1063,7 +1065,7 @@ prompt_watch() { # <options> <state>... -- a poll every 30 s, the last state rep
     opts=$1; shift
     reset_fake
     mkdir -p "$cfg/jobs/91a06a74"
-    jq '.needs = "approve Bash: rm -rf \"$d\""' "$fixtures/job-state.json" >"$prompt_state"
+    jq --arg n "$prompt_needs" 'if $n == "" then . else .needs = $n end' "$fixtures/job-state.json" >"$prompt_state"
     for f in "$@"; do echo "$work/prompt-$f.json"; done >"$fake/seq"
     # shellcheck disable=SC2086
     on_clock env PATH="$work/bin:$work/hooked:$work/clock:$PATH" sh "$scripts/watch.sh" --id 91a06a74 --wait-blocked $opts --interval 30 --timeout 900 </dev/null
@@ -1103,13 +1105,32 @@ check "prompt: something else, it returned at its first poll" "90" "$(clock_slep
 at_time 60 "jq 'del(.needs)' '$prompt_state' >'$work/needs' && mv -f '$work/needs' '$prompt_state'"
 check "prompt: one whose needs is cleared is no second prompt" "stopped" \
     "$(prompt_watch "" blocked blocked blocked blocked working stopped | sed -n 1p)"
-command rm -f "$work/on-sleep" "$prompt_file"
+# The job's needs can be written after the list says blocked.
+at_time 30 "jq '.needs = \"approve Bash: rm -rf x\"' '$prompt_state' >'$work/needs' && mv -f '$work/needs' '$prompt_state'"
+prompt_needs=''
+check "prompt: one whose needs is written late is no second prompt" "note still blocked; its transcript has not grown in 180s" \
+    "$(prompt_watch "" blocked | sed -n '$p')"
+prompt_needs=$prompt_asks
+# A subagent's rows can grow the transcript while nobody answers.
+printf 'echo "{}" >>"%s"\n' "$prompt_file" >"$work/on-sleep"
+check "prompt: one that waits while the transcript grows returns at twice the limit" "$waiting
+note still blocked; the same prompt has shown for 360s while its transcript grew" "$(prompt_watch "" blocked)"
+check "prompt: growing, it returned at twice the limit" "360" "$(clock_slept)"
+command rm -f "$work/on-sleep"
+# A list that still says so after the turn ended is waited on as any other,
+# and not read as a second prompt for want of the note.
+transcript turn-ended -work-project 91a06a74-3c17-4d7f-a012-61d07453d1c8
+check "prompt: one whose turn reads as ended is waited on too" "$waiting
+note still blocked; its transcript has not grown in 180s" "$(prompt_watch "" blocked)"
+check "prompt: turn ended, a stale one is watched to the next state" "stopped" \
+    "$(prompt_watch "" blocked blocked stopped | sed -n 1p)"
+command rm -f "$prompt_file"
 check "prompt: with no transcript found, one still waiting returns at the limit" "blocked permission prompt" \
     "$(prompt_watch "" blocked | sed -n 1p)"
 check "prompt: no transcript, it returned at the limit" "180" "$(clock_slept)"
 command rm -rf "$cfg/projects" "$cfg/jobs/91a06a74"
 
-for bad in "--id c2a368ee --prompt-limit x" "--id c2a368ee --prompt-limit" "--id c2a368ee --stall x" "--id c2a368ee --stall -1" "--id c2a368ee --stall"; do
+for bad in "--id c2a368ee --wait-blocked --prompt-limit x" "--id c2a368ee --wait-blocked --prompt-limit" "--id c2a368ee --prompt-limit 60" "--id c2a368ee --stall x" "--id c2a368ee --stall -1" "--id c2a368ee --stall"; do
     # shellcheck disable=SC2086
     sh "$scripts/watch.sh" $bad </dev/null >/dev/null 2>&1
     check "watch: refuses $bad" "1" "$?"
