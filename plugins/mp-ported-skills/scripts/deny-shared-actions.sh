@@ -148,8 +148,19 @@ match_fs=$(printf '\034')
 matches=""
 # scan_collect: adds matched, when set, to matches, with the words of the
 # simple command it came from (scan_part), and clears it for the next one.
+# A part that differs from one before it only in where its words end is that
+# part in another reading of a ${...} (#341), and is not added again.
 scan_collect() {
     [ -n "$matched" ] || return 0
+    _sc="$matched$match_fs${classify_dir:-}$match_fs$scan_part"
+    case "$nl$matches" in
+    *"$nl$_sc$nl"*) ;;
+    *)
+        case "$nl$(printf '%s' "$matches" | tr '\036' ' ')$nl" in
+        *"$nl$(printf '%s' "$_sc" | tr '\036' ' ')$nl"*) matched=""; return 0 ;;
+        esac
+        ;;
+    esac
     matches="$matches$matched$match_fs${classify_dir:-}$match_fs$scan_part$nl"
     matched=""
 }
@@ -186,6 +197,11 @@ scan_command() {
     # `command -p`) bypasses worker-bin's git, so a push it runs is
     # never handed on to the wrapper (#94).
     seg_bypass=""
+    # What follows a } or a ]] is a line of its own that starts with it, or
+    # the rest of a `{ ...; }` (#341). Whether a cd there runs is not known,
+    # so the folder is left where it was.
+    seg_cut=""
+    case "${1:-}" in '}' | ']]') seg_cut=yes; shift ;; esac
     # Skip words that run what follows them: VAR=value assignments,
     # shell keywords, and wrappers such as env, command, xargs and
     # `sh -c`, each past its own flags. Repeats until a word names the
@@ -324,6 +340,7 @@ scan_command() {
     esac
     case "${1##*/}" in
     cd)
+        [ -z "$seg_cut" ] || return 0
         # A later git runs where cd went (`cd <repo> && git push`), so
         # the grant is read there (#141), when follow_cd says it can
         # be. `cd` alone goes home; `cd -` is not followed.

@@ -1294,6 +1294,16 @@ echo ${x:- <<E}\nCMD
 [[ a == <->(b #c) ]]; CMD
 > ${x:- #a} CMD
 >f while [[ a == a ]] do CMD; break; done
+echo "${x:-" #"}"; CMD
+echo "$(echo "${x:-" #"}"; CMD)"
+if { true }>f then CMD; fi
+>'!' CMD
+>\& CMD
+>! f CMD
+>>| f CMD
+&>! f CMD
+[[ a == <00000000000000000000000000000000000000000000000000000000000001-5>(#i) ]]; CMD
+{ true; } always { CMD }
 echo "$([[ a == <->(#i) ]]; CMD)"
 echo "$(case a { a) CMD;; })"
 echo "$(case a { b) :;; a) CMD })"
@@ -1341,11 +1351,27 @@ echo "$(case a { a) echo CMD;; })"
 EOF
 check "a command after ]] in a text the scan cannot read: deny" "deny" \
     "$(decision 0 auto 'if [[ a == a ]] then git push https://example.invalid/x.git; fi; echo "')"
+# A cd after a ]] may not run, so a push after it is judged where it was
+# before: the second repo has a remote on this machine, whose push is not
+# shared.
+local_repo=$(mktemp -d)
+git init -q "$local_repo"
+git -C "$local_repo" remote add origin "$local_repo"
+check "a cd after ]] to a repo with a local remote, then a push: deny" "deny" \
+    "$(decision 0 auto "if [[ a == b ]] then cd $local_repo; fi; git push")"
+rm -rf "$local_repo"
+# One command read twice, in two readings of its text, is listed once.
+check "--list names a push with a blank in a \${...} once" 1 \
+    "$(list 'git push https://example.invalid/x.git ${x:- a}' "$outside" | wc -l | tr -d ' ')"
+check "--list names a push after a } once" 1 \
+    "$(list '{ true; } always { git push https://example.invalid/x.git }' "$outside" | wc -l | tr -d ' ')"
+check "--list names two pushes alike twice" 2 \
+    "$(list 'git push https://example.invalid/x.git; git push https://example.invalid/x.git' "$outside" | wc -l | tr -d ' ')"
 check "command_segments: a command after ]] or } follows the whole one" "follow
 if|[[|a|==|a|]]|then|ls
-then|ls
+]]|then|ls
 {|true|}|always|{|date|}
-always|{|date|}" "$(segs_of "if [[ a == a ]] then ls; { true } always { date }")"
+}|always|{|date|}" "$(segs_of "if [[ a == a ]] then ls; { true } always { date }")"
 check "command_segments: a substitution in arithmetic is a command of its own" "nofollow
 echo|git push
 date

@@ -314,6 +314,9 @@ git -c a=b commit --message="Bump plugin to ${n}" -m "The $body"
 env -u SSH_AUTH_SOCK git commit -q -S --message "Bump $what to 0.8.227"
 if out=$(git commit -q -m "Bump plugin to `cat v`" 2>&1); then echo "$out"; fi
 echo "it's $((1 + 2))" >&2 && { X=1 command git commit -q -am "$verb plugin to 0.8.227"; }
+if [[ a == a ]] then git commit -qm "Bump plugin to $n"; fi
+{ true } always { git commit -qm "Bump plugin to $n" }
+{ true; } always { git commit -qm "Bump plugin to $n" }
 FORMS
 
 # Texts and commands that do not fit, each in a call around the commit.

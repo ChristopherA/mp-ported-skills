@@ -333,8 +333,8 @@ $(sed -n 's/^distribution //p' "$_cpm" | head -n 1)"
 # after it, stands where a command starts, the commands of each further
 # reading, as a pattern, follow those of the first, and so do those of the
 # readings that take the shapes of #341 as zsh does (wide). zsh needs no
-# separator after a } or the ]] of a [[ either, so what follows one in a
-# simple command is printed again as a command of its own.
+# separator after a } or the ]] of a [[ either, so a simple command that
+# holds one is printed again from it on, that word first.
 # An unclosed quote or backtick, or an empty heredoc delimiter, falls back
 # to the quote-blind split: each separator, paren or backtick ends a
 # command, quotes and backslashes are dropped, and the follow line is read
@@ -346,36 +346,39 @@ classify_rs=$(printf '\036')
 classify_sub=$(printf '\035')
 command_segments() {
     _cs_out=$(printf '%s' "$1" | awk '
-        # wq is whether any of the word was quoted or stood in a ${...}, and
-        # cuts the places in seg where a command may start after a word with
-        # no separator (cmd_word). ends prints what follows each as a
-        # command of its own, after the whole.
+        # wq is whether any of the word was quoted or stood in a ${...}, wr
+        # whether it starts with a redirection operator, and cuts where each
+        # word starts in seg that a command may follow with no separator, a }
+        # or a ]] (cmd_word). ends prints the command from each on, that word
+        # first, after the whole.
         function endw() {
             if (inw) {
                 seg = seg (nseg ? rs : "") w; nseg++
-                # A redirection: an operator alone has its file next.
-                if (!cw_red && w ~ /^([0-9]?[<>]|&>)/) cw_red = (w ~ /^[0-9]?[<>&|!]+$/)
-                else if (cmd_word(w, wq)) cuts = cuts length(seg) " "
+                # A redirection (wr): an operator alone has its file next.
+                # A file of quoted operator characters gets the mark of a
+                # substitution, so that no caller reads it as one.
+                if (wr && !cw_red) { if (w ~ /^[0-9]?[<>&|!]+$/) { if (wq) seg = seg mk; else cw_red = 1 } }
+                else if (cmd_word(w, wq)) cuts = cuts (length(seg) - length(w) + 1) " "
             }
-            w = ""; inw = 0; wq = 0
+            w = ""; inw = 0; wq = 0; wr = 0
         }
         function ends(   k, n, at) {
             endw()
             if (nseg) out = out seg "\n"
             n = split(cuts, at, " ")
-            for (k = 1; k <= n; k++) if (at[k] < length(seg)) out = out substr(seg, at[k] + 2) "\n"
+            for (k = 1; k <= n; k++) if (at[k] > 1 && index(substr(seg, at[k]), rs)) out = out substr(seg, at[k]) "\n"
             seg = ""; nseg = 0; cuts = ""; cw_cmd = 1; cw_red = 0
         }
         # sublex: lex a substitution body as commands of its own, keeping
         # the word and command being built around it.
-        function sublex(t, d,   sw, sinw, sseg, snseg, scuts, scond, scmd, sred) {
+        function sublex(t, d,   sw, sinw, sseg, snseg, scuts, scond, scmd, sred, swr) {
             sw = w; sinw = inw; sseg = seg; snseg = nseg; scuts = cuts
-            scond = cw_cond; scmd = cw_cmd; sred = cw_red; cw_red = 0
+            scond = cw_cond; scmd = cw_cmd; sred = cw_red; swr = wr; cw_red = 0; wr = 0
             w = ""; inw = 0; wq = 0; seg = ""; nseg = 0; cuts = ""; cw_cond = 0; cw_cmd = 1
             lex(t, d)
             # The word around it holds a substitution, so it is no keyword.
             w = sw; inw = sinw; wq = 1; seg = sseg; nseg = snseg; cuts = scuts
-            cw_cond = scond; cw_cmd = scmd; cw_red = sred
+            cw_cond = scond; cw_cmd = scmd; cw_red = sred; wr = swr
             nofollow = 1
         }
         # The case statements open in a paren scan (#291), so that the )
@@ -403,18 +406,18 @@ command_segments() {
         function case_word(dep,   top, kw) {
             if (cp_w == "" && !cp_wq) return
             top = (cp_n && cp_d[cp_n] == dep); kw = (cp_wq ? "" : cp_w)
-            if (cp_cmd == 2 && kw ~ /^(case|esac)$/ && !wide()) cp_cmd = 0
+            if (cp_cmd == 2 && kw ~ /^(case|esac)$/ && !take_wide()) cp_cmd = 0
             if (top && cp_s[cp_n] == "subj") cp_s[cp_n] = "in"
-            else if (top && cp_s[cp_n] == "in") { if (kw == "in" || (cp_w ~ /^[{]/ && wide())) { cp_s[cp_n] = "pat"; cp_ps = (kw == "in" || kw == "{") } else cp_n-- }
-            else if (top && cp_s[cp_n] == "pat") { if (cp_ps && (kw == "esac" || (kw == "}" && wide()))) cp_n--; cp_ps = 0 }
+            else if (top && cp_s[cp_n] == "in") { if (kw == "in" || (cp_w ~ /^[{]/ && take_wide())) { cp_s[cp_n] = "pat"; cp_ps = (kw == "in" || kw == "{") } else cp_n-- }
+            else if (top && cp_s[cp_n] == "pat") { if (cp_ps && (kw == "esac" || (kw == "}" && take_wide()))) cp_n--; cp_ps = 0 }
             else if (cp_cmd && kw == "case") { cp_d[++cp_n] = dep; cp_s[cp_n] = "subj"; cp_b[cp_n] = 0 }
             else if (cp_cmd && kw == "esac" && top && cp_s[cp_n] == "body") cp_n--
             else if (top && cp_s[cp_n] == "body" && kw == "{" && (cp_cmd || cp_fn)) cp_b[cp_n]++
-            else if (top && cp_s[cp_n] == "body" && kw == "}") { if (cp_b[cp_n]) cp_b[cp_n]--; else if (wide()) cp_n-- }
+            else if (top && cp_s[cp_n] == "body" && kw == "}") { if (cp_b[cp_n]) cp_b[cp_n]--; else if (take_wide()) cp_n-- }
             if (cp_cmd && kw ~ /^(function|repeat)$/) cp_fn = 1
             if (kw == "[[" && cp_cmd) cp_cond = 1
             if (kw == "}" || (kw == "]]" && cp_cond) || (kw == "{" && cp_fn && !cp_cmd)) cp_cmd = 2
-            else if (kw !~ /^(then|do|else|elif|if|while|until|!|[{]|time|always)$/) cp_cmd = 0
+            else if (!cmd_lead(kw)) cp_cmd = 0
             if (kw == "]]") cp_cond = 0
             if (kw == "{") cp_fn = 0
             cp_w = ""; cp_wq = 0
@@ -465,19 +468,27 @@ command_segments() {
             if (c == "\n" && bal_hn) { case_char(c, nx, dep); return bal_bodies(t, j) }
             return 0
         }
-        # wide: whether this reading, 4 to 7, takes the shapes of #341 as
+        # take_wide: whether this reading, 4 to 7, takes the shapes of #341 as
         # zsh does: a ${...} is one word, with any blank, #, << or separator
         # in it text, a number range <N-M> is one word, a case may use { and
         # }, and a "$(...)" in another is stepped over whole. A reading that
         # meets one and does not take it so sets wide_open, and next_reading
         # then adds those that do: they stand beside the narrow ones, never
         # in their place.
-        function wide() { if (reading < 4) wide_open = 1; return (reading >= 4) }
+        function take_wide() { if (reading < 4) wide_open = 1; return (reading >= 4) }
         # bal_range: t at j is a <: where the number range it opens ends, a
         # pattern that a ( may follow, or 0.
-        function bal_range(t, j) {
-            return (match(substr(t, j, 60), /^<[0-9]*-[0-9]*>/) && wide() ? j + RLENGTH - 1 : 0)
+        # rg_end holds where each ended, for bal_single.
+        function bal_range(t, j,   e) {
+            if (substr(t, j + 1, 1) !~ /[0-9-]/ || !match(substr(t, j), /^<[0-9]*-[0-9]*>/)) return 0
+            e = j + RLENGTH - 1
+            if (!take_wide()) return 0
+            rg_end[bal_key(t, e)] = 1
+            return e
         }
+        # cmd_lead: whether a command follows the word x, itself one that
+        # stands where a command starts.
+        function cmd_lead(x) { return x ~ /^(then|do|else|elif|if|while|until|!|[{]|time|always)$/ }
         # cmd_word: whether a command may start right after x, a word of a
         # simple command, quoted or not, with no separator between (#341):
         # after a } and after the ]] that closes a [[. cw_cond counts the [[
@@ -489,7 +500,7 @@ command_segments() {
             if (quoted) { cw_cmd = 0; return 0 }
             if (x == "}" || (x == "]]" && cw_cond)) { if (x == "]]") cw_cond--; cw_cmd = 1; return 1 }
             if (x == "[[" && cw_cmd) cw_cond++
-            cw_cmd = (cw_cmd && x ~ /^(then|do|else|elif|if|while|until|!|[{]|time|always)$/)
+            cw_cmd = (cw_cmd && cmd_lead(x))
             return 0
         }
         # bal_param: t at j is the { of a ${: to its closing }, quotes,
@@ -498,7 +509,7 @@ command_segments() {
         # that ends elsewhere, a wide reading takes it.
         function bal_param(t, j,   k, e) {
             k = bal_key(t, j)
-            if (!(k in bw_memo)) { e = bal_parend(t, j, 0); bw_memo[k] = bal_parend(t, j, 1); if (e != bw_memo[k] && !wide()) bw_memo[k] = e }
+            if (!(k in bw_memo)) { e = bal_parend(t, j, 0); bw_memo[k] = bal_parend(t, j, 1); if (e != bw_memo[k] && !take_wide()) bw_memo[k] = e }
             return bw_memo[k]
         }
         function bal_parend(t, j, full,   m, c, e, q, dep) {
@@ -702,7 +713,7 @@ command_segments() {
         # number range opens a pattern in a wide reading (#341).
         function bal_single(t, j,   e, p, pv, x) {
             pv = substr(t, j - 1, 1)
-            if ((j > 1 && index("$<>", pv) && !bal_escaped(t, j - 1) && !(pv == ">" && reading >= 4 && substr(t, (j > 60 ? j - 60 : 1), (j > 60 ? 60 : j - 1)) ~ /<[0-9]*-[0-9]*>$/)) || substr(t, j + 1, 1) == ")" || !index(t, "#")) return 0
+            if ((j > 1 && index("$<>", pv) && !bal_escaped(t, j - 1) && !(bal_key(t, j - 1) in rg_end)) || substr(t, j + 1, 1) == ")" || !index(t, "#")) return 0
             e = bal_patrest(t, j)
             if (substr(t, j, e - j + 1) !~ /[ \t\n;&|()<>]#/) return 0
             x = substr(t, 1, j - 1)
@@ -729,11 +740,12 @@ command_segments() {
         # and a single ( before a # are judged apart (#334), since one may
         # open a command where the other opens a pattern: 1 and 3 only when
         # a (( was open, 2 and 3 only when a single ( was. 4 to 7 are 0 to 3
-        # again, wide, only when a narrow one met a shape of #341. A reading
-        # may find one that those before it did not.
+        # again, wide, only when a narrow one met a shape of #341, or, when
+        # only is set, the ones it names and no others. A reading may find
+        # one that those before it did not.
         function next_reading(   r) {
             for (r = 0; r < 8; r++)
-                if (!(r in was_read) && (r % 2 == 0 || ba_open) && (r % 4 < 2 || bp_open) && (r < 4 || wide_open)) { was_read[r] = 1; return r }
+                if (!(r in was_read) && (r % 2 == 0 || ba_open) && (r % 4 < 2 || bp_open) && (only == "" ? r < 4 || wide_open : (r >= 4) == (only == "wide"))) { was_read[r] = 1; return r }
             return -1
         }
         # bal_casepat: t at j is a ( where a case pattern starts. zsh ends
@@ -819,7 +831,7 @@ command_segments() {
                 }
                 if (bq == "\"") {
                     if (c == "\"") bq = ""
-                    else if (c == "$" && ((k = bal_dollar(t, j)) || (k = bal_dqsub(t, j)))) { b = b substr(t, j + 1, k - j); j = k }
+                    else if (c == "$" && ((k = bal_dollar(t, j)) || (k = bal_dqsub(t, j)) || (k = bal_qparam(t, j)))) { b = b substr(t, j + 1, k - j); j = k }
                     continue
                 }
                 if (c == "$" && substr(t, j + 1, 1) == sq) { j++; b = b sq; bq = "ansi"; cp_wq = 1; continue }
@@ -852,13 +864,31 @@ command_segments() {
             bend = (j > m ? m : j)
             return b
         }
+        # bal_qparam: t at j is the $ of a ${ in double quotes: where it ends
+        # when it holds a double quote, which nests there and does not end
+        # the quotes around it (#341), else 0.
+        function bal_qparam(t, j,   m, c, k, e, dep, tick) {
+            if (substr(t, j + 1, 1) != "{") return 0
+            m = length(t); dep = 1; tick = 0
+            for (k = j + 2; k <= m; k++) {
+                c = substr(t, k, 1)
+                if (c == "\\") { k++; continue }
+                if (c == "`") { tick = !tick; continue }
+                if (tick) continue
+                if (c == "$" && ((e = bal_dollar(t, k)) || (substr(t, k + 1, 1) == "(" && (e = bal_csub(t, k + 1))))) { k = e; continue }
+                if (c == "$" && substr(t, k + 1, 1) == "{") { dep++; k++; continue }
+                if (c == "}" && --dep == 0) break
+                if (c == "\"" && !(k = bal_math(t, k + 1, "\""))) return 0
+            }
+            return (k <= m && index(substr(t, j, k - j + 1), "\"") && take_wide() ? k : 0)
+        }
         # bal_dqsub: t at j is the $ of a $( in double quotes, in a paren
         # scan: where it ends when it holds a double quote, which the scan
         # would else take for the end of the quotes around it (#341).
         function bal_dqsub(t, j,   k) {
             if (substr(t, j + 1, 1) != "(") return 0
             k = bal_csub(t, j + 1)
-            return (index(substr(t, j, k - j + 1), "\"") && wide() ? k : 0)
+            return (index(substr(t, j, k - j + 1), "\"") && take_wide() ? k : 0)
         }
         # bal_csub: t at j is the ( of a $(: where its ) is, read as a
         # paren scan reads it.
@@ -945,6 +975,7 @@ command_segments() {
                             continue
                         }
                         if (x == "[" && arith(t, i, d)) { x = atext; gsub("\n", nl, x); w = w x; i = aend; continue }
+                        if (k = bal_qparam(t, i)) { x = substr(t, i, k - i + 1); bodysubs(x, d); gsub("\n", nl, x); w = w x; i = k; continue }
                     }
                     if (c == "`") { i = btick(t, i, d); w = w mk; continue }
                     w = w (c == "\n" ? nl : c); continue
@@ -983,12 +1014,13 @@ command_segments() {
                 if (c == "(" && w ~ /[<>]$/ && i - 1 != rend && !bal_escaped(t, i - 1)) {
                     i = sublexbal(t, i, d); w = w mk; continue
                 }
-                if (i <= brc && index(" \t\n#;&|()<>", c) && wide()) { w = w (c == "\n" ? nl : c); inw = 1; wq = 1; continue }
+                if (i <= brc && index(" \t\n#;&|()<>", c) && take_wide()) { w = w (c == "\n" ? nl : c); inw = 1; wq = 1; continue }
                 if (c == "#" && !inw && i > pat) { while (i < n && substr(t, i + 1, 1) != "\n") i++; continue }
                 if (c == " " || c == "\t") { endw(); continue }
-                # A redirection right after a ]] ends that word.
-                if ((c == "<" || c == ">") && w == "]]" && !wq && cw_cond) endw()
-                if (c == "<" && substr(t, i + 1, 2) == "<<") { endw(); w = "<<<"; inw = 1; endw(); i += 2; continue }
+                # A redirection right after a } or a ]] ends that word.
+                if ((c == "<" || c == ">") && !wq && (w == "}" || (w == "]]" && cw_cond))) endw()
+                if ((c == "<" || c == ">") && !wq && w ~ /^[0-9]?$/) wr = 1
+                if (c == "<" && substr(t, i + 1, 2) == "<<") { endw(); w = "<<<"; inw = 1; wr = 1; endw(); i += 2; continue }
                 if (c == "<" && substr(t, i + 1, 1) == "<") {
                     # A heredoc: its delimiter, and whether any of it was
                     # quoted, which makes the body pure data.
@@ -1016,7 +1048,7 @@ command_segments() {
                 }
                 if (c == "&") {
                     if (substr(t, i + 1, 1) == "&") { ends(); i++; continue }
-                    if (substr(t, i + 1, 1) == ">") { w = w "&>"; i++; inw = 1; continue }
+                    if (substr(t, i + 1, 1) == ">") { if (w == "") wr = 1; w = w "&>"; i++; inw = 1; continue }
                     if (w ~ /[<>]$/ && i - 1 != rend) { w = w c; continue }
                     ends(); nofollow = 1; continue
                 }
@@ -1053,7 +1085,7 @@ command_segments() {
         # read_text: s as commands in out, in the current reading
         # (next_reading). added: the lines of b that a does not hold.
         function read_text() {
-            out = ""; w = ""; inw = 0; wq = 0; seg = ""; nseg = 0; cuts = ""; cw_cond = 0; cw_cmd = 1; cw_red = 0; fallback = 0
+            out = ""; w = ""; inw = 0; wq = 0; seg = ""; nseg = 0; cuts = ""; cw_cond = 0; cw_cmd = 1; cw_red = 0; wr = 0; fallback = 0
             lex(s, 0)
         }
         function added(a, b,   k, n, ln, r, seen) {
@@ -1089,9 +1121,9 @@ command_segments() {
     esac
     printf '%s\n' "$1" | sed -E 's/(&&|\|\||[;&|()`])/\n/g' | tr -d "\"'\\\\" |
         awk -v rs="$classify_rs" '
-            # The words from f on, then what follows each } or ]] (#341).
+            # The words from f on, then those from each } or ]] on (#341).
             function put(f,   k, o) { o = $f; for (k = f + 1; k <= NF; k++) o = o rs $k; print o }
-            NF { put(1); for (j = 1; j < NF; j++) if ($j == "}" || $j == "]]") put(j + 1) }'
+            NF { put(1); for (j = 2; j < NF; j++) if ($j == "}" || $j == "]]") put(j) }'
     [ -z "$_cs_out" ] || printf '%s\n' "${_cs_out#?}"
 }
 

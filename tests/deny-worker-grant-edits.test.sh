@@ -688,6 +688,16 @@ echo ${x:- <<E}\nCMD
 [[ a == <->(b #c) ]]; CMD
 > ${x:- #a} CMD
 >f while [[ a == a ]] do CMD; break; done
+echo "${x:-" #"}"; CMD
+echo "$(echo "${x:-" #"}"; CMD)"
+if { true }>f then CMD; fi
+>'!' CMD
+>\& CMD
+>! f CMD
+>>| f CMD
+&>! f CMD
+[[ a == <00000000000000000000000000000000000000000000000000000000000001-5>(#i) ]]; CMD
+{ true; } always { CMD }
 echo "$([[ a == <->(#i) ]]; CMD)"
 echo "$(case a { a) CMD;; })"
 echo "$(case a { b) :;; a) CMD })"
@@ -702,6 +712,13 @@ echo "$(if [[ a == a ]] then case a in a) CMD;; esac; fi)"
 echo "$({ true } always { case a in a) CMD;; esac })"
 echo "$(echo "$(((##")) # a\nCMD)")"
 echo "$(echo "$(echo a # "\nCMD)")"
+> >(cat) CMD
+EOF
+# Refused before #341 too, which reads what a redirection starts anew.
+while IFS= read -r p; do
+    c=$(printf '%s' "$p" | sed 's|CMD|touch $CLAUDE_CONFIG_DIR/rules/a.md|')
+    check "a form refused before too: $p: deny" "deny" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
 >/dev/null CMD
 > /dev/null CMD
 2>/dev/null CMD
@@ -714,7 +731,6 @@ echo "$(echo "$(echo a # "\nCMD)")"
 if true; then >/dev/null CMD; fi
 X=1 >/dev/null CMD
 command 2>/dev/null CMD
-> >(cat) CMD
 EOF
 # The same shapes as data, or before a command that only names a write.
 while IFS= read -r p; do
@@ -734,11 +750,37 @@ echo "$(case a { a) echo CMD;; })"
 >/dev/null echo CMD
 EOF
 check "a cd before a } moves the command after it: deny" "deny" \
-    "$(bdecision 0 auto "{ cd rules } always { echo x > a.md }" "$cfg" "$cfg")"
-check "a cd after a } moves the command after it once: deny" "deny" \
+    "$(bdecision 0 auto "{ cd rules } always { touch a.md }" "$cfg" "$cfg")"
+check "a cd after a } moves the command after it: deny" "deny" \
     "$(bdecision 0 auto "{ true } always { cd rules }; touch a.md" "$cfg" "$cfg")"
-check "a } as an argument, which bash allows, hides none after it: deny" "deny" \
+check "a } as an argument, which bash allows, refused before too: deny" "deny" \
     "$(bdecision 0 auto "bash -c 'touch } $cfg/rules/a.md'" "$repo" "$cfg")"
+# A cd that the hooks before #341 did not see, since it follows a } or a ]]
+# or stands after a shape they misread, may not run, or not in this shell,
+# so it does not hide a write in the folder the shell was in. Refused before
+# too. Each runs after a cd to the rules folder.
+while IFS= read -r p; do
+    check "a cd that may not run hides no write: $p: deny" "deny" \
+        "$(bdecision 0 auto "cd \$CLAUDE_CONFIG_DIR/rules; $p" "$repo" "$cfg")"
+done <<'EOF'
+if [[ -d /nope ]] then cd /nope; fi; touch a.md
+if [[ a == b ]] cd /tmp; echo x > a.md
+if { false } then cd /tmp; fi; touch a.md
+while [[ a == b ]] do cd /tmp; done; touch a.md
+({ true } always { cd /tmp }); touch a.md
+{ true } always { cd /tmp } | cat; touch a.md
+{ true } always { cd /tmp } & touch a.md
+f() { { true } always { cd /tmp } }; touch a.md
+bash -c 'echo } cd /tmp; touch a.md'
+echo "$(touch a.md)"; if [[ a == a ]] then cd /tmp; fi
+echo "$(touch a.md)"; echo ${x:- #a}; cd /tmp
+echo "$(touch a.md)"; [[ a == <->(#i) ]]; cd /tmp
+EOF
+# Nested forms are read once in each pass, not once per reading at every
+# level: at 12 levels the scan of #341's first build ran past the limit.
+c=:
+for _n in 1 2 3 4 5 6 7 8 9 10 11 12; do c="if [[ \"\$($c)\" == <->(#i) ]] then :; fi"; done
+check "nested forms of #341 are read within the limit: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
 # A substitution in $[...] runs in the folder it stands in, whatever a later
 # cd does. Refused before the change too.
 check "a write in \$[...] before a cd away: deny" "deny" \

@@ -96,6 +96,11 @@ function list(closer,    c, n, W, R, fd, hd, out, app, piped, i, dash) {
         }
         word(closer)
         if (WR ~ /^[0-9]+$/ && !WQ && (C[P] == "<" || C[P] == ">")) { fd = WR; continue }
+        if (n && !WQ && (WR == "}" || WR == "]]")) {
+            # zsh needs no separator after either (#341): what follows is a
+            # command of its own, with the } or ]] as its first word.
+            command(W, R, n, hd, out, app); n = hd = app = 0; out = ""
+        }
         n++; W[n] = WT; R[n] = WR
     }
     command(W, R, n, hd, out, app)
@@ -217,8 +222,9 @@ function unescape(s,    i, r, c) {
 function command(W, R, n, hd, out, app,    i, j, name) {
     if (unrun) return 0
     for (i = 1; i <= n; i++) {
+        if (i == 1 && n > 1 && (R[1] == "}" || R[1] == "]]")) continue
         if (W[i] ~ /^[A-Za-z_][A-Za-z0-9_]*[+]?=/) continue
-        if (W[i] ~ /^(if|then|elif|else|while|until|do|!|[{]|time|command|exec|nohup|noglob)$/) continue
+        if (W[i] ~ /^(if|then|elif|else|while|until|do|!|[{]|time|always|command|exec|nohup|noglob)$/) continue
         if (W[i] != "env") break
         while (W[i + 1] ~ /^-/ && i < n) i += (W[i + 1] == "-u") ? 2 : 1
     }
