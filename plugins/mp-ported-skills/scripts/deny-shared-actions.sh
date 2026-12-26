@@ -36,11 +36,11 @@
 # The scan reads the command as the shell would (command_segments, #104):
 # one simple command at a time, quoted text kept as one word, a heredoc's
 # body and a comment left out, and each substitution a command of its own.
-# It skips words that run what follows them:
-# VAR=value, shell keywords, env, command, builtin, exec, time, nohup,
-# nice, timeout, xargs, eval and `sh -c` (bash, zsh and the rest too),
-# and checks the whole command when it pipes into a shell. It matches the
-# program by basename, so `/usr/bin/git push` counts, treats
+# It skips a redirection before the program (#341) and words that run what
+# follows them: VAR=value, shell keywords, env, command, builtin, exec,
+# time, nohup, nice, timeout, xargs, eval and `sh -c` (bash, zsh and the
+# rest too), and checks the whole command when it pipes into a shell. It
+# matches the program by basename, so `/usr/bin/git push` counts, treats
 # `git send-pack` and `git subtree push` as pushes, and resolves a git
 # alias given with `-c alias.X=...` or found in git config.
 # A `cd <dir>` before the git moves the repo the grant is read from. A push
@@ -58,9 +58,8 @@
 # quote-blind split, since in an unattended session a false refusal costs a
 # detour through the supervisor, where a miss would publish.
 #
-# Known gaps: a push after a pattern such as `(#i)a`, whose # reads as a
-# comment, or after a lone quote in `$[...]` (ADR 0004), a command built from
-# variables (`g=git; $g push`), a wrapper not listed above (`sudo`, `find
+# Known gaps, with more in ADR 0004: a command built from variables
+# (`g=git; $g push`), a wrapper not listed above (`sudo`, `find
 # -exec`), a program that runs a quoted string as code of its own (`perl -e
 # 'system("git push")'`, `python3 -c`, `awk`), which reads as quoted data,
 # and a GraphQL mutation read from a file. The hook sees only the command text, never what a
@@ -197,7 +196,16 @@ scan_command() {
             # zsh's path and fpath arrays move where git is found.
             case "${1%%=*}" in path | path+ | fpath | fpath+) push_text_bypass=yes ;; esac
             shift; continue ;;
-        '{' | '!' | if | then | else | elif | do | while | until) shift; continue ;;
+        '{' | '!' | if | then | else | elif | do | while | until | always) shift; continue ;;
+        # A redirection before the program (#341): an operator standing
+        # alone takes the next word as its file.
+        '<'* | '>'* | '&>'* | [0-9]'<'* | [0-9]'>'*)
+            case "${1#[0-9]}" in
+            *[!\<\>\&\|\!]*) shift ;;
+            *) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
+            esac
+            continue
+            ;;
         esac
         case "${1##*/}" in
         env)

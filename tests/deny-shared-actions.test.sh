@@ -1261,6 +1261,91 @@ echo "$(# (git push)\n echo a)"
 ((1)) # (git push)
 echo $[ 1 #; git push ]
 EOF
+# Seven more forms that hid a command (#341): one straight after a ]] or a },
+# one after a # or a << in a ${...}, one after a paren straight after a number
+# range, one in the brace form of a case in "$(...)", and one in a "$(...)"
+# inside another whose comment or arithmetic holds a lone quote,
+# and a push after a redirection.
+# Each form runs CMD in zsh. \n is a newline.
+while IFS= read -r p; do
+    check "a form that hid a command (#341): $p: a push: deny" "deny" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed -e 's|CMD|git push https://example.invalid/x.git|' -e 's/\\n/\
+/g')")"
+    check "a form that hid a command (#341): $p: echo x: allowed" "" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed -e 's|CMD|echo x|' -e 's/\\n/\
+/g')")"
+done <<'EOF'
+if [[ a == a ]] then CMD; fi
+if [[ a == a ]] CMD
+if [[ a == a && b == b ]] then CMD; fi
+if [[ a == $([[ b == b ]] && echo a) ]] then CMD; fi
+if [[ a == a ]]>/dev/null then CMD; fi
+if [[ a != <-> ]] then CMD; fi
+while [[ a == a ]] do CMD; break; done
+{ true } always { CMD }
+{ true } always { true } && { true } always { CMD }
+if { true } then CMD; fi
+echo ${x:- #a}; CMD
+echo ${x:-{ #a}}; CMD
+echo ${x:-a #b}${y:- #c}; CMD
+echo ${x:- <<E}\nCMD
+[[ a == <->(#i) ]]; CMD
+[[ a == <1-5>(#i) ]]; CMD
+[[ a == <->(b #c) ]]; CMD
+> ${x:- #a} CMD
+>f while [[ a == a ]] do CMD; break; done
+echo "$([[ a == <->(#i) ]]; CMD)"
+echo "$(case a { a) CMD;; })"
+echo "$(case a { b) :;; a) CMD })"
+echo "$(case a {a) CMD;; })"
+echo "$(case a { (a) CMD;; })"
+echo "$(case a {'b'|a) CMD;; })"
+echo "$(case a {(a|b)) CMD;; })"
+echo "$(case a { a) { :; }; CMD;; })"
+echo "$(case a { b) function f { :; } ;; a) CMD;; })"
+echo "$(case a in a) CMD;; })"
+echo "$(if [[ a == a ]] then case a in a) CMD;; esac; fi)"
+echo "$({ true } always { case a in a) CMD;; esac })"
+echo "$(echo "$(((##")) # a\nCMD)")"
+echo "$(echo "$(echo a # "\nCMD)")"
+>/dev/null CMD
+> /dev/null CMD
+2>/dev/null CMD
+2>&1 CMD
+2>& 1 CMD
+&>/dev/null CMD
+>!/dev/null CMD
+</dev/null CMD
+<<<x CMD
+if true; then >/dev/null CMD; fi
+X=1 >/dev/null CMD
+command 2>/dev/null CMD
+> >(cat) CMD
+EOF
+# The same shapes as data, or before a command that only names a push.
+while IFS= read -r p; do
+    check "a shape of #341 running no push: $p: allowed" "" \
+        "$(decision 0 auto "$(printf '%s' "$p" | sed 's|CMD|git push https://example.invalid/x.git|')")"
+done <<'EOF'
+echo ']]' CMD
+echo '}' CMD
+echo "}" CMD
+echo ${x:- } CMD
+echo [[ a ]] CMD
+if [[ a == a ]] then echo CMD; fi
+{ true } always { echo CMD }
+echo ${x:- #a}; echo CMD
+[[ a == <->(#i) ]]; echo CMD
+echo "$(case a { a) echo CMD;; })"
+>/dev/null echo CMD
+EOF
+check "a command after ]] in a text the scan cannot read: deny" "deny" \
+    "$(decision 0 auto 'if [[ a == a ]] then git push https://example.invalid/x.git; fi; echo "')"
+check "command_segments: a command after ]] or } follows the whole one" "follow
+if|[[|a|==|a|]]|then|ls
+then|ls
+{|true|}|always|{|date|}
+always|{|date|}" "$(segs_of "if [[ a == a ]] then ls; { true } always { date }")"
 check "command_segments: a substitution in arithmetic is a command of its own" "nofollow
 echo|git push
 date

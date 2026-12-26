@@ -654,6 +654,91 @@ echo "$(# (CMD)\n echo a)"
 echo $[ 1 #; CMD ]
 echo $[ 2 > $CLAUDE_CONFIG_DIR/rules/a.md ]
 EOF
+# Seven more forms that hid a command (#341): one straight after a ]] or a },
+# one after a # or a << in a ${...}, one after a paren straight after a number
+# range, one in the brace form of a case in "$(...)", and one in a "$(...)"
+# inside another whose comment or arithmetic holds a lone quote.
+# Each form runs CMD in zsh. \n is a newline.
+while IFS= read -r p; do
+    for w in 'echo x > $CLAUDE_CONFIG_DIR/rules/a.md' 'touch $CLAUDE_CONFIG_DIR/rules/a.md'; do
+        c=$(printf '%s' "$p" | sed -e "s|CMD|$w|" -e 's/\\n/\
+/g')
+        check "a form that hid a command (#341): $p: $w: deny" "deny" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+    done
+    c=$(printf '%s' "$p" | sed -e 's|CMD|echo x|' -e 's/\\n/\
+/g')
+    check "a form that hid a command (#341): $p: echo x: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+if [[ a == a ]] then CMD; fi
+if [[ a == a ]] CMD
+if [[ a == a && b == b ]] then CMD; fi
+if [[ a == $([[ b == b ]] && echo a) ]] then CMD; fi
+if [[ a == a ]]>/dev/null then CMD; fi
+if [[ a != <-> ]] then CMD; fi
+while [[ a == a ]] do CMD; break; done
+{ true } always { CMD }
+{ true } always { true } && { true } always { CMD }
+if { true } then CMD; fi
+echo ${x:- #a}; CMD
+echo ${x:-{ #a}}; CMD
+echo ${x:-a #b}${y:- #c}; CMD
+echo ${x:- <<E}\nCMD
+[[ a == <->(#i) ]]; CMD
+[[ a == <1-5>(#i) ]]; CMD
+[[ a == <->(b #c) ]]; CMD
+> ${x:- #a} CMD
+>f while [[ a == a ]] do CMD; break; done
+echo "$([[ a == <->(#i) ]]; CMD)"
+echo "$(case a { a) CMD;; })"
+echo "$(case a { b) :;; a) CMD })"
+echo "$(case a {a) CMD;; })"
+echo "$(case a { (a) CMD;; })"
+echo "$(case a {'b'|a) CMD;; })"
+echo "$(case a {(a|b)) CMD;; })"
+echo "$(case a { a) { :; }; CMD;; })"
+echo "$(case a { b) function f { :; } ;; a) CMD;; })"
+echo "$(case a in a) CMD;; })"
+echo "$(if [[ a == a ]] then case a in a) CMD;; esac; fi)"
+echo "$({ true } always { case a in a) CMD;; esac })"
+echo "$(echo "$(((##")) # a\nCMD)")"
+echo "$(echo "$(echo a # "\nCMD)")"
+>/dev/null CMD
+> /dev/null CMD
+2>/dev/null CMD
+2>&1 CMD
+2>& 1 CMD
+&>/dev/null CMD
+>!/dev/null CMD
+</dev/null CMD
+<<<x CMD
+if true; then >/dev/null CMD; fi
+X=1 >/dev/null CMD
+command 2>/dev/null CMD
+> >(cat) CMD
+EOF
+# The same shapes as data, or before a command that only names a write.
+while IFS= read -r p; do
+    c=$(printf '%s' "$p" | sed 's|CMD|touch $CLAUDE_CONFIG_DIR/rules/a.md|')
+    check "a shape of #341 running no write: $p: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+echo ']]' CMD
+echo '}' CMD
+echo "}" CMD
+echo ${x:- } CMD
+echo [[ a ]] CMD
+if [[ a == a ]] then echo CMD; fi
+{ true } always { echo CMD }
+echo ${x:- #a}; echo CMD
+[[ a == <->(#i) ]]; echo CMD
+echo "$(case a { a) echo CMD;; })"
+>/dev/null echo CMD
+EOF
+check "a cd before a } moves the command after it: deny" "deny" \
+    "$(bdecision 0 auto "{ cd rules } always { echo x > a.md }" "$cfg" "$cfg")"
+check "a cd after a } moves the command after it once: deny" "deny" \
+    "$(bdecision 0 auto "{ true } always { cd rules }; touch a.md" "$cfg" "$cfg")"
+check "a } as an argument, which bash allows, hides none after it: deny" "deny" \
+    "$(bdecision 0 auto "bash -c 'touch } $cfg/rules/a.md'" "$repo" "$cfg")"
 # A substitution in $[...] runs in the folder it stands in, whatever a later
 # cd does. Refused before the change too.
 check "a write in \$[...] before a cd away: deny" "deny" \
