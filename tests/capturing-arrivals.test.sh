@@ -341,6 +341,41 @@ $bump
 E"
 is_listed "a commit command a heredoc wrote to a script"
 
+# A script's text after a subshell's closing paren is its heredoc's body too.
+at_call "(cat >s.sh <<'E') && echo done
+$bump
+E"
+is_listed "a commit command a subshell's heredoc wrote to a script"
+
+# zsh reads a subscript as part of the expansion.
+at_call 'git commit -q -m "Bump plugin to $v[1]"'
+is_own "a subject built from a subscripted variable"
+
+# The ways a heredoc writes a file, \n for a newline, each by a call before
+# the one that commits the file.
+while IFS= read -r form; do
+    {
+        call c1 2026-09-29T06:45:00.000Z "$(printf '%b' "$form")"
+        call c2 2026-09-29T06:49:59.900Z 'git commit -q -F "$f"'
+        result c2 2026-09-29T06:50:00.100Z
+    } | rows
+    is_own "written by: $form"
+done <<'FORMS'
+cat <<E >"$f" 2>/dev/null; echo done\nBump plugin to 0.8.227\nE
+tee "$f" <<E >/dev/null\nBump plugin to 0.8.227\nE
+cat <<'E' | tee "$f"\nBump plugin to 0.8.227\nE
+cat >"$f" <<E\nBump plugin to 0.8.227\nE\ncat >>"$f" <<E\nIts body.\nE
+cat >a <<E; cat >"$f" <<E\nAnother message\nE\nBump plugin to 0.8.227\nE
+FORMS
+
+# A heredoc another program read is not what the file holds.
+{
+    call c1 2026-09-29T06:45:00.000Z "$(printf 'cat <<E | sed s/a/b/ >"$f"\nBump plugin to 0.8.227\nE')"
+    call c2 2026-09-29T06:49:59.900Z 'git commit -q -F "$f"'
+    result c2 2026-09-29T06:50:00.100Z
+} | rows
+is_listed "a file a heredoc went to through another program"
+
 # An unquoted heredoc's text is the shell's: its tabs and escapes removed.
 # The punctuation is matched as text, not as a pattern.
 subject='Bump `x` "$5" \ <a> [b] {c} (d|e) ^f *.g+ ?h '"'i'"' #j ~k é 🎉'

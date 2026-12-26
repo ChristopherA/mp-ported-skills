@@ -3,21 +3,24 @@
 #
 # Reads one Bash call a line, in the order they started:
 #   <start epoch> TAB <result epoch, or nothing> TAB <command, \037 for each newline>
-# and prints, for each `git commit` a call with a result runs whose message
-# it can read:
-#   <start epoch> TAB <result epoch> TAB <subject, \001 for each expansion>
-# From `-F <file>` that is the first line of the latest heredoc that wrote
+# and prints, for each `git commit` in a call with a result whose message it
+# can read:
+#   <start epoch> TAB <result epoch> TAB <subject>
+# From `-F <file>` the subject is the first line of the latest heredoc that wrote
 # the file, in this call or an earlier one, the two paths compared as
-# written with quotes left out. From `-m <text>` it is the first text's
-# first paragraph, where a variable or substitution may stand for any text;
-# a text of nothing but those is not printed.
+# written with quotes left out; a variable in that line stays as written.
+# From `-m <text>` it is the first text's first paragraph, with \001 for each
+# variable or substitution, which may stand for any text; a text of nothing
+# but those is not printed.
 #
 # It reads the command as the shell does, so a `git commit` in a quoted
-# string, a comment or a heredoc's body is not one the call ran. It is not
+# string, a comment or a heredoc's body is not one the call ran. It does not
+# follow which commands run: one in a branch not taken, or in a function not
+# called, is printed too, and its time must still fit. It is not
 # command_segments (shared-action-classify.sh), which leaves out heredoc
 # bodies, redirections and which words were expanded, all needed here. What
-# it cannot follow (an eval, a script's text, a function's arguments) it
-# prints nothing for, and arrivals.sh then lists the commit.
+# it cannot read (an eval, a script's text) it prints nothing for, and
+# arrivals.sh then lists the commit.
 #
 # Run it with LC_ALL=C: it reads the command a byte at a time.
 
@@ -27,15 +30,19 @@ BEGIN { FS = "\t"; ANY = "\001" }
     text = substr($0, length($1) + length($2) + 3)
     gsub(/\037/, "\n", text)
     N = split(text, C, ""); P = 1
-    events = heredocs = unrun = 0
+    events = heredocs = waiting = unrun = 0
     while (P <= N) list("")
     settle()
 }
 
 # list: the commands from P to the closer that ends them (")" or a
-# backtick; "" for the whole text). Each one goes to command().
-function list(closer,    c, n, W, R, fd, hd, out, app, pend, np, i, dash) {
-    n = np = hd = app = 0; fd = out = ""
+# backtick; "" for the whole text). Each one goes to command() as its n
+# words, W with ANY for each expansion and R as written; hd, the heredoc on
+# its stdin; and out, the file its stdout goes to, added to when app is set.
+# A heredoc's body starts at the next newline, which can come after the
+# closer, as in `(cat >f <<E) && x`, so pend is shared by every list.
+function list(closer,    c, n, W, R, fd, hd, out, app, piped, i, dash) {
+    n = hd = app = 0; fd = out = ""
     while (P <= N) {
         c = C[P]
         if (c == " " || c == "\t") { P++; fd = ""; continue }
@@ -48,12 +55,17 @@ function list(closer,    c, n, W, R, fd, hd, out, app, pend, np, i, dash) {
         if (c == "(" && !n && C[P + 1] == "(") { balance("(", ")"); continue }
         if (c == "&" && C[P + 1] == ">") { P++; fd = ""; c = ">" }
         if (c == closer || index("\n;|&()", c)) {
-            command(W, R, n, hd, out, app)
+            piped = command(W, R, n, hd, out, app)
             n = hd = app = 0; fd = out = ""
             P++
+            if (c == "|" && C[P] == "|") P++
+            else if (c == "|") {
+                hd = piped
+                if (C[P] == "&") P++
+            }
             if (c == closer) return
             if (c == "(") list(")")
-            if (c == "\n") { for (i = 1; i <= np; i++) body(pend[i]); np = 0 }
+            if (c == "\n") { for (i = 1; i <= waiting; i++) body(pend[i]); waiting = 0 }
             continue
         }
         if ((c == "<" || c == ">") && C[P + 1] == "(") {
@@ -65,7 +77,7 @@ function list(closer,    c, n, W, R, fd, hd, out, app, pend, np, i, dash) {
                 P++; dash = (C[P] == "-"); if (dash) P++
                 target(closer)
                 heredocs++; delim[heredocs] = WR; quoted[heredocs] = WQ; tabs[heredocs] = dash
-                pend[++np] = heredocs
+                pend[++waiting] = heredocs
                 if (fd == "" || fd == "0") hd = heredocs
             } else {
                 while (index("<&>", C[P]) && P <= N) P++
@@ -145,7 +157,11 @@ function expansion(    s, d, r) {
     else if (d == "(" && C[P + 2] == "(") { P++; balance("(", ")") }
     else if (d == "(") { P += 2; list(")") }
     else if (d == "{") { P++; balance("{", "}") }
-    else if (d ~ /^[A-Za-z_]$/) { for (P++; C[P] ~ /^[A-Za-z0-9_]$/; ) P++ }
+    else if (d ~ /^[A-Za-z_]$/) {
+        for (P++; C[P] ~ /^[A-Za-z0-9_]$/; ) P++
+        # zsh, which runs the calls, reads $v[1] as one expansion.
+        if (C[P] == "[") balance("[", "]")
+    }
     else if (d ~ /^[0-9@*#?$!-]$/) P += 2
     else { P++; XR = "$"; return "$" }
     r = ""
@@ -196,8 +212,10 @@ function unescape(s,    i, r, c) {
 # command: records what one simple command does here: a file its heredoc hd
 # writes, or a commit. The records wait for settle(), since a heredoc's body
 # comes after the rest of its line, as in `cat >f <<E && git commit -F f`.
+# Returns the heredoc a `cat` hands on to its stdout, for the next command of
+# a pipeline, as in `cat <<E | tee f`, or 0.
 function command(W, R, n, hd, out, app,    i, j, name) {
-    if (unrun) return
+    if (unrun) return 0
     for (i = 1; i <= n; i++) {
         if (W[i] ~ /^[A-Za-z_][A-Za-z0-9_]*[+]?=/) continue
         if (W[i] ~ /^(if|then|elif|else|while|until|do|!|[{]|time|command|exec|nohup|noglob)$/) continue
@@ -206,8 +224,9 @@ function command(W, R, n, hd, out, app,    i, j, name) {
     }
     name = (i <= n) ? W[i] : ""
     sub(/^.*\//, "", name)
-    if (hd && (name == "cat" || name == "") && out != "") {
+    if (hd && (name == "cat" || name == "")) {
         for (j = i + 1; j <= n && W[j] == "-"; ) j++
+        if (j > n && out == "") return hd
         if (j > n) wrote(out, hd, app)
     } else if (hd && name == "tee") {
         for (j = i + 1; j <= n && W[j] ~ /^-/; j++) if (W[j] ~ /^(-[a-z]*a|--append)/) app = 1
@@ -217,6 +236,7 @@ function command(W, R, n, hd, out, app,    i, j, name) {
             if (W[i] ~ /^(-C|-c|--git-dir|--work-tree|--namespace)$/) i++
         if (i <= n && W[i] == "commit") commit(W, R, n, i + 1)
     }
+    return 0
 }
 
 function wrote(file, hd, app) {

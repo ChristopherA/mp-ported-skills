@@ -32,7 +32,8 @@
 # call or an earlier one, has the subject as its first line, the path
 # written the same way in both; or the first -m (--message) text matches the
 # subject once each variable or substitution in it may stand for any text,
-# as in `-m "Bump plugin to $n"`. commit-messages.awk reads both.
+# as in `-m "Bump plugin to $n"`. commit-messages.awk reads those
+# texts from the commands.
 #
 # A commit on the current branch with a committer date at or after the
 # start, credited in none of these ways, is an arrival. With no transcript,
