@@ -23,6 +23,17 @@
 # elsewhere does not count, so another session's subject the session only
 # quoted is still listed. Quotes and backslashes are left out of both sides,
 # so a subject quoted the shell's way matches.
+#
+# A quiet commit is the session's as well when one Bash call of its own, or
+# of a subagent's, that runs `git commit` fits it in both time and text
+# (#336). In time: its committer date falls between the call's start and its
+# result, so a call with no result yet credits nothing. In text: the call
+# commits with -F (--file) a file whose latest write by a heredoc, in that
+# call or an earlier one, has the subject as its first line, the path
+# written the same way in both; or the first -m (--message) text matches the
+# subject once each variable or substitution in it may stand for any text,
+# as in `-m "Bump plugin to $n"`. commit-messages.awk reads both.
+#
 # A commit on the current branch with a committer date at or after the
 # start, credited in none of these ways, is an arrival. With no transcript,
 # or none with a start time, it says so and lists nothing: a guessed start would list this
@@ -115,6 +126,27 @@ transcripts | while IFS= read -r f; do
               | gsub("[\"'"'"'\\\\]"; "") | gsub("\n"; " ")' "$f" || exit 1
 done >"$tmp/written" || fail "a transcript of session $SESSION could not be read"
 
+# Each Bash call that could commit or write a message file, oldest first, as
+# commit-messages.awk reads it: its start, its result's time (empty with
+# none), and its command. A commit's date is cut to its whole second, so the
+# two times are too. What it prints is a time window and a subject.
+transcripts | while IFS= read -r f; do
+    jq -R -c 'fromjson? | objects | (.timestamp | strings) as $t | .type as $row
+              | .message | objects | .content | arrays | .[] | objects
+              | if $row == "assistant" and .type == "tool_use" and .name == "Bash"
+                then {id, start: $t, command: (.input | objects | .command | strings | select(test("commit|<<")))}
+                elif $row == "user" and .type == "tool_result" then {id: .tool_use_id, end: $t}
+                else empty end | select(.id | strings)' "$f" || exit 1
+done >"$tmp/calls" || fail "a transcript of session $SESSION could not be read"
+jq -n -r 'def second: sub("\\.[0-9]+"; "") | fromdateiso8601;
+    reduce inputs as $r ({calls: [], ends: {}};
+        if $r.end then .ends[$r.id] //= $r.end else .calls += [$r] end)
+    | .ends as $ends | .calls | sort_by(.start)[]
+    | "\(.start | second)\t\($ends[.id] // "" | if . == "" then . else second end)\t"
+      + (.command | gsub("[\u0001\u001f]"; "") | gsub("\n"; "\u001f"))' "$tmp/calls" >"$tmp/commands" &&
+    LC_ALL=C awk -f "$(dirname -- "$0")/commit-messages.awk" "$tmp/commands" >"$tmp/messages" ||
+    fail "the Bash calls of session $SESSION could not be read"
+
 # A branch with no commit yet has nothing to list.
 if ! git -C "$DIR" rev-parse --verify -q HEAD >/dev/null; then
     echo "arrivals: none"
@@ -127,16 +159,20 @@ log=$(git -C "$DIR" log --format='%H%x09%h%x09%ct%x09%s' HEAD) ||
 
 # -n with inputs: with no commit since the start, the log is empty, and jq -R
 # with no -n prints nothing for empty input.
-printf '%s' "$log" | jq -n -r -R --arg start "$start" --rawfile rec "$tmp/shas" --rawfile written "$tmp/written" '
+printf '%s' "$log" | jq -n -r -R --arg start "$start" --rawfile rec "$tmp/shas" --rawfile written "$tmp/written" --rawfile messages "$tmp/messages" '
     ($start | sub("\\.[0-9]+"; "") | fromdateiso8601) as $s
     | [$rec | splits("\n") | select(length >= 7)] as $shas
+    | [$messages | splits("\n") | select(. != "") | split("\t")
+       | {from: (.[0] | tonumber), to: (.[1] | tonumber), text: (.[2:] | join("\t")
+          | gsub("(?<c>[^A-Za-z0-9_ \u0001\u0080-\uffff])"; "\\\(.c)") | gsub("\u0001"; ".*") | "^" + . + "$")}] as $texts
     | [inputs | select(. != "") | split("\t")
        | {full: .[0], short: .[1], at: (.[2] | tonumber), subject: (.[3:] | join("\t"))}
        | select(.at >= $s)
        | .full as $f | select([$shas[] | select(. as $r | $f | startswith($r))] | length == 0)
        | (.subject | gsub("[\"'"'"'\\\\]"; "")) as $bare
        | select($bare == "" or ([$written | splits("\n")
-           | select((startswith("C ") and contains($bare)) or . == "F " + $bare)] | length == 0))]
+           | select((startswith("C ") and contains($bare)) or . == "F " + $bare)] | length == 0))
+       | . as $c | select(any($texts[]; .from <= $c.at and $c.at <= .to and (.text as $re | $c.subject | test($re))) | not)]
     | sort_by(.at)
     | if length == 0 then "arrivals: none" else .[] | "arrival \(.short) \(.subject)" end' 2>/dev/null ||
     fail "the log of $DIR could not be read"

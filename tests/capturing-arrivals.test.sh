@@ -193,6 +193,167 @@ committed $other by another session"
 check "arrivals: a sha shown off a committed line is still an arrival" \
     "arrival $other another session's commit" "$(run --dir "$repo" --session "$sid")"
 
+# A quiet commit whose subject no command text holds beside its git commit
+# is the session's own when one Bash call fits it in time and in text
+# (#336). Each check has a repo of its own with one commit in it.
+call() { # <id> <start> <command> -- an assistant row calling Bash
+    jq -cn --arg i "$1" --arg t "$2" --arg c "$3" '{type: "assistant", timestamp: $t,
+        message: {role: "assistant", content: [{type: "tool_use", id: $i, name: "Bash", input: {command: $c}}]}}'
+}
+result() { # <id> <time> -- its result, with no output
+    jq -cn --arg i "$1" --arg t "$2" '{type: "user", timestamp: $t, message: {role: "user",
+        content: [{type: "tool_result", tool_use_id: $i, content: ""}]},
+        toolUseResult: {stdout: "", stderr: "", interrupted: false}}'
+}
+rows() { # -- the main transcript: a first row, then stdin
+    { row 2026-09-29T06:00:00.000Z; cat; } >"$dir/$sid.jsonl"
+}
+single() { # <subject> [<time>] -- a new repo with that commit, 06:50:00 unless given
+    one=$(mktemp -d "$work/one.XXXXXX")
+    git init -q -b main "$one"
+    sha=$(commit_at "$one" "${2:-2026-09-29T06:50:00Z}" "$1")
+}
+is_own() { check "arrivals: $1" "arrivals: none" "$(run --dir "$one" --session "$sid")"; }
+is_listed() { check "arrivals: $1" "arrival $sha $subject" "$(run --dir "$one" --session "$sid")"; }
+at_call() { # <command> -- a transcript with that one call, around 06:50:00
+    { call c1 2026-09-29T06:49:58.500Z "$1"; result c1 2026-09-29T06:50:00.200Z; } | rows
+}
+
+subject="Correct the texts around a comment (#330)"
+single "$subject"
+wrote_file='cat > $CLAUDE_JOB_DIR/tmp/msg2 <<'"'X'
+$subject
+
+The body, which isn't the subject.
+X
+sh tests/run.sh"
+{
+    call c1 2026-09-29T06:45:00.000Z "$wrote_file"
+    result c1 2026-09-29T06:46:00.000Z
+    call c2 2026-09-29T06:49:59.900Z 'git add a && git commit -q -S -s -F "$CLAUDE_JOB_DIR/tmp/msg2" -- a'
+    result c2 2026-09-29T06:50:00.100Z
+} | rows
+is_own "a message file an earlier call's heredoc wrote"
+
+# The latest heredoc before the commit is the one that counts.
+{
+    call c1 2026-09-29T06:45:00.000Z "$wrote_file"
+    call c3 2026-09-29T06:47:00.000Z 'cat <<E >"$CLAUDE_JOB_DIR/tmp/msg2"
+Another message
+E'
+    call c2 2026-09-29T06:49:59.900Z 'git commit -q -F $CLAUDE_JOB_DIR/tmp/msg2'
+    result c2 2026-09-29T06:50:00.100Z
+} | rows
+is_listed "a message file a later heredoc wrote over"
+
+# A heredoc's text written to another file is no message.
+{
+    call c1 2026-09-29T06:45:00.000Z "$wrote_file"
+    call c2 2026-09-29T06:49:59.900Z 'git commit -q -F $CLAUDE_JOB_DIR/tmp/msg3'
+    result c2 2026-09-29T06:50:00.100Z
+} | rows
+is_listed "a heredoc that wrote another file"
+
+# The heredoc fits in text, and the commit was made after the call.
+{
+    call c1 2026-09-29T06:45:00.000Z "$wrote_file"
+    call c2 2026-09-29T06:48:00.000Z 'git commit -q -F $CLAUDE_JOB_DIR/tmp/msg2'
+    result c2 2026-09-29T06:49:59.900Z
+} | rows
+is_listed "a message file's commit made after the call"
+
+# With no result yet, a call has no end to fit in.
+{
+    call c1 2026-09-29T06:45:00.000Z "$wrote_file"
+    call c2 2026-09-29T06:49:59.900Z 'git commit -q -F $CLAUDE_JOB_DIR/tmp/msg2'
+} | rows
+is_listed "a call with no result"
+
+# A failed call's result is a string.
+{
+    call c1 2026-09-29T06:45:00.000Z "$wrote_file"
+    call c2 2026-09-29T06:49:59.900Z 'git commit -q --file=$CLAUDE_JOB_DIR/tmp/msg2; false'
+    result c2 2026-09-29T06:50:00.100Z | jq -c '.toolUseResult = "Error: Exit code 1"'
+} | rows
+is_own "a commit in a call that then failed"
+
+# A subject a heredoc only printed, by a call before the one that commits.
+{
+    call c1 2026-09-29T06:45:00.000Z "cat <<'X'
+$subject
+X"
+    call c2 2026-09-29T06:49:59.900Z 'git commit -q -F $CLAUDE_JOB_DIR/tmp/msg2'
+    result c2 2026-09-29T06:50:00.100Z
+} | rows
+is_listed "a subject a heredoc only printed"
+
+subject="Bump plugin to 0.8.227"
+single "$subject"
+bump='git commit -q -S -s -m "Bump plugin to $n" -- plugin.json'
+at_call "n=0.8.227; $bump"
+is_own "a subject built from a variable"
+
+{ call c1 2026-09-29T06:49:00.000Z "$bump"; result c1 2026-09-29T06:49:59.900Z; } | rows
+is_listed "a -m text's commit made after the call"
+{ call c1 2026-09-29T06:50:01.000Z "$bump"; result c1 2026-09-29T06:50:03.000Z; } | rows
+is_listed "a -m text's commit made before the call"
+
+# The same call in a subagent's transcript.
+rows </dev/null
+{ call c1 2026-09-29T06:49:58.500Z "$bump"; result c1 2026-09-29T06:50:00.200Z; } >"$dir/$sid/subagents/agent-a3.jsonl"
+is_own "a subagent's subject built from a variable"
+command rm -f "$dir/$sid/subagents/agent-a3.jsonl"
+
+# Forms of the commit the text is read from.
+while IFS= read -r form; do
+    at_call "$form"
+    is_own "read from: $form"
+done <<'FORMS'
+git -C "$r" commit -qm "Bump plugin to $(cat v)"
+git -c a=b commit --message="Bump plugin to ${n}" -m "The $body"
+env -u SSH_AUTH_SOCK git commit -q -S --message "Bump $what to 0.8.227"
+if out=$(git commit -q -m "Bump plugin to `cat v`" 2>&1); then echo "$out"; fi
+echo "it's $((1 + 2))" >&2 && { X=1 command git commit -q -am "$verb plugin to 0.8.227"; }
+FORMS
+
+# Texts and commands that do not fit, each in a call around the commit.
+while IFS= read -r form; do
+    at_call "$form"
+    is_listed "not read from: $form"
+done <<'FORMS'
+git commit -q -m "$title"
+git commit -q -m "$a $b"
+git commit -q -m "Bump plugins to $n"
+git commit -q -m "Bump plugin to $n again"
+git commit -q -m "Say more" -m "Bump plugin to $n"
+git commit -q -m 'Bump plugin to $n'
+git commit -q -m "Bump.plugin to $n"
+echo git commit -q -m "Bump plugin to $n"
+echo 'git commit -q -m "Bump plugin to $n"'
+git commit -q -F m # git commit -m "Bump plugin to $n"
+git log --grep "Bump plugin to $n"; git commit -q -F m
+a=(git commit -q -m "Bump plugin to $n")
+FORMS
+
+# A git commit in a heredoc's body is text the call wrote, not one it ran.
+at_call "cat >s.sh <<'E'
+$bump
+E"
+is_listed "a commit command a heredoc wrote to a script"
+
+# An unquoted heredoc's text is the shell's: its tabs and escapes removed.
+# The punctuation is matched as text, not as a pattern.
+subject='Bump `x` "$5" \ <a> [b] {c} (d|e) ^f *.g+ ?h '"'i'"' #j ~k é 🎉'
+single "$subject"
+{
+    call c1 2026-09-29T06:45:00.000Z 'cat >"$f" <<-E && echo done
+	Bump \`x\` "\$5" \ <a> [b] {c} (d|e) ^f *.g+ ?h '"'i'"' #j ~k é 🎉
+	E'
+    call c2 2026-09-29T06:49:59.900Z 'git commit -q -F "$f"'
+    result c2 2026-09-29T06:50:00.100Z
+} | rows
+is_own "an unquoted heredoc's text, with punctuation"
+
 # A session that began after the last commit: no commit to read at all.
 row 2026-09-29T07:00:00.000Z >"$dir/$sid.jsonl"
 check "arrivals: none when no commit is that new" "arrivals: none" "$(run --dir "$repo" --session "$sid")"
