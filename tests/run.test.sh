@@ -149,15 +149,18 @@ check "six: all eight pass" "8 of 8 test files passed" "$out"
 check "six: never more than six at once" "" "$(cat "$dir"/marks/seen-* | awk '$1 > 6')"
 
 # A file on the run-alone list, here also the largest, starts after every
-# other file has ended.
+# other file has ended. The copy gets a name of its own on the list.
 checkout alone
+awk '{ print } /^run_alone\(\) \{$/ { list = 1 }
+    list && /<</ { print "listed  seen to fail beside others"; list = 0 }' \
+    "$root/tests/run.sh" >"$dir/tests/run.sh"
 for n in a b c; do
     echo "sleep 0.5; echo end >>\"\$M/log\"" | file "$n"
 done
-{ echo 'echo alone >>"$M/log"; exit 1'; printf '# %01000d\n' 0; } | file live-worker-cleanup
+{ echo 'echo alone >>"$M/log"; exit 1'; printf '# %01000d\n' 0; } | file listed
 runner
 check "alone: starts after the rest have ended" "end end end alone" "$(xargs <"$dir/marks/log")"
-check "alone: its failure counts" "3 of 4 test files passed; failed: live-worker-cleanup" "$(last "$out")"
+check "alone: its failure counts" "3 of 4 test files passed; failed: listed" "$(last "$out")"
 
 # The environment the test files get.
 checkout env

@@ -33,11 +33,10 @@
 
 set -u
 
-# The files that have failed beside other test files, one per line, each with
-# what was seen.
+# The files that have failed beside other test files under this script, one
+# per line, `<name>  <what was seen>`. None has (#340).
 run_alone() {
     cat <<'EOF'
-live-worker-cleanup  its INT checks failed beside another suite run (#235)
 EOF
 }
 
