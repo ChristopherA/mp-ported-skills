@@ -336,7 +336,8 @@ $(sed -n 's/^distribution //p' "$_cpm" | head -n 1)"
 # to the quote-blind split: each separator, paren or backtick ends a
 # command, quotes and backslashes are dropped, and the follow line is read
 # from the whole text. That refuses more, except that a refused form in a
-# quoted argument, such as the one of `sh -c`, is no longer seen.
+# quoted argument, such as the one of `sh -c`, is no longer seen. The
+# commands of a reading as a pattern that closes its quotes follow (#334).
 classify_rs=$(printf '\036')
 classify_sub=$(printf '\035')
 command_segments() {
@@ -403,7 +404,7 @@ command_segments() {
                 if (c == "(" && cp_ps) { cp_ps = 0; return 1 }
                 return 0
             }
-            if (c == ";" && top && cp_s[cp_n] == "body" && (nx == ";" || nx == "&")) { cp_s[cp_n] = "pat"; cp_ps = 1; cp_cmd = 0; return 0 }
+            if (c == ";" && top && cp_s[cp_n] == "body" && (nx == ";" || nx == "&" || nx == "|")) { cp_s[cp_n] = "pat"; cp_ps = 1; cp_cmd = 0; return 0 }
             if (c == ")") {
                 while (cp_n && cp_d[cp_n] >= dep) cp_n--
                 if (cp_sv[dep]) { delete cp_sv[dep]; cp_w = "$"; cp_wq = 1; cp_cmd = 0; return 0 }
@@ -591,8 +592,8 @@ command_segments() {
             }
             return m + 1
         }
-        # bal_patrest: bal_pat, or where a # straight after its ) is, which
-        # goes on the word.
+        # bal_patrest: where the pattern whose ( is at j ends: at its ), or
+        # one further when a # follows at once, which is part of the word.
         function bal_patrest(t, j,   e) {
             e = bal_pat(t, j)
             return e + (substr(t, e + 1, 1) == "#")
@@ -614,17 +615,24 @@ command_segments() {
             if (!(k in bd_memo)) bd_memo[k] = bal_math(t, j + 2, "]")
             return bd_memo[k]
         }
+        # bal_escaped: whether a backslash escapes the character of t at j.
+        function bal_escaped(t, j,   k) {
+            for (k = j - 1; k > 0 && substr(t, k, 1) == "\\"; k--) ;
+            return (j - k) % 2 == 0
+        }
         # bal_single: t at j is a ( that opens no arithmetic. When it opens
         # a pattern with a # where a comment could start, in its parens or
         # right after them, where the pattern ends, else 0 (#334). A (
         # inside a word does, unless it opens a substitution or an array.
-        # Any other is judged by the text before it, and one that text
-        # leaves open sets bp_open: readings 0 and 1 take the command
+        # Any other is judged by the text before it. That text can say that
+        # a command starts there, but not that a pattern does, since it may
+        # itself be a comment or a heredoc (# done;;), so one it does not
+        # settle sets bp_open: readings 0 and 1 take the command
         # position, 2 and 3 the pattern (next_reading). So does one after a
         # backtick, which may open a substitution or close one.
         function bal_single(t, j,   e, p, pv, x) {
             pv = substr(t, j - 1, 1)
-            if ((j > 1 && index("$<>", pv)) || substr(t, j + 1, 1) == ")" || !index(t, "#")) return 0
+            if ((j > 1 && index("$<>", pv) && !bal_escaped(t, j - 1)) || substr(t, j + 1, 1) == ")" || !index(t, "#")) return 0
             e = bal_patrest(t, j)
             if (substr(t, j, e - j + 1) !~ /[ \t\n;&|()<>]#/) return 0
             x = substr(t, 1, j - 1)
@@ -639,7 +647,7 @@ command_segments() {
                 sub(/[ \t]+$/, "", x)
                 if (pv == "`") p = "open"
                 else if (x ~ /([^&]&|[(][)])$/ || (x ~ /[^|][|]$/ && x !~ /case|\[\[/)) p = "command"
-                else p = bal_cmdpos(t, j)
+                else p = (bal_cmdpos(t, j) == "command" ? "command" : "open")
             }
             if (p == "open") {
                 bp_open = 1
@@ -777,22 +785,13 @@ command_segments() {
             if (!(k in bc_memo)) { bs_save(); balanced(t, j); bc_memo[k] = bend; bs_restore() }
             return bc_memo[k]
         }
-        # arith: whether t at j, a "((", is arithmetic; atext is its text
+        # arith: whether t at j, a "((" or the $ of a "$[", is arithmetic; atext is its text
         # and aend where it ended, both set after bodysubs, which calls
         # arith again for arithmetic nested in it. Each substitution in the
         # text is lexed as a command (#327): a quote does not stop one
         # there, and a backslash does, as in a heredoc body.
         function arith(t, j, d,   b, e) {
-            if (!(e = bal_arith(t, j))) return 0
-            b = substr(t, j, e - j + 1)
-            bodysubs(b, d)
-            atext = b; aend = e
-            return 1
-        }
-        # sqarith: whether t at j, a "$[", is arithmetic, as arith tells it
-        # of a "((" (#334).
-        function sqarith(t, j, d,   b, e) {
-            if (!(e = bal_dollar(t, j))) return 0
+            if (!(e = (substr(t, j, 1) == "$" ? bal_dollar(t, j) : bal_arith(t, j)))) return 0
             b = substr(t, j, e - j + 1)
             bodysubs(b, d)
             atext = b; aend = e
@@ -841,7 +840,7 @@ command_segments() {
                 if (c == "`") j = btick(b, j, d)
             }
         }
-        function lex(t, d,   i, n, c, q, x, dl, quo, dash, h, line, body, k, pat) {
+        function lex(t, d,   i, n, c, q, x, dl, quo, dash, h, line, body, k, pat, dbl) {
             n = length(t); q = ""; nh[d] = 0; pat = 0
             for (i = 1; i <= n; i++) {
                 c = substr(t, i, 1)
@@ -861,7 +860,7 @@ command_segments() {
                             if (sarith) { x = "$" atext; gsub("\n", nl, x); w = w x } else w = w mk
                             continue
                         }
-                        if (x == "[" && sqarith(t, i, d)) { x = atext; gsub("\n", nl, x); w = w x; i = aend; continue }
+                        if (x == "[" && arith(t, i, d)) { x = atext; gsub("\n", nl, x); w = w x; i = aend; continue }
                     }
                     if (c == "`") { i = btick(t, i, d); w = w mk; continue }
                     w = w (c == "\n" ? nl : c); continue
@@ -879,23 +878,23 @@ command_segments() {
                         if (sarith) { x = "$" atext; gsub("\n", nl, x); w = w x } else w = w mk
                         inw = 1; continue
                     }
-                    if (x == "[" && sqarith(t, i, d)) { x = atext; gsub("\n", nl, x); w = w x; inw = 1; i = aend; continue }
+                    if (x == "[" && arith(t, i, d)) { x = atext; gsub("\n", nl, x); w = w x; inw = 1; i = aend; continue }
                 }
                 if (c == "(") {
                     # Arithmetic in place of a command is one whole: zsh
                     # needs no separator after it (#334).
-                    x = (!inw && substr(t, i + 1, 1) == "(")
-                    if (x && arith(t, i, d)) {
+                    dbl = (!inw && substr(t, i + 1, 1) == "(")
+                    if (dbl && arith(t, i, d)) {
                         x = atext; gsub("\n", nl, x); w = w x; inw = 1; i = aend; ends(); continue
                     }
                     if (i > pat) {
-                        if (x && ba_ispat) pat = bal_patrest(t, i)
+                        if (dbl && ba_ispat) pat = bal_patrest(t, i)
                         else if (k = bal_single(t, i)) pat = k
                     }
                 }
                 if (c == "`") { i = btick(t, i, d); w = w mk; inw = 1; continue }
                 # A process substitution, >(...) or <(...).
-                if (c == "(" && w ~ /[<>]$/) {
+                if (c == "(" && w ~ /[<>]$/ && !bal_escaped(t, i - 1)) {
                     i = sublexbal(t, i, d); w = w mk; continue
                 }
                 if (c == "#" && !inw && i > pat) { while (i < n && substr(t, i + 1, 1) != "\n") i++; continue }
@@ -962,7 +961,7 @@ command_segments() {
             ends()
         }
         # read_text: s as commands in out, in the current reading
-        # (bal_arith). added: the lines of b that a does not hold.
+        # (next_reading). added: the lines of b that a does not hold.
         function read_text() {
             out = ""; w = ""; inw = 0; seg = ""; nseg = 0; fallback = 0
             lex(s, 0)
@@ -977,25 +976,29 @@ command_segments() {
         END {
             sq = sprintf("%c", 39); nl = sprintf("%c", 31); rs = sprintf("%c", 30); mk = sprintf("%c", 29)
             # Every reading, each command once. One that leaves a quote
-            # open is no reading zsh could run, so the others stand.
+            # open is no reading zsh could run, so the others stand. When
+            # 0 and 1 both do, though, the pattern in 2 or 3 may hold the
+            # quote only because it reads a comment as text, so the split
+            # is used too, with what 2 and 3 found after it (#334).
             ok = 0; all = ""
             while ((reading = next_reading()) >= 0) {
                 read_text()
-                if (!fallback) { all = all (ok ? added(all, out) : out); ok = 1 }
+                if (!fallback) { all = all (all == "" ? out : added(all, out)); if (reading < 2) ok = 1 }
             }
-            if (!ok) print "fallback"
+            if (!ok) printf "fallback\n%s", all
             else printf "%s\n%s", (nofollow ? "nofollow" : "follow"), all
         }')
-    if [ "$_cs_out" != fallback ]; then
-        printf '%s\n' "$_cs_out"
-        return 0
-    fi
+    case "$_cs_out" in
+    fallback*) _cs_out=${_cs_out#fallback} ;;
+    *) printf '%s\n' "$_cs_out"; return 0 ;;
+    esac
     case "$(printf '%s' "$1" | sed -E 's/&&|\|\|//g')" in
     *[\(\)\|\&\`]*) echo nofollow ;;
     *) echo follow ;;
     esac
     printf '%s\n' "$1" | sed -E 's/(&&|\|\||[;&|()`])/\n/g' | tr -d "\"'\\\\" |
         awk -v rs="$classify_rs" '{ o = ""; for (k = 1; k <= NF; k++) o = o (k > 1 ? rs : "") $k; if (NF) print o }'
+    [ -z "$_cs_out" ] || printf '%s\n' "${_cs_out#?}"
 }
 
 # each_command <fn> <command>: runs fn on the words of each simple command

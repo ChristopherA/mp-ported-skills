@@ -557,11 +557,11 @@ EOF
 while IFS= read -r p; do
     for w in 'echo x > $CLAUDE_CONFIG_DIR/rules/a.md' 'touch $CLAUDE_CONFIG_DIR/rules/a.md'; do
         c=$(printf '%s' "$p" | sed -e "s|CMD|$w|" -e 's/\\n/\
-/')
+/g')
         check "a form that hid a command: $p: $w: deny" "deny" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
     done
     c=$(printf '%s' "$p" | sed -e 's|CMD|echo x|' -e 's/\\n/\
-/')
+/g')
     check "a form that hid a command: $p: echo x: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
 done <<'EOF'
 if ((1)) then CMD; fi
@@ -577,12 +577,6 @@ echo "$(if ((1)) then case a in a) CMD;; esac; fi)"
 [[ a == (a)# ]]; CMD
 [[ a == ((a)|b)# ]]; CMD
 echo "$([[ a == (a)# ]]; CMD)"
-[[ a == (a|$(echo a # it's\n)) ]]; CMD
-`(# "a" it's (b)\n CMD)`
-`a=(# it's\n a); CMD`
-a[$(echo 1)]=(# it's\n a); CMD
-setopt nonomatch; x=1 a=(# it's\n a ((#i)(a))); CMD
-{(# it's\n CMD) }
 echo "$([[ a == (#i)A ]]; CMD)"
 setopt nonomatch; echo (#i)A; CMD
 echo ${(#)x}; CMD
@@ -597,18 +591,52 @@ echo "$(case a in (a)(|b)) CMD;; esac)"
 echo "$(case a in (a)"") CMD;; esac)"
 echo "$(case 5 in (|x)<->) CMD;; esac)"
 echo "$(case a in b) ;; (a)) CMD;; esac)"
-echo "$(case a in (a) CMD;; esac)"
-echo "$(case a in (a|b) CMD;; esac)"
 echo "$(case a in (($((##")))}\'|a)) CMD;; esac)"
-case a in (($((##")))}\'|a)) CMD;; esac
 echo $[##']; CMD; echo $[##']
 echo "$[##"]"; CMD; echo "$[##"]"
 echo "$(echo $[##']; CMD)"
 echo "$(echo "$[##"]"; CMD)"
 echo $[1<<2]\nCMD
+echo "$(case a in b) :;| (a)) CMD;; esac)"
+echo "$(case a in a) :;| a) CMD;; esac)"
+[[ a == \$(#i) ]]; CMD
+[[ a == \$(b #c) ]]; CMD
+[[ a == \<(#i) ]]; CMD
+echo "$([[ a == \$(#i) ]]; CMD)"
+EOF
+# The same looks from the other side: a # that does start a comment, in an
+# array, a subshell or a substitution, beside text that looks like a
+# pattern. Refused before #334 too; each guards against reading a pattern
+# where there is none, or losing the refusal of a text one reading of which
+# leaves a quote open. zsh runs CMD in each.
+while IFS= read -r p; do
+    for w in 'echo x > $CLAUDE_CONFIG_DIR/rules/a.md' 'touch $CLAUDE_CONFIG_DIR/rules/a.md'; do
+        c=$(printf '%s' "$p" | sed -e "s|CMD|$w|" -e 's/\\n/\
+/g')
+        check "a form refused before too: $p: $w: deny" "deny" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+    done
+    c=$(printf '%s' "$p" | sed -e 's|CMD|echo x|' -e 's/\\n/\
+/g')
+    check "a form refused before too: $p: echo x: allowed" "" "$(bdecision 0 auto "$c" "$repo" "$cfg")"
+done <<'EOF'
+[[ a == (a|$(echo a # it's\n)) ]]; CMD
+`(# "a" it's (b)\n CMD)`
+`a=(# it's\n a); CMD`
+a[$(echo 1)]=(# it's\n a); CMD
+setopt nonomatch; x=1 a=(# it's\n a ((#i)(a))); CMD
+{(# it's\n CMD) }
+echo "$(case a in (a) CMD;; esac)"
+echo "$(case a in (a|b) CMD;; esac)"
+case a in (($((##")))}\'|a)) CMD;; esac
 echo $[ $(CMD) ]
 echo "$[ $(CMD) ]"
 echo $[ 1 + $[ `CMD` ] ]
+# done;;\n(# it's\n CMD)
+: # a;;\n(# it's\n CMD # it's\n)
+cat <<';;'\nfoo\n;;\n(# "\n CMD\n# "\n)
+cat =( (# it's\n CMD) )
+cat =( (# <<E\n CMD\n) )
+echo "$(case a in (b)(#i)'c') :;; esac)"; [[ a == a ]] && (# <<E\n CMD\n)
 EOF
 # What those rules must leave alone: a comment in a subshell, an array or a
 # substitution, and an operator inside $[...].

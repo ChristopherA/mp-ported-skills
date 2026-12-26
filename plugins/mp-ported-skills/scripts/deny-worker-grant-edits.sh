@@ -323,7 +323,7 @@ tokens() {
                 if (c == "(" && cp_ps) { cp_ps = 0; return 1 }
                 return 0
             }
-            if (c == ";" && top && cp_s[cp_n] == "body" && (nx == ";" || nx == "&")) { cp_s[cp_n] = "pat"; cp_ps = 1; cp_cmd = 0; return 0 }
+            if (c == ";" && top && cp_s[cp_n] == "body" && (nx == ";" || nx == "&" || nx == "|")) { cp_s[cp_n] = "pat"; cp_ps = 1; cp_cmd = 0; return 0 }
             if (c == ")") {
                 while (cp_n && cp_d[cp_n] >= dep) cp_n--
                 if (cp_sv[dep]) { delete cp_sv[dep]; cp_w = "$"; cp_wq = 1; cp_cmd = 0; return 0 }
@@ -511,8 +511,8 @@ tokens() {
             }
             return m + 1
         }
-        # bal_patrest: bal_pat, or where a # straight after its ) is, which
-        # goes on the word.
+        # bal_patrest: where the pattern whose ( is at j ends: at its ), or
+        # one further when a # follows at once, which is part of the word.
         function bal_patrest(t, j,   e) {
             e = bal_pat(t, j)
             return e + (substr(t, e + 1, 1) == "#")
@@ -534,17 +534,24 @@ tokens() {
             if (!(k in bd_memo)) bd_memo[k] = bal_math(t, j + 2, "]")
             return bd_memo[k]
         }
+        # bal_escaped: whether a backslash escapes the character of t at j.
+        function bal_escaped(t, j,   k) {
+            for (k = j - 1; k > 0 && substr(t, k, 1) == "\\"; k--) ;
+            return (j - k) % 2 == 0
+        }
         # bal_single: t at j is a ( that opens no arithmetic. When it opens
         # a pattern with a # where a comment could start, in its parens or
         # right after them, where the pattern ends, else 0 (#334). A (
         # inside a word does, unless it opens a substitution or an array.
-        # Any other is judged by the text before it, and one that text
-        # leaves open sets bp_open: readings 0 and 1 take the command
+        # Any other is judged by the text before it. That text can say that
+        # a command starts there, but not that a pattern does, since it may
+        # itself be a comment or a heredoc (# done;;), so one it does not
+        # settle sets bp_open: readings 0 and 1 take the command
         # position, 2 and 3 the pattern (next_reading). So does one after a
         # backtick, which may open a substitution or close one.
         function bal_single(t, j,   e, p, pv, x) {
             pv = substr(t, j - 1, 1)
-            if ((j > 1 && index("$<>", pv)) || substr(t, j + 1, 1) == ")" || !index(t, "#")) return 0
+            if ((j > 1 && index("$<>", pv) && !bal_escaped(t, j - 1)) || substr(t, j + 1, 1) == ")" || !index(t, "#")) return 0
             e = bal_patrest(t, j)
             if (substr(t, j, e - j + 1) !~ /[ \t\n;&|()<>]#/) return 0
             x = substr(t, 1, j - 1)
@@ -559,7 +566,7 @@ tokens() {
                 sub(/[ \t]+$/, "", x)
                 if (pv == "`") p = "open"
                 else if (x ~ /([^&]&|[(][)])$/ || (x ~ /[^|][|]$/ && x !~ /case|\[\[/)) p = "command"
-                else p = bal_cmdpos(t, j)
+                else p = (bal_cmdpos(t, j) == "command" ? "command" : "open")
             }
             if (p == "open") {
                 bp_open = 1
@@ -731,7 +738,7 @@ tokens() {
         }
         # arith_at: when arithmetic, $((...)), ((...)) or $[...], starts at
         # i, print each substitution in it as a body (#327), set aw to its text as
-        # written, leave i on its last paren and return 1. A quote does not
+        # written, leave i on its last paren or bracket and return 1. A quote does not
         # stop a substitution there, and a backslash does, as in a heredoc
         # body. Nested arithmetic is walked through. None runs past the
         # backtick that closes the substitution it is in (btend).
@@ -749,7 +756,7 @@ tokens() {
             }
             here = 0; i = k; aw = x; return 1
         }
-        # read_text: s as tokens, in the current reading (bal_arith).
+        # read_text: s as tokens, in the current reading (next_reading).
         function read_text() {
             q = ""; w = ""; inw = 0; nh = 0; wanth = 0; hqf = 0; glue = 0; pat = 0; btend = 0; split("", subst_close); split("", pat_after)
             for (i = 1; i <= n; i++) {
@@ -864,7 +871,7 @@ tokens() {
                 # A comment can start in a substitution that stands in a
                 # pattern, so the pattern is set aside to its end (pat_after).
                 if (index(";&|()`", c)) {
-                    if (c == "(" && w ~ /\$$/) {
+                    if (c == "(" && w ~ /\$$/ && substr(s, i - 1, 1) == "$" && !bal_escaped(s, i - 1)) {
                         w = substr(w, 1, length(w) - 1)
                         i0 = i; balanced(); subst_close[i] = 1
                         if (i0 <= pat) { pat_after[i] = pat; pat = 0 }
@@ -1158,9 +1165,10 @@ scan() {
 base=$cwd oldbase="" dirs="" bodies=""
 scan "$cmd"
 # A shell's -c text, eval's arguments, a process substitution and a
-# command substitution in double quotes or a heredoc's body are
+# command substitution in double quotes, arithmetic or a heredoc's body are
 # commands too, run where the command that ran them was; scanned after,
-# from the folder the last cd left.
+# from the folder the last cd left, or for one in an unquoted $[...] from
+# its own (add_body).
 while [ -n "$bodies" ]; do
     b=$bodies bodies=""
     IFS='
