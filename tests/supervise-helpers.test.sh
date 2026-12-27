@@ -923,9 +923,11 @@ for c in 'gh issue close 56 --reason completed' 'gh issue close 56 -r completed'
     "gh issue close '56' --reason 'not planned'" 'gh issue close 56 -r "not planned"' 'gh issue close "56"'; do
     check "findings: read as a close: $c" '"56"' "$(close_of "$c")"
 done
+# Most of these were no close before #345 too: they hold the reason's
+# pattern to one close.
 nl='
 '
-for c in 'gh issue close 56; git push' 'gh issue close 56;ls' 'gh issue close 56&&ls' "gh issue close 56${nl}ls" \
+for c in 'gh issue close {56,57}' 'gh issue close 56; git push' 'gh issue close 56;ls' 'gh issue close 56&&ls' "gh issue close 56${nl}ls" \
     'gh issue close 56 && git push' 'gh issue close 56 --reason completed; git push' 'gh issue close 56 --reason completed;ls' \
     'gh issue close 56 -r completed && git push' "gh issue close 56 --reason completed${nl}ls" \
     'gh issue close 56 --reason "$(ls)"' 'gh issue close 56 --reason completed --comment x' \

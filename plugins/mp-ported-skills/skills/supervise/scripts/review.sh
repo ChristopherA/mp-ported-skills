@@ -30,9 +30,9 @@
 #   - A job written twice, by command, is listed once, except a link
 #     (below), since every link under one parent has the same command.
 #   - A job `gh issue close N`, with or without its --reason, is the close
-#     of #N, listed once; one for a ticket the run
-#     did not build is listed among the closes too. Its state is read
-#     (GitHub only), and one already closed reads `closed already`.
+#     of #N, listed once; one for a ticket the run did not build is listed
+#     among the closes too. Its state is read (GitHub only), and one
+#     already closed reads `closed already`.
 #   - A job that links `<new ticket id>` under a parent (capturing's
 #     unattended link) is the link of the ticket post, written by the same
 #     worker, with the longest title its note holds; of two posts with

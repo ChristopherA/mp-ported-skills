@@ -14,7 +14,8 @@
 #   findings_close_of        a job `gh issue close N`, alone or with
 #                            `--reason R` or `-r R` after it (N and R quoted
 #                            or not): N, as a string; otherwise null, as for
-#                            a command that does more than that close (#345)
+#                            a command that does more than that close (#345).
+#                            R is not kept: close.sh closes with no reason
 #   findings_live_check_of   a job `... live-check.sh ... --apply ... N`: N;
 #                            otherwise null
 #
@@ -37,7 +38,7 @@
 findings_defs='
 def findings_of_worker($id): (.session // "") | startswith($id);
 def findings_close_of:
-    first((.command // "") | capture("^gh issue close [\\x27\\x22]?(?<n>[^\\s\\x27\\x22;&|<>()$`\\\\]+)[\\x27\\x22]?( +(--reason|-r)[ =]+([A-Za-z][A-Za-z_-]*|\\x27[A-Za-z _-]+\\x27|\\x22[A-Za-z _-]+\\x22))?$") | .n) // null;
+    first((.command // "") | capture("^gh issue close [\\x27\\x22]?(?<n>[^\\s\\x27\\x22;&|<>(){},$`\\\\]+)[\\x27\\x22]?( +(--reason|-r)[ =]+([A-Za-z][A-Za-z_-]*|\\x27[A-Za-z _-]+\\x27|\\x22[A-Za-z _-]+\\x22))?$") | .n) // null;
 def findings_live_check_of:
     first((.command // "") | capture("live-check\\.sh( .*)? --apply( .*)? \\x27?(?<n>[^ \\x27]+)\\x27?$") | .n) // null;
 '
