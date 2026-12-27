@@ -108,6 +108,16 @@ touch "$work/closed-282"
 res=$(review --ticket "282:3333cccc:$s0:$a1")
 check "closed ticket of the run: closed already" "close #282: closed already" "$(printf '%s\n' "$res" | grep '^close')"
 
+# --- a close with its reason is the ticket's close, not a job (#345) ---------
+add '{"time":10,"session":"6666ffff-0000","kind":"job","command":"gh issue close 164 --reason completed","note":""}'
+add '{"time":10,"session":"6666ffff-0000","kind":"job","command":"gh issue close 165 --reason completed && git push","note":""}'
+add '{"time":10,"session":"6666ffff-0000","kind":"job","command":"gh issue close 166","note":""}'
+add '{"time":10,"session":"6666ffff-0000","kind":"job","command":"gh issue close 166 --reason completed","note":""}'
+res=$(review --ticket "164:6666ffff:$s0:$a1")
+check "close with a reason: the close, another ticket's once, a compound one a job" "close #164: gh issue close 164
+close #166: gh issue close 166
+job (worker 6666ffff): gh issue close 165 --reason completed && git push" "$(printf '%s\n' "$res" | grep -E '^(close|job)')"
+
 # --- a state gh could not read is said so, not read as open ---------------
 touch "$work/gh-fail"
 res=$(review --ticket "282:3333cccc:$s0:$a1" --ticket "284:5555eeee:$s0:$a1")

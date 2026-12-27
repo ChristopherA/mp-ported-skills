@@ -917,6 +917,21 @@ fm() { # <filter> <findings line json>
 check "findings: a close" '"56"' "$(fm findings_close_of '{"command": "gh issue close 56"}')"
 check "findings: a quoted close" '"api#02"' "$(fm findings_close_of '{"command": "gh issue close '"'"'api#02'"'"'"}')"
 check "findings: a close with a comment is no close" null "$(fm findings_close_of '{"command": "gh issue close 56 --comment x"}')"
+close_of() { fm findings_close_of "$(jq -nc --arg c "$1" '{command: $c}')"; }
+# A close with its reason is still the ticket's close (#345).
+for c in 'gh issue close 56 --reason completed' 'gh issue close 56 -r completed' 'gh issue close 56 --reason=completed' \
+    "gh issue close '56' --reason 'not planned'" 'gh issue close 56 -r "not planned"' 'gh issue close "56"'; do
+    check "findings: read as a close: $c" '"56"' "$(close_of "$c")"
+done
+nl='
+'
+for c in 'gh issue close 56; git push' 'gh issue close 56;ls' 'gh issue close 56&&ls' "gh issue close 56${nl}ls" \
+    'gh issue close 56 && git push' 'gh issue close 56 --reason completed; git push' 'gh issue close 56 --reason completed;ls' \
+    'gh issue close 56 -r completed && git push' "gh issue close 56 --reason completed${nl}ls" \
+    'gh issue close 56 --reason "$(ls)"' 'gh issue close 56 --reason completed --comment x' \
+    'gh issue close 56 --reason' 'gh issue close 56 57'; do
+    check "findings: no close: $c" null "$(close_of "$c")"
+done
 check "findings: a live check" '"56"' "$(fm findings_live_check_of '{"command": "sh /p/live-check.sh --apply --dir /p 56"}')"
 check "findings: a live check without --apply" null "$(fm findings_live_check_of '{"command": "sh /p/live-check.sh 56"}')"
 check "findings: the worker, by its id's start" true "$(fm 'findings_of_worker("c2a3")' '{"session": "c2a368ee-1"}')"

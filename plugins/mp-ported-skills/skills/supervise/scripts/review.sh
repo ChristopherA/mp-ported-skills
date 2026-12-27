@@ -29,7 +29,8 @@
 #     listed as superseded (a continuation rewrites its first worker's).
 #   - A job written twice, by command, is listed once, except a link
 #     (below), since every link under one parent has the same command.
-#   - A job `gh issue close N` is the close of #N; one for a ticket the run
+#   - A job `gh issue close N`, with or without its --reason, is the close
+#     of #N, listed once; one for a ticket the run
 #     did not build is listed among the closes too. Its state is read
 #     (GitHub only), and one already closed reads `closed already`.
 #   - A job that links `<new ticket id>` under a parent (capturing's
@@ -170,7 +171,8 @@ list=$(printf '%s' "$entries" | jq -c --arg nums "$nums" "$findings_defs"'
        | (map(select(.post != null)) | unique_by([.post, .parent])) as $links
        | (map(select(.post == null)) | unique_by([.command, .note, .worker])) as $unmatched
        | $others + $links + $unmatched | sort_by(.index)) as $jobs
-    | [$jobs[] | select(findings_close_of != null) | {n: findings_close_of}] as $closes
+    | (reduce ($jobs[] | findings_close_of | select(. != null)) as $c ([];
+         if any(.[]; .n == $c) then . else . + [{n: $c}] end)) as $closes
     | ([$nums[] as $n | {kind: "close", n: $n, written: any($closes[]; .n == $n)}]
        + [$closes[] | select(.n as $c | $nums | index($c) | not) | {kind: "close", n: .n, written: true}]
       ) as $closelist

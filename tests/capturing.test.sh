@@ -124,6 +124,8 @@ check "a ticket close is a job only when nothing is left on it (#217)" yes \
     "$(contains "$capturing" "A ticket close is a before-clear job only when this capture's report says nothing is left on the ticket for an agent (#217)")"
 check "an unfinished ticket's close is neither run, offered nor listed, attended or not" yes \
     "$(contains "$capturing" "do not run, offer or list its close, attended or not, under any grant")"
+check "the exact form of an unattended close (#345)" yes \
+    "$(contains "$capturing" "Write a ticket's close as exactly \`gh issue close N\`, with no flags and nothing chained to it")"
 check "the push of the work so far stays a job" yes \
     "$(contains "$capturing" "a push of the work so far stays a job as before")"
 # An unposted command that reads its body from a file names a file that

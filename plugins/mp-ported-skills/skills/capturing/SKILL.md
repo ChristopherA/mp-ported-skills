@@ -160,7 +160,7 @@ DIR defaults to the working directory. It prints `attended` when someone can: as
 
 A plugin update runs through Bash, which works from any client, so it is one option with the full command in its description: `claude plugin marketplace update <marketplace> && claude plugin update <plugin>@<marketplace>`. On a permission denial, say so and stop. Do not offer it as a `!` command or copy it to the clipboard: `!` commands and `/plugin` run only in the local terminal, and a remote client cannot reach this machine's clipboard. After the update, tell the user to type `/reload-plugins` to load it in this session. A session the `claude remote-control` server started refuses `/reload-plugins`, so there tell the user that a new session loads it.
 
-**Unattended.** A plugin update is `ungranted` like every other job: write its command to the findings file and leave it for the maintainer's review.
+**Unattended.** A plugin update is `ungranted` like every other job: write its command to the findings file and leave it for the maintainer's review. Write a ticket's close as exactly `gh issue close N`, with no flags and nothing chained to it: the review closes the ticket itself, with its own comment.
 
 End with this session's context reading, from:
 
