@@ -1,9 +1,9 @@
 #!/bin/sh
-# github.sh -- sourced by push.sh and close.sh: name a repo the way GitHub
+# github.sh -- sourced by push.sh, close.sh and record.sh: name a repo the way GitHub
 # does, as `owner/name`. push.sh reads a remote's visibility by it (#210);
 # close.sh names a Distribution repo by it in a public comment, where a
 # local path would tell a reader nothing and show the maintainer's machine
-# (#288).
+# (#288), and record.sh does the same in a posted record (#348).
 
 # github_slug <url>: "owner/repo" when <url> is a github.com repo in one of
 # the forms GitHub gives (git@github.com:, ssh://git@github.com/,
