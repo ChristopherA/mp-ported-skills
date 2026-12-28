@@ -34,8 +34,10 @@ check() { # <name> <expected> <actual>
 # depend on the session running the test.
 unset MP_SUPERVISE_HELD MP_SMART_ZONE_K CLAUDE_CODE_SESSION_ID FAKE_AGENTS FAKE_GH_FAIL FAKE_GH_NOURL FAKE_GH_99 WORKSTREAM_KIT_CONTEXT_DIR CLAUDE_CODE_SESSION_ATTENDED TMUX MP_SESSION_TITLE
 cfg="$work/config"
-mkdir -p "$cfg"
+mkdir -p "$cfg" "$work/home"
 export CLAUDE_CONFIG_DIR="$cfg"
+# record.sh rewrites the paths in it (#348).
+export HOME="$work/home"
 export MP_RECORD_COST_WAIT=0
 
 # --- fake claude and gh ----------------------------------------------------

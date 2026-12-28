@@ -926,9 +926,8 @@ if [ -n "$FULL" ]; then
 fi
 . "$SCRIPT_DIR/github.sh"
 . "$SCRIPT_DIR/public-paths.sh"
-public_paths_repo . "$PROJECT"
-public_paths_repo . "$proj_git"
-if [ -n "$dist" ] && [ -z "$dist_unread" ]; then
-    public_paths_repo "$(github_repo_slug "$dist" || echo '[Distribution repo]')" "$dist"
-fi
-public_paths <"$text" || fail "the record's local paths could not be rewritten, so it is not printed"
+roots=$(public_paths_repo . "$PROJECT"
+    public_paths_repo . "$proj_git"
+    [ -z "$dist" ] || [ -n "$dist_unread" ] ||
+        public_paths_repo "$(github_repo_slug "$dist" || echo '[Distribution repo]')" "$dist")
+public_paths "$roots" <"$text" || fail "the record's local paths could not be rewritten, so it is not printed"

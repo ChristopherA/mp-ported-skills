@@ -976,13 +976,13 @@ for r in "$pp" "$ph/w/kit" "$ph/w/my app"; do
     git -C "$r" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q --allow-empty -m start
 done
 git -C "$pp" worktree add -q "$ph/trees/one" 2>/dev/null
+git -C "$pp" worktree add -q "$pp/.claude/worktrees/two" 2>/dev/null
+git -C "$ph/w/kit" worktree add -q "$ph/trees/three" 2>/dev/null
 ln -s "$pp" "$ph/link"
 pub() ( # <text> -- public_paths on it, with the scratch home and profile
     HOME=$ph CLAUDE_CONFIG_DIR=$ph/.profile
-    public_paths_repo . "$ph/link"
-    public_paths_repo . "$ph/w/my app"
-    public_paths_repo o/kit "$ph/w/kit"
-    printf '%s\n' "$1" | public_paths
+    rows=$(public_paths_repo . "$ph/link"; public_paths_repo . "$ph/w/my app"; public_paths_repo o/kit "$ph/w/kit")
+    printf '%s\n' "$1" | public_paths "$rows"
 )
 enc=$(printf '%s' "$ph" | sed 's/[^A-Za-z0-9]/-/g')
 same_text() { check "public paths: left as it is: $1" "$1" "$(pub "$1")"; }
@@ -993,13 +993,22 @@ check "public paths: a path given as an option's value" "--file=docs/x.md" "$(pu
 check "public paths: the root with a slash, a glob after it" "ls ./ ./*.md" "$(pub "ls $pp/ $pp/*.md")"
 check "public paths: the root ends a sentence" "changed in ./." "$(pub "changed in $pp.")"
 check "public paths: a symlink to the Project" "cat docs/x.md" "$(pub "cat $ph/link/docs/x.md")"
-check "public paths: a worktree of the Project" "cat docs/x.md" "$(pub "cat $ph/trees/one/docs/x.md")"
+check "public paths: a worktree outside the Project" "cp a [worktree one]/a" "$(pub "cp $pp/a $ph/trees/one/a")"
+check "public paths: a worktree inside the Project" "cp a .claude/worktrees/two/a" "$(pub "cp $pp/a $pp/.claude/worktrees/two/a")"
+check "public paths: a worktree of the Distribution repo" "o/kit [worktree three]/a" "$(pub "$ph/trees/three/a")"
+check "public paths: a repo given by its linked worktree" "a [worktree one]/a" \
+    "$(printf '%s\n' "$pp/a $ph/trees/one/a" | HOME=$ph public_paths "$(public_paths_repo . "$ph/trees/one")")"
 check "public paths: a repo's path, escaped and quoted" 'cat x.md "x.md"' "$(pub "cat $ph/w/my\\ app/x.md \"$ph/w/my app/x.md\"")"
 check "public paths: the Distribution repo" "git -C o/kit add o/kit/a.md" "$(pub "git -C $ph/w/kit add $ph/w/kit/a.md")"
 check "public paths: the profile" '$CLAUDE_CONFIG_DIR/rules/x.md' "$(pub "$ph/.profile/rules/x.md")"
 check "public paths: elsewhere in the home folder" "ls ~ ~/notes/a.md" "$(pub "ls $ph $ph/notes/a.md")"
 check "public paths: a folder whose name starts with the Project's" "~/w/app-old/x ~/w/app.git" "$(pub "$ph/w/app-old/x $ph/w/app.git")"
-check "public paths: an option joined to the path" "cc -I~/w/app/inc" "$(pub "cc -I$ph/w/app/inc")"
+check "public paths: an option or a default joined to the path" 'git -C. log -Iinc ${X:-x}' "$(pub "git -C$pp log -I$pp/inc \${X:-$pp/x}")"
+check "public paths: the end of a longer path" "/backup~/w/app/x" "$(pub "/backup$pp/x")"
+check "public paths: a repo's path in escaped quotes" 'print(\".\")' "$(pub "print(\\\"$pp\\\")")"
+check "public paths: home in another case" "~/a" "$(pub "$(printf '%s' "$ph/a" | sed 's/people/People/')")"
+check "public paths: home with its slashes escaped" 's/~\/w\/app\//X/' "$(pub "s/$(printf '%s' "$pp/" | sed 's,/,\\/,g')/X/")"
+check "public paths: home as %2F" "x?f=~%2Fa" "$(pub "x?f=$(printf '%s' "$ph/a" | sed 's,/,%2F,g')")"
 check "public paths: a file URL" "file://~/a" "$(pub "file://$ph/a")"
 check "public paths: home before an escape" 'a ~\n' "$(pub "a $ph\\n")"
 check "public paths: the home path as a folder name" "/tmp/c/~-w-app/x" "$(pub "/tmp/c/$enc-w-app/x")"
@@ -1010,12 +1019,13 @@ check "public paths: each line" "docs/a
 $ph/b")"
 same_text "/mattpocock-skills:implement /usr/bin/git /tmp/x https://github.com/o/r/issues/1"
 same_text "$work/people/samuel/x"
+same_text '- peak zone: 174%, past 100% from a - b \ c'
 same_text "- outcome: 2 commits after abc1234, PR #72, ticket #56 CLOSED, held for review"
 # macOS's /private, dropped or added.
 check "public paths: without /private" "x.md" \
-    "$(public_paths_roots=""; public_paths_add rel . "$work"; printf '%s\n' "${work#/private}/x.md" | public_paths)"
+    "$(printf '%s\n' "${work#/private}/x.md" | public_paths "$(public_paths_root rel . "$work")")"
 check "public paths: no home folder or profile set" "x.md /a/b" \
-    "$(unset HOME CLAUDE_CONFIG_DIR; public_paths_repo . "$pp"; printf '%s\n' "$pp/x.md /a/b" | public_paths)"
+    "$(unset HOME CLAUDE_CONFIG_DIR; printf '%s\n' "$pp/x.md /a/b" | public_paths "$(public_paths_repo . "$pp")")"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
