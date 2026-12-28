@@ -204,7 +204,12 @@ check "skill: ticket read takes no brief from an inline mention" \
     "$(ticket_read '{"title":"t","body":"b","comments":[{"body":"a note with ## Agent Brief inline"}]}')"
 check "skill: ticket read leaves out run records and loop summaries" \
     '{"title":"t","brief":"b","later":["See the loop summary: keep it.","Keep it.\n## Loop summary"]}' \
-    "$(ticket_read '{"title":"t","body":"b","comments":[{"body":"## Supervised run of #5\n\n- worker: x"},{"body":"\n## Hand run of #5\n"},{"body":"## Loop summary, 2026-12-26\nx"},{"body":"## Supervised loop summary: #1\r\nx"},{"body":"## /supervise . --loop summary (x)"},{"body":"See the loop summary: keep it."},{"body":"Keep it.\n## Loop summary"}]}')"
+    "$(ticket_read '{"title":"t","body":"b","comments":[{"body":"## Supervised run of #5\n\n- worker: x"},{"body":"\n## Hand run of #5\n"},{"body":"## Loop summary, 2026-12-26\nx"},{"body":"## Supervised loop summary: #1\r\nx"},{"body":"## /supervise . --loop summary (x)"},{"body":"## Supervised loop: #60, #86"},{"body":"See the loop summary: keep it."},{"body":"Keep it.\n## Loop summary"}]}')"
+for phrase in "opening with the heading \`## Loop summary: <the tickets run>\`" \
+    "\`**Loop summary: <the tickets run>**\` first"; do
+    check "loop.md: summary heading: $phrase" yes \
+        "$(if grep -qF -- "$phrase" "$scripts/../loop.md"; then echo yes; else echo no; fi)"
+done
 long=$(printf '%01500d' 0)
 long_json=$(printf '{"title":"t","body":"b","comments":[{"body":"%s"},{"body":"%s1"}]}' "$long" "$long")
 check "skill: ticket read keeps a comment of 1500 characters whole and cuts a longer one" \
@@ -212,7 +217,8 @@ check "skill: ticket read keeps a comment of 1500 characters whole and cuts a lo
     "$(ticket_read "$long_json")"
 for phrase in "read the comments after that brief too, or every comment when it is the body" \
     "leaving out its run records (\`**Supervised run of <id>.**\`, \`**Hand run of <id>.**\`) and loop summaries" \
-    "When a later comment settles a choice the brief or body leaves open, or changes what it asks for, state that decision, not the open choice"; do
+    "When a later comment settles a choice the brief or body leaves open, or changes what it asks for, state that decision, not the open choice" \
+    "when a \`[cut]\` comment may settle one past its cut, say so rather than call the choice open"; do
     check "skill: later comments: $phrase" yes \
         "$(if grep -qF -- "$phrase" "$scripts/../SKILL.md"; then echo yes; else echo no; fi)"
 done
