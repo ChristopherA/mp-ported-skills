@@ -292,7 +292,7 @@ out=$(record)
 check "record: no worker transcript, calls unknown" "unknown" "$(field 'API calls' "$out")"
 check "record: no worker transcript, zone unknown" "unknown" "$(field 'peak zone' "$out")"
 check "record: no worker transcript, turn end unknown" "unknown" "$(field 'turn ended' "$out")"
-check "record: no worker transcript, named" "- note: no transcript for session $sid under $cfg/projects, so its calls, cost, zone, captures and typed messages were not read" \
+check "record: no worker transcript, named" "- note: no transcript for session $sid under \$CLAUDE_CONFIG_DIR/projects, so its calls, cost, zone, captures and typed messages were not read" \
     "$(printf '%s\n' "$out" | grep '^- note: no transcript for session .*, so its calls')"
 
 setup
@@ -300,7 +300,7 @@ command rm -rf "$cfg/projects/-work-hub"
 out=$(record)
 check "record: no supervisor transcript" "unknown" "$(field 'supervisor since launch' "$out")"
 check "record: no supervisor transcript, context unknown" "unknown" "$(field 'supervisor context' "$out")"
-check "record: no supervisor transcript, named" "- note: no transcript for supervisor session $sup under $cfg/projects, so its share was not read" \
+check "record: no supervisor transcript, named" "- note: no transcript for supervisor session $sup under \$CLAUDE_CONFIG_DIR/projects, so its share was not read" \
     "$(printf '%s\n' "$out" | grep '^- note: no transcript for supervisor')"
 out=$(PATH="$work/bin:$PATH" sh "$scripts/record.sh" --id c2a368ee --dir "$repo" --start "$start" --ticket 56 \
     --now 2026-09-29T06:15:24Z </dev/null)
@@ -311,7 +311,7 @@ setup
 command rm -f "$cfg/jobs/c2a368ee/timeline.jsonl"
 out=$(record)
 check "record: no timeline, waits unknown" "unknown waits, 1 message typed into the worker" "$(field 'human interventions' "$out")"
-check "record: no timeline, named" "- note: no timeline for c2a368ee under $cfg/jobs, so its waits on a human were not read" \
+check "record: no timeline, named" "- note: no timeline for c2a368ee under \$CLAUDE_CONFIG_DIR/jobs, so its waits on a human were not read" \
     "$(printf '%s\n' "$out" | grep '^- note: no timeline')"
 
 # A ticket whose capture wrote its close, or its live check, to the findings
@@ -344,7 +344,7 @@ printf 'not json\n' >"$findings"
 out=$(record)
 check "held: a findings file that is not JSON, not held" "2 commits after $short, PR #72, ticket #56 CLOSED" "$(field outcome "$out")"
 check "held: a findings file that is not JSON, named" \
-    "- note: the findings file $findings could not be read, so whether the ticket's close is held for review was not read" \
+    "- note: the findings file .git/mp-capture-findings could not be read, so whether the ticket's close is held for review was not read" \
     "$(printf '%s\n' "$out" | grep '^- note: the findings')"
 command rm -f "$findings"
 
@@ -382,7 +382,7 @@ check "record: no cost-state row after the wait, named" \
 setup
 command rm -rf "$cfg/jobs"
 out=$(record)
-check "record: no job, named" "- note: no job state for c2a368ee under $cfg/jobs, so the worker's model, launch, session, PRs and waits were not read" \
+check "record: no job, named" "- note: no job state for c2a368ee under \$CLAUDE_CONFIG_DIR/jobs, so the worker's model, launch, session, PRs and waits were not read" \
     "$(printf '%s\n' "$out" | grep '^- note: no job state .*, so the worker')"
 check "record: no job, shared actions still listed" "  - branch origin/56-topic ungranted: holds the worker's commits" \
     "$(printf '%s\n' "$out" | grep '^  - branch')"
@@ -1028,7 +1028,7 @@ check "record: --id and --session are exclusive" "1" "$?"
 # actions.sh failing makes the field unknown, never a list of its errors.
 setup
 mkdir -p "$work/scripts"
-command cp "$scripts/record.sh" "$scripts/park.sh" "$scripts/own-repo.sh" "$scripts/transcript.sh" "$scripts/records.sh" "$scripts/findings-match.sh" "$scripts/tracker.sh" "$scripts/ticket.sh" "$scripts/marker.sh" "$scripts/worktree.sh" "$work/scripts/"
+command cp "$scripts/record.sh" "$scripts/park.sh" "$scripts/own-repo.sh" "$scripts/transcript.sh" "$scripts/records.sh" "$scripts/findings-match.sh" "$scripts/tracker.sh" "$scripts/ticket.sh" "$scripts/marker.sh" "$scripts/worktree.sh" "$scripts/github.sh" "$scripts/public-paths.sh" "$work/scripts/"
 printf '#!/bin/sh\necho "branch origin/x ungranted: partial"\necho "Error: the shared-action hook is missing" >&2\nexit 1\n' \
     >"$work/scripts/actions.sh"
 out=$(PATH="$work/bin:$PATH" sh "$work/scripts/record.sh" --id c2a368ee --dir "$repo" --start "$start" --ticket 56 \

@@ -15,7 +15,9 @@
 #      call. The worker is stopped and its marker released by then, so
 #      nothing in .scratch/ is written while it holds the checkout.
 # Each script's full output goes to the detail file, under a `== <step>`
-# heading.
+# heading. RECORD has the maintainer's local paths rewritten, since it is
+# posted (#348); when that changed it, the detail file also holds it with the
+# paths as they were read, under `== record.sh, full paths`.
 #
 # It prints one line for each result that needs the maintainer:
 #   stop failed: <error>               stop.sh exited non-zero, followed by
@@ -226,7 +228,9 @@ post_local() {
 url=""
 set -- --id "$ID" --dir "$CWD" --project "$DIR" --start "$START" --ticket "$TICKET" --supervisor "$SESSION"
 [ -z "$DIST_START" ] || set -- "$@" --dist-start "$DIST_START"
-if run record.sh sh "$here/record.sh" "$@"; then
+if run record.sh sh "$here/record.sh" "$@" --full "$tmp/full"; then
+    cmp -s "$tmp/full" "$tmp/out" ||
+        { printf '== record.sh, full paths\n'; command cat "$tmp/full"; } >>"$DETAIL"
     if command cp "$tmp/out" "$RECORD" 2>"$tmp/err"; then
         if [ "$backend" = local ]; then
             post_local

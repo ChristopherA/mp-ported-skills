@@ -9,7 +9,8 @@
 # own-repo.sh (whether a path is a repo of its own) (#167), worktree.sh
 # (a linked worktree and its main checkout) (#297) and
 # distribution-repo.sh (a Distribution repo's path checks and state) (#209),
-# github.sh (a repo's GitHub owner/name) (#288), background.sh (which
+# github.sh (a repo's GitHub owner/name) (#288), public-paths.sh (local
+# paths rewritten for a public ticket) (#348), background.sh (which
 # background tasks a worker started and has not finished) (#248) and
 # asked.sh (the question a job waits on, from its state.json) (#294).
 #
@@ -960,6 +961,61 @@ check "asked text: the recorded question" "question:
 Which storage layout should the release notes use for the archived per-version changelog sections going forward?
 - Keep one long CHANGELOG file at the repository root (Recommended)" \
     "$(asked_questions "$recorded" | sed -n 1,3p)"
+
+# --- public-paths.sh (#348) --------------------------------------------------
+. "$scripts/own-repo.sh"
+. "$scripts/public-paths.sh"
+# The Project, its worktree and the Distribution repo sit in the home
+# folder, as the maintainer's do, beside a folder whose name starts with the
+# Project's; the profile sits there too.
+ph="$work/people/sam"
+pp="$ph/w/app"
+mkdir -p "$pp" "$ph/w/app-old" "$ph/.profile" "$ph/w/my app"
+for r in "$pp" "$ph/w/kit" "$ph/w/my app"; do
+    git init -q -b main "$r"
+    git -C "$r" -c commit.gpgsign=false -c user.name=t -c user.email=t@t commit -q --allow-empty -m start
+done
+git -C "$pp" worktree add -q "$ph/trees/one" 2>/dev/null
+ln -s "$pp" "$ph/link"
+pub() ( # <text> -- public_paths on it, with the scratch home and profile
+    HOME=$ph CLAUDE_CONFIG_DIR=$ph/.profile
+    public_paths_repo . "$ph/link"
+    public_paths_repo . "$ph/w/my app"
+    public_paths_repo o/kit "$ph/w/kit"
+    printf '%s\n' "$1" | public_paths
+)
+enc=$(printf '%s' "$ph" | sed 's/[^A-Za-z0-9]/-/g')
+same_text() { check "public paths: left as it is: $1" "$1" "$(pub "$1")"; }
+check "public paths: the Project's root" "cd . && ls" "$(pub "cd $pp && ls")"
+check "public paths: a Project file" "sed -n 1p docs/x.md" "$(pub "sed -n 1p $pp/docs/x.md")"
+check "public paths: a dot file, quoted" 'cat ".claude/x"' "$(pub "cat \"$pp/.claude/x\"")"
+check "public paths: a path given as an option's value" "--file=docs/x.md" "$(pub "--file=$pp/docs/x.md")"
+check "public paths: the root with a slash, a glob after it" "ls ./ ./*.md" "$(pub "ls $pp/ $pp/*.md")"
+check "public paths: the root ends a sentence" "changed in ./." "$(pub "changed in $pp.")"
+check "public paths: a symlink to the Project" "cat docs/x.md" "$(pub "cat $ph/link/docs/x.md")"
+check "public paths: a worktree of the Project" "cat docs/x.md" "$(pub "cat $ph/trees/one/docs/x.md")"
+check "public paths: a repo's path, escaped and quoted" 'cat x.md "x.md"' "$(pub "cat $ph/w/my\\ app/x.md \"$ph/w/my app/x.md\"")"
+check "public paths: the Distribution repo" "git -C o/kit add o/kit/a.md" "$(pub "git -C $ph/w/kit add $ph/w/kit/a.md")"
+check "public paths: the profile" '$CLAUDE_CONFIG_DIR/rules/x.md' "$(pub "$ph/.profile/rules/x.md")"
+check "public paths: elsewhere in the home folder" "ls ~ ~/notes/a.md" "$(pub "ls $ph $ph/notes/a.md")"
+check "public paths: a folder whose name starts with the Project's" "~/w/app-old/x ~/w/app.git" "$(pub "$ph/w/app-old/x $ph/w/app.git")"
+check "public paths: an option joined to the path" "cc -I~/w/app/inc" "$(pub "cc -I$ph/w/app/inc")"
+check "public paths: a file URL" "file://~/a" "$(pub "file://$ph/a")"
+check "public paths: home before an escape" 'a ~\n' "$(pub "a $ph\\n")"
+check "public paths: the home path as a folder name" "/tmp/c/~-w-app/x" "$(pub "/tmp/c/$enc-w-app/x")"
+check "public paths: a text cut inside the user name" '"cat ~..." next' "$(pub "\"cat ${ph%m}...\" next")"
+check "public paths: a folder name cut inside the user name" '"/tmp/~..."' "$(pub "\"/tmp/${enc%m}...\"")"
+check "public paths: each line" "docs/a
+~/b" "$(pub "$pp/docs/a
+$ph/b")"
+same_text "/mattpocock-skills:implement /usr/bin/git /tmp/x https://github.com/o/r/issues/1"
+same_text "$work/people/samuel/x"
+same_text "- outcome: 2 commits after abc1234, PR #72, ticket #56 CLOSED, held for review"
+# macOS's /private, dropped or added.
+check "public paths: without /private" "x.md" \
+    "$(public_paths_roots=""; public_paths_add rel . "$work"; printf '%s\n' "${work#/private}/x.md" | public_paths)"
+check "public paths: no home folder or profile set" "x.md /a/b" \
+    "$(unset HOME CLAUDE_CONFIG_DIR; public_paths_repo . "$pp"; printf '%s\n' "$pp/x.md /a/b" | public_paths)"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

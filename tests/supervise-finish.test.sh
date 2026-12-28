@@ -333,6 +333,54 @@ out=$(sh "$scripts/finish.sh" --dir "$work/granted" --id c2a368ee --start x --ti
 check "finish: a Local Markdown id on no tracker doc refused" "1 Error: --ticket 'api#02' is a Local Markdown id, but $work/granted's docs/agents/issue-tracker.md does not name a Local Markdown tracker (backend none)" "$rc $out"
 check "finish local: refusals stopped nothing" "" "$(grep '^stop' "$work/claude-calls" 2>/dev/null)"
 
+# --- local paths (#348) ----------------------------------------------------
+# A shared command that names a checkout file, a profile file, a
+# Distribution repo file and another home file, and a protected file changed
+# in the profile: the posted record names each with no path of this machine,
+# and the detail file keeps the full ones. The scratch folder is the home
+# folder here, so every path in it is the maintainer's.
+transcript="$cfg/projects/-work-project/$sid.jsonl"
+command cp "$transcript" "$work/transcript.keep"
+quoting() { # <project> [dist] -- the worker's push, its command naming local paths
+    qc="cd $work/$1; cat $work/$1/docs/a.md $cfg/rules/b.md $work/notes/c.md${2:+ $work/$2/d.md}; git push origin main"
+    jq -c --arg c "$qc" 'if .type == "assistant" then .message.content[0].input.command = $c else . end' \
+        "$work/transcript.keep" >"$transcript"
+}
+rule() { mkdir -p "$cfg/rules"; echo "$1" >"$cfg/rules/b.md"; }
+echo ../distp-dist >"$work/distp/docs/agents/distribution-repo.md"
+repo_git "$work/distp" commit -q -am "name the first Distribution repo again"
+repo_git "$work/distp" push -q origin main 2>/dev/null
+git -C "$work/distp-dist" config remote.origin.url https://github.com/o/dist.git
+quoting distp distp-dist
+rule before
+worker distp
+rule after
+out=$( (HOME="$work"; export HOME; finish distp --start "$pstart" --dist-start "$dstart" 2>&1) )
+r="$work/out/run-record-56.md"
+d="$work/out/finish-c2a368ee.txt"
+check "finish paths: the record was posted" "1" "$(grep -c 'issue comment 56' "$work/gh-posts")"
+check "finish paths: the posted record holds no local path" "" "$(grep -F "$work" "$r")"
+check "finish paths: the quoted command names each file" "1" \
+    "$(grep -cF 'cd .; cat docs/a.md $CLAUDE_CONFIG_DIR/rules/b.md ~/notes/c.md o/dist/d.md; git push origin main' "$r")"
+check "finish paths: the protected file's line" "  - protected-file changed ungranted: \$CLAUDE_CONFIG_DIR/rules/b.md" \
+    "$(grep 'protected-file' "$r")"
+check "finish paths: the detail file keeps the full command" "yes" \
+    "$(sed -n '/^== record.sh, full paths$/,$p' "$d" | grep -qF "cat $work/distp/docs/a.md $cfg/rules/b.md $work/notes/c.md" && echo yes || echo no)"
+check "finish paths: the outcome line is not changed" "$(sed -n '/^== record.sh, full paths$/,$p' "$d" | grep '^- outcome: ')" \
+    "$(grep '^- outcome: ' "$r")"
+check "finish paths: the outcome line, as run-start.sh reads it" "1" \
+    "$(grep -cE "^- outcome: [0-9]+ commits after [0-9a-f]+ in the Project repo, 1 commit after [0-9a-f]+ in the Distribution repo, ticket #56 OPEN$" "$r")"
+# The same on a Local Markdown tracker, whose ticket file holds the record.
+quoting lm
+rule before
+worker lm
+rule after
+out=$( (HOME="$work"; export HOME; lmfinish) )
+check "finish paths local: the ticket file names each file" "1 1" \
+    "$(grep -cF 'cd .; cat docs/a.md $CLAUDE_CONFIG_DIR/rules/b.md ~/notes/c.md; git push' "$lm/$tf") $(grep -cF 'ungranted: $CLAUDE_CONFIG_DIR/rules/b.md' "$lm/$tf")"
+check "finish paths local: no local path in the ticket file" "" "$(grep -F "$work" "$lm/$tf")"
+command cp "$work/transcript.keep" "$transcript"
+
 # --- arguments -------------------------------------------------------------
 worker granted
 for bad in --dir --id --start --ticket --record; do

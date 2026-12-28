@@ -125,6 +125,14 @@
 # then a `note` line for each source it could not read. A field whose source
 # was not read says unknown, never none or zero.
 #
+# The record is posted on a ticket, which can be public, so the
+# maintainer's local paths in it are rewritten (#348, public-paths.sh): one
+# in the Project reads relative to its root, one in the Distribution repo
+# as owner/name/<path> (`[Distribution repo]/<path>` when its remote is not
+# on GitHub), one in the profile as $CLAUDE_CONFIG_DIR/<path>, and any other
+# in the home folder as ~/<path>. --full FILE also writes the record with
+# its paths as they were read, for the supervisor alone.
+#
 # With --session, it records a plain interactive session instead, such as
 # a hand-run /implement, the baseline a supervised run is measured against:
 # the session's id and most-called model, when its transcript starts, and
@@ -136,9 +144,9 @@
 # Usage:
 #   record.sh --id ID --dir DIR --start SHA --ticket N
 #             [--supervisor SESSION_ID] [--now ISO-8601 UTC]
-#             [--project PROJECT] [--dist-start DIST_SHA]
+#             [--project PROJECT] [--dist-start DIST_SHA] [--full FILE]
 #   record.sh --session SESSION_ID --dir DIR --start SHA --ticket N
-#             [--project PROJECT] [--dist-start DIST_SHA]
+#             [--project PROJECT] [--dist-start DIST_SHA] [--full FILE]
 #
 # DIR is the checkout the worker committed in (watch.sh's cwd line), START
 # the commit the branch started at. The supervisor's session defaults to
@@ -162,6 +170,7 @@ START=""
 TICKET=""
 PROJECT=""
 DIST_START=""
+FULL=""
 SUPERVISOR="${CLAUDE_CODE_SESSION_ID:-}"
 NOW=""
 
@@ -177,9 +186,10 @@ while [ $# -gt 0 ]; do
         --now)        need_value "$@"; NOW="$2"; shift 2 ;;
         --project)    need_value "$@"; PROJECT="$2"; shift 2 ;;
         --dist-start) need_value "$@"; DIST_START="$2"; shift 2 ;;
+        --full)       need_value "$@"; FULL="$2"; shift 2 ;;
         --help)
-            printf 'Usage: record.sh --id ID --dir DIR --start SHA --ticket N [--supervisor SESSION_ID] [--now ISO] [--project DIR] [--dist-start SHA]\n'
-            printf '       record.sh --session SESSION_ID --dir DIR --start SHA --ticket N [--project DIR] [--dist-start SHA]\n'
+            printf 'Usage: record.sh --id ID --dir DIR --start SHA --ticket N [--supervisor SESSION_ID] [--now ISO] [--project DIR] [--dist-start SHA] [--full FILE]\n'
+            printf '       record.sh --session SESSION_ID --dir DIR --start SHA --ticket N [--project DIR] [--dist-start SHA] [--full FILE]\n'
             printf 'Prints the run record as a Markdown list, then note lines for sources it could not read.\n'
             exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 1 ;;
@@ -251,7 +261,9 @@ case $cost_wait in '' | *[!0-9]*) cost_wait=10 ;; esac
 case $zone_k in '' | *[!0-9]* | 0) zone_k=150 ;; esac
 . "$SCRIPT_DIR/park.sh"
 errors=$(mktemp)
-trap 'command rm -f "$errors"' EXIT
+text=$(mktemp)
+trap 'command rm -f "$errors" "$text"' EXIT
+[ -n "$errors" ] && [ -n "$text" ] || fail "mktemp failed"
 
 notes=""
 note() { notes="${notes}- note: $1
@@ -790,6 +802,7 @@ if git -C "$proj_git" rev-parse -q --verify "refs/heads/parked-$KEY" >/dev/null 
 fi
 
 # --- print -----------------------------------------------------------------
+{
 jq -rn --arg id "$ID" --arg session "$SESSION" --arg model "$model" --arg launched "$launched" --arg now "$NOW" \
     --argjson w "$worker" --arg sub "$subcalls" --argjson subs "$subs_json" --arg sup "$supervisor" --arg supctx "$sup_context" --arg waits "$waits" \
     --arg actions "$actions" --arg short "$short" --arg count "$count" --arg children "$children" \
@@ -907,3 +920,15 @@ jq -rn --arg id "$ID" --arg session "$SESSION" --arg model "$model" --arg launch
       | select($pq != null)
       | "- parked: \"\($pq)\", \(if $pb == "" then "no branch parked-\($key)" else "work on branch \($pb)" end)"'
 printf '%s' "$notes"
+} >"$text"
+if [ -n "$FULL" ]; then
+    command cp "$text" "$FULL" || fail "the full record could not be written to $FULL"
+fi
+. "$SCRIPT_DIR/github.sh"
+. "$SCRIPT_DIR/public-paths.sh"
+public_paths_repo . "$PROJECT"
+public_paths_repo . "$proj_git"
+if [ -n "$dist" ] && [ -z "$dist_unread" ]; then
+    public_paths_repo "$(github_repo_slug "$dist" || echo '[Distribution repo]')" "$dist"
+fi
+public_paths <"$text" || fail "the record's local paths could not be rewritten, so it is not printed"
