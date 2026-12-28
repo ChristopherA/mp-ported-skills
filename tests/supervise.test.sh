@@ -177,25 +177,45 @@ for phrase in "Ask one review over every ticket the line names, before any launc
     check "skill: held review: $phrase" yes \
         "$(if grep -qF -- "$phrase" "$scripts/../SKILL.md"; then echo yes; else echo no; fi)"
 done
-# Step 1's ticket read keeps only what the launch summary uses: the title and
-# the latest Agent Brief comment, or the body when there is none (#228).
+# Step 1's ticket read keeps only what the launch summary uses: the title, the
+# latest Agent Brief comment, or the body when there is none (#228), and the
+# comments made after it, which can settle what it left open (#344).
 brief_jq=$(sed -n "s/.*gh issue view N --json title,body,comments --jq '\([^']*\)'.*/\1/p" "$scripts/../SKILL.md" | head -n 1)
 check "skill: ticket read has a --jq filter" yes "$(if [ -n "$brief_jq" ]; then echo yes; else echo no; fi)"
-check "skill: ticket read no longer reads every comment" no \
-    "$(if grep -qF 'read the ticket'\''s body and every comment' "$scripts/../SKILL.md"; then echo yes; else echo no; fi)"
-check "skill: ticket read takes the latest Agent Brief" '{"title":"t","brief":"## Agent Brief\nnew"}' \
-    "$(printf '%s' '{"title":"t","body":"b","comments":[{"body":"## Agent Brief\nold"},{"body":"## Agent Brief\nnew"},{"body":"a note"}]}' |
-        jq -c "$brief_jq")"
+ticket_read() { # <title,body,comments json>
+    printf '%s' "$1" | jq -c "$brief_jq"
+}
+check "skill: ticket read takes the latest Agent Brief and the comments after it" \
+    '{"title":"t","brief":"## Agent Brief\nnew","later":["a note","Keep the phase."]}' \
+    "$(ticket_read '{"title":"t","body":"b","comments":[{"body":"early"},{"body":"## Agent Brief\nold"},{"body":"between"},{"body":"## Agent Brief\nnew"},{"body":"a note"},{"body":"Keep the phase."}]}')"
 # The heading may follow other lines of its comment. A "m" flag does not make
 # `^` match there, in jq or in gh's gojq; an inline (?m) does in both.
-check "skill: ticket read finds a brief heading below the comment's first line" '{"title":"t","brief":"> from triage\n## Agent Brief\nnew"}' \
-    "$(printf '%s' '{"title":"t","body":"b","comments":[{"body":"> from triage\n## Agent Brief\nnew"}]}' |
-        jq -c "$brief_jq")"
-check "skill: ticket read with no comments reads the body" '{"title":"t","brief":"b"}' \
-    "$(printf '%s' '{"title":"t","body":"b","comments":[]}' | jq -c "$brief_jq")"
-check "skill: ticket read falls back to the body" '{"title":"t","brief":"b"}' \
-    "$(printf '%s' '{"title":"t","body":"b","comments":[{"body":"a note with ## Agent Brief inline"}]}' |
-        jq -c "$brief_jq")"
+check "skill: ticket read finds a brief heading below the comment's first line" \
+    '{"title":"t","brief":"> from triage\n## Agent Brief\nnew","later":[]}' \
+    "$(ticket_read '{"title":"t","body":"b","comments":[{"body":"> from triage\n## Agent Brief\nnew"}]}')"
+check "skill: ticket read with no comments reads the body" '{"title":"t","brief":"b","later":[]}' \
+    "$(ticket_read '{"title":"t","body":"b","comments":[]}')"
+# #340: its body left a choice open, and a plain comment settled it.
+check "skill: ticket read with no brief returns the body and a decision in a plain comment" \
+    '{"title":"t","brief":"Keep or drop the phase?","later":["Approved, with the open choice settled: keep the phase."]}' \
+    "$(ticket_read '{"title":"t","body":"Keep or drop the phase?","comments":[{"body":"Approved, with the open choice settled: keep the phase."}]}')"
+check "skill: ticket read takes no brief from an inline mention" \
+    '{"title":"t","brief":"b","later":["a note with ## Agent Brief inline"]}' \
+    "$(ticket_read '{"title":"t","body":"b","comments":[{"body":"a note with ## Agent Brief inline"}]}')"
+check "skill: ticket read leaves out run records and loop summaries" \
+    '{"title":"t","brief":"b","later":["See the loop summary: keep it.","Keep it.\n## Loop summary"]}' \
+    "$(ticket_read '{"title":"t","body":"b","comments":[{"body":"## Supervised run of #5\n\n- worker: x"},{"body":"\n## Hand run of #5\n"},{"body":"## Loop summary, 2026-12-26\nx"},{"body":"## Supervised loop summary: #1\r\nx"},{"body":"## /supervise . --loop summary (x)"},{"body":"See the loop summary: keep it."},{"body":"Keep it.\n## Loop summary"}]}')"
+long=$(printf '%01500d' 0)
+long_json=$(printf '{"title":"t","body":"b","comments":[{"body":"%s"},{"body":"%s1"}]}' "$long" "$long")
+check "skill: ticket read keeps a comment of 1500 characters whole and cuts a longer one" \
+    "{\"title\":\"t\",\"brief\":\"b\",\"later\":[\"$long\",\"$long [cut]\"]}" \
+    "$(ticket_read "$long_json")"
+for phrase in "read the comments after that brief too, or every comment when it is the body" \
+    "leaving out its run records (\`**Supervised run of <id>.**\`, \`**Hand run of <id>.**\`) and loop summaries" \
+    "When a later comment settles a choice the brief or body leaves open, or changes what it asks for, state that decision, not the open choice"; do
+    check "skill: later comments: $phrase" yes \
+        "$(if grep -qF -- "$phrase" "$scripts/../SKILL.md"; then echo yes; else echo no; fi)"
+done
 printf 'branch: main\nnext: 2 /implement #52 (%s): #52 t52\ncontinue: #28 from %s\n' "$you" "$sha" >"$work/state.txt"
 check "step: an accepted next: comes first" "implement #52" \
     "$(sh "$scripts/step.sh" --from "$work/state.txt" </dev/null)"
