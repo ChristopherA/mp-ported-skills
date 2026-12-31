@@ -131,7 +131,21 @@ EOF
 # The `&` of a redirection is no separator, and one beside it still is.
 check "a pipe after 2>&1" "" "$(bash_in "$project" 'git status 2>&1 | head')"
 check "git log with stderr dropped" "" "$(bash_in "$project" 'git log 2>/dev/null')"
-check "git words after a redirection's &" "" "$(bash_in "$project" 'echo a >&2 git commit')"
+check "git words after a redirection's &" "" "$(bash_in "$project" 'echo a &>/dev/null git commit')"
+check "git stash list with &> attached" "" "$(bash_in "$project" 'git stash list&>/dev/null')"
+check "git stash with &> attached" "deny" "$(bash_in "$project" 'git stash&>/dev/null')"
+check "git commit with &>> attached" "deny" "$(bash_in "$project" 'git commit&>>/dev/null')"
+check "cd with &> attached" "deny" "$(bash_in "$work" "cd $project&>/dev/null && git commit -m x")"
+for sep in '&&' '&' '|'; do
+    check "a zsh number glob before $sep" "deny" "$(bash_in "$project" "echo f<->$sep git commit -m x")"
+done
+# A `cd` seen only after one of these is followed, and does not hide a later
+# git command from the folder before it.
+check "cd into the checkout after a redirection" "deny" "$(bash_in "$work" ">/dev/null cd $project; git commit -m x")"
+check "cd into the checkout after a ]]" "deny" "$(bash_in "$work" "if [[ a == a ]] then cd $project; fi; git commit -m x")"
+check "a cd that is an argument after ]]" "deny" "$(bash_in "$project" 'echo ]] cd /tmp; git commit -m x')"
+check "a cd in quoted text after }" "deny" "$(bash_in "$project" 'echo "{ a } cd /tmp"; git commit -m x')"
+check "a cd after a redirection, in a pipe" "deny" "$(bash_in "$project" '2>/dev/null cd /tmp | git commit -m x')"
 check "a background & after 2>&1" "deny" "$(bash_in "$project" 'sleep 1 2>&1& git commit -m x')"
 check "a background & after an escaped >" "deny" "$(bash_in "$project" 'echo \>& git commit -m x')"
 check "&& before a redirection" "deny" "$(bash_in "$project" 'true &&>/dev/null git commit -m x')"

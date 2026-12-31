@@ -39,14 +39,17 @@
 # command, builtin, exec, time, nohup, nice, timeout, xargs, eval and `sh -c`.
 # It guards against a slip, not a determined session: a file written from
 # Bash (`>`, `sed -i`, `cp`), a git command that names its checkout with
-# `--git-dir` or `--work-tree`, one after a redirection to a quoted file name
-# with a space in it, one with a redirection between `git` and its
-# subcommand, one built from variables, and a script that runs git all get
-# through.
+# `--git-dir` or `--work-tree`, one built from variables, and a script that
+# runs git all get through. So does a git command with a redirection the scan
+# does not skip: one to a quoted file name with a space in it, one attached to
+# the word before it (`then>f git commit`, `git stash>f`; `&>` is read), one
+# between `git` and its subcommand, or one among the arguments of a program it
+# skips (`timeout 5 2> f git commit`).
 #
 # Known gap: the split drops quotes, so it reads quoted text as commands.
-# Text that only names a git command after a separator, a `}` or a `]]`, such
-# as `echo "a; git commit"`, is refused, and a `cd` there is followed.
+# Text that only names a git command after a separator, a `}`, a `]]` or a
+# redirection, such as `echo "a; git commit"` or a quoted line
+# `> The git commit`, is refused.
 #
 # Reads the PreToolUse payload on stdin. Prints a deny decision and exits 0
 # when the call is refused; otherwise prints nothing and exits 0. A missing
@@ -114,16 +117,25 @@ cmd=$(field .tool_input.command)
 case $cmd in *git*) ;; *) exit 0 ;; esac
 
 # Drop the `&` and `|` of a redirection operator (`2>&1`, `&>`, `>|`, `<&`),
-# which separate nothing, unless a backslash quotes the operator. Then split
-# on the separators, and on a `}` or `]]` that is a word of its own: twice,
-# since one pass takes the space two of them share.
+# which separate nothing, unless a backslash quotes the operator; a `&>` also
+# ends the word before it (`git stash&>f`). zsh's number glob (`<->`, `<1-9>`)
+# is no redirection. Then split on the separators, and before a `}` or `]]`
+# that is a word of its own: twice, since one pass takes the space two of
+# them share.
 split=$(printf '%s' "$cmd" | sed -E \
-    -e 's/(^|[^\\])&?(>>?)[&|]*/\1\2/g' \
+    -e 's/<[0-9]*-[0-9]*>/*/g' \
+    -e 's/(^|[^\\])&(>>?)&?\|?/\1 \2/g' \
+    -e 's/(^|[^\\])(>>?)&?\|?/\1\2/g' \
     -e 's/(^|[^\\])<&/\1</g' \
     -e 's/(&&|\|\||[;&|()`])/\n/g' \
-    -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\3/g' \
-    -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\3/g')
+    -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\2\3/g' \
+    -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\2\3/g')
+# The folder is followed twice: dir takes every `cd`, and plain leaves out one
+# after a `}`, a `]]` or a redirection, which may be another command's
+# argument (`echo ]] cd /tmp`) or not run. A git command is refused when
+# either folder is held.
 dir=$cwd
+plain=$cwd
 oldIFS=$IFS
 IFS='
 '
@@ -136,9 +148,11 @@ for seg in $split; do
     IFS='
 '
     # Skip words that run what follows them.
+    sure=1
     while [ $# -gt 0 ]; do
         case $1 in
             [A-Za-z_]*=*) shift; continue ;;
+            '}' | ']]') sure=0; shift; continue ;;
             '{' | '!' | if | then | else | elif | do | while | until | always) shift; continue ;;
         esac
         # A redirection, after its file descriptor, and its file when that is
@@ -146,6 +160,7 @@ for seg in $split; do
         redir=${1#"${1%%[!0-9]*}"}
         case $redir in
             [\<\>]*)
+                sure=0
                 shift
                 case $redir in
                     *[\<\>] | *[\<\>]! | '<<-') [ $# -gt 0 ] && shift ;;
@@ -193,13 +208,16 @@ for seg in $split; do
     [ $# -gt 0 ] || continue
     case ${1##*/} in
         cd)
-            if [ $# -ge 2 ]; then dir=$(resolve "$2" "$dir"); else dir=$HOME; fi ;;
+            if [ $# -ge 2 ]; then dir=$(resolve "$2" "$dir"); else dir=$HOME; fi
+            [ "$sure" = 1 ] || continue
+            if [ $# -ge 2 ]; then plain=$(resolve "$2" "$plain"); else plain=$HOME; fi ;;
         git)
             shift
             at=$dir
+            plain_at=$plain
             while [ $# -gt 0 ]; do
                 case $1 in
-                    -C) [ $# -ge 2 ] || break; at=$(resolve "$2" "$at"); shift 2 ;;
+                    -C) [ $# -ge 2 ] || break; at=$(resolve "$2" "$at"); plain_at=$(resolve "$2" "$plain_at"); shift 2 ;;
                     -c) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
                     -*) shift ;;
                     *) break ;;
@@ -210,7 +228,7 @@ for seg in $split; do
                 stash) case ${2:-} in list | show) continue ;; esac ;;
                 *) continue ;;
             esac
-            held "$at" && { set +f; IFS=$oldIFS; refuse; } ;;
+            { held "$at" || { [ "$plain_at" != "$at" ] && held "$plain_at"; }; } && { set +f; IFS=$oldIFS; refuse; } ;;
     esac
 done
 exit 0
