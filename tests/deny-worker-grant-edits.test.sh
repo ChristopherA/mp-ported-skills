@@ -938,7 +938,7 @@ check "an 800-line command ending in a protected write: deny" "deny" \
     "$(bdecision 0 auto "$long
 echo x > $cfg/rules/a.md" "$repo" "$cfg")"
 # The scan stays well inside the limit (#343): this one runs with the limit
-# on, and takes well under a second. Building the word list with a process
+# on, and takes under a second. Building the word list with a process
 # for each word took it past 12.
 check "a 2,400-line harmless command is allowed" "" \
     "$(breason 0 auto "$(hung_long 2400)" "$repo" "$cfg")"
