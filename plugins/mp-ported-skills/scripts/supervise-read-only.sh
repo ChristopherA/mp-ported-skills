@@ -32,13 +32,21 @@
 # including one where the variable is unset, is attended, so the worker
 # itself is never refused.
 #
-# The command scan splits on separators, parens and backticks, drops quotes
-# and backslashes, and skips VAR=value, shell keywords, env, command,
-# builtin, exec, time, nohup, nice, timeout, xargs, eval and `sh -c`, as
-# deny-shared-actions.sh does. It guards against a slip, not a determined
-# session: a file written from Bash (`>`, `sed -i`, `cp`), a git command
-# that names its checkout with `--git-dir` or `--work-tree`, one built from
-# variables, and a script that runs git all get through.
+# The command scan splits on separators, parens, backticks and a `}` or `]]`
+# that is a word of its own, but not on the `&` or `|` of a redirection
+# (`2>&1`, `&>`, `>|`). It drops quotes and backslashes, and skips VAR=value,
+# shell keywords, a redirection before the program with its file (#346), env,
+# command, builtin, exec, time, nohup, nice, timeout, xargs, eval and `sh -c`.
+# It guards against a slip, not a determined session: a file written from
+# Bash (`>`, `sed -i`, `cp`), a git command that names its checkout with
+# `--git-dir` or `--work-tree`, one after a redirection to a quoted file name
+# with a space in it, one with a redirection between `git` and its
+# subcommand, one built from variables, and a script that runs git all get
+# through.
+#
+# Known gap: the split drops quotes, so it reads quoted text as commands.
+# Text that only names a git command after a separator, a `}` or a `]]`, such
+# as `echo "a; git commit"`, is refused, and a `cd` there is followed.
 #
 # Reads the PreToolUse payload on stdin. Prints a deny decision and exits 0
 # when the call is refused; otherwise prints nothing and exits 0. A missing
@@ -105,7 +113,16 @@ esac
 cmd=$(field .tool_input.command)
 case $cmd in *git*) ;; *) exit 0 ;; esac
 
-split=$(printf '%s' "$cmd" | sed -E 's/(&&|\|\||[;&|()`])/\n/g')
+# Drop the `&` and `|` of a redirection operator (`2>&1`, `&>`, `>|`, `<&`),
+# which separate nothing, unless a backslash quotes the operator. Then split
+# on the separators, and on a `}` or `]]` that is a word of its own: twice,
+# since one pass takes the space two of them share.
+split=$(printf '%s' "$cmd" | sed -E \
+    -e 's/(^|[^\\])&?(>>?)[&|]*/\1\2/g' \
+    -e 's/(^|[^\\])<&/\1</g' \
+    -e 's/(&&|\|\||[;&|()`])/\n/g' \
+    -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\3/g' \
+    -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\3/g')
 dir=$cwd
 oldIFS=$IFS
 IFS='
@@ -122,7 +139,18 @@ for seg in $split; do
     while [ $# -gt 0 ]; do
         case $1 in
             [A-Za-z_]*=*) shift; continue ;;
-            '{' | '!' | if | then | else | elif | do | while | until) shift; continue ;;
+            '{' | '!' | if | then | else | elif | do | while | until | always) shift; continue ;;
+        esac
+        # A redirection, after its file descriptor, and its file when that is
+        # the next word.
+        redir=${1#"${1%%[!0-9]*}"}
+        case $redir in
+            [\<\>]*)
+                shift
+                case $redir in
+                    *[\<\>] | *[\<\>]! | '<<-') [ $# -gt 0 ] && shift ;;
+                esac
+                continue ;;
         esac
         case ${1##*/} in
             env)

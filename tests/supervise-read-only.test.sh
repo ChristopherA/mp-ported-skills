@@ -104,6 +104,38 @@ check "nice" "deny" "$(bash_in "$project" 'nice -n 5 git commit -m m')"
 check "timeout" "deny" "$(bash_in "$project" 'timeout 30 git rebase main')"
 check "xargs" "deny" "$(bash_in "$project" 'echo main | xargs git checkout')"
 
+# A command after a `}` or a `]]` that is a word of its own, or after a
+# redirection, is seen (#346): refused with a git command that changes
+# state, allowed with one that reads. COMMAND stands for the git command.
+while IFS= read -r shape; do
+    check "refused: $shape" "deny" "$(bash_in "$project" "${shape%%COMMAND*}git commit -m x${shape#*COMMAND}")"
+    check "allowed with git status: $shape" "" "$(bash_in "$project" "${shape%%COMMAND*}git status${shape#*COMMAND}")"
+done <<'EOF'
+if [[ a == a ]] then COMMAND; fi
+{ true } always { COMMAND }
+if { true } then COMMAND; fi
+{ { true } } always { COMMAND }
+>/dev/null COMMAND
+2>/dev/null COMMAND
+> /dev/null COMMAND
+2>&1 COMMAND
+&>/dev/null COMMAND
+if true; then >/dev/null COMMAND; fi
+>| /dev/null COMMAND
+>|/dev/null COMMAND
+>! /dev/null COMMAND
+</dev/null 2>&1 >>/dev/null COMMAND
+<<- E COMMAND
+command 2>/dev/null COMMAND
+EOF
+# The `&` of a redirection is no separator, and one beside it still is.
+check "a pipe after 2>&1" "" "$(bash_in "$project" 'git status 2>&1 | head')"
+check "git log with stderr dropped" "" "$(bash_in "$project" 'git log 2>/dev/null')"
+check "git words after a redirection's &" "" "$(bash_in "$project" 'echo a >&2 git commit')"
+check "a background & after 2>&1" "deny" "$(bash_in "$project" 'sleep 1 2>&1& git commit -m x')"
+check "a background & after an escaped >" "deny" "$(bash_in "$project" 'echo \>& git commit -m x')"
+check "&& before a redirection" "deny" "$(bash_in "$project" 'true &&>/dev/null git commit -m x')"
+
 # Reads, gh and the supervise scripts still run.
 check "git status" "" "$(bash_in "$project" 'git status')"
 check "git log" "" "$(bash_in "$project" 'git log --oneline -5')"
