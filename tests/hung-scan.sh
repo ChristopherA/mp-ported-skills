@@ -80,8 +80,8 @@ FAKE
     unset HANG_PIDS
 }
 
-# hung_long: 800 lines of harmless commands.
+# hung_long [<lines>]: that many lines of harmless commands, 800 by default.
 hung_long() {
     i=0
-    while [ "$i" -lt 800 ]; do echo "echo line $i of a long harmless command"; i=$((i + 1)); done
+    while [ "$i" -lt "${1:-800}" ]; do echo "echo line $i of a long harmless command"; i=$((i + 1)); done
 }

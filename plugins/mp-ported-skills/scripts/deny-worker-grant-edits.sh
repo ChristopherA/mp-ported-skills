@@ -1277,7 +1277,9 @@ scan() {
                     r) check '>' "$t" ;;
                     d) case "$t" in '' | - | *[!0-9]*) [ "$t" = - ] || check '>&' "$t" ;; esac ;;
                     i) ;;
-                    *) words="$words$(printf '\n%s' "w$t")" ;;
+                    # Joined in this shell: a $( ) here starts a process for
+                    # each word, and a long command ran past the limit (#343).
+                    *) words="$words${nl}w$t" ;;
                 esac
                 expect=""
                 ;;

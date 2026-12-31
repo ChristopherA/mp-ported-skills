@@ -937,6 +937,11 @@ echo x > $cfg/rules/a.md" "$repo" "$cfg" | grep -vF "$cfg")"
 check "an 800-line command ending in a protected write: deny" "deny" \
     "$(bdecision 0 auto "$long
 echo x > $cfg/rules/a.md" "$repo" "$cfg")"
+# The scan stays well inside the limit (#343): this one runs with the limit
+# on, and takes well under a second. Building the word list with a process
+# for each word took it past 12.
+check "a 2,400-line harmless command is allowed" "" \
+    "$(breason 0 auto "$(hung_long 2400)" "$repo" "$cfg")"
 
 check "matcher: Edit, Write, NotebookEdit and Bash" "Edit|Write|NotebookEdit|Bash" "$(jq -r "$entry | .matcher" "$hooks")"
 check "timeout set" "15" "$(jq -r "$entry | .hooks[0].timeout" "$hooks")"
