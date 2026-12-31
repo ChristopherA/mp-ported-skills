@@ -1,11 +1,13 @@
 #!/bin/sh
-# instruction-size.test.sh -- checks that no instruction file this repo's
-# sessions load passes 40,000 bytes.
+# instruction-size.test.sh -- checks that no instruction file here passes
+# 40,000 bytes: the root CLAUDE.md, the two under tests/, and every file in
+# docs/agents/ and .claude/rules/. Add a CLAUDE.md made in another folder to
+# the list below.
 #
-# 40,000 is where Claude Code starts to warn about one file with a 200K
-# context window, and past which it cuts a file that loads on demand there.
-# Over it, move text to a file that loads when it is needed, or shorten it;
-# do not raise the limit.
+# In a session with a 200K context window, Claude Code warns about a file
+# past 40,000, and cuts it if it is one that loads on demand. When a file is
+# over, move text to a file that loads when it is needed, or shorten it; do
+# not raise the limit.
 #
 # Usage: sh tests/instruction-size.test.sh
 
@@ -50,13 +52,9 @@ check "a file over the limit is named with its size" "over.md: 40001 bytes, over
     "$(oversize "$scratch" at.md over.md)"
 check "a missing file is named" "gone.md: missing" "$(oversize "$scratch" gone.md)"
 
-check "no instruction file over the limit" "" "$(oversize "$root" \
-    CLAUDE.md \
-    tests/CLAUDE.md \
-    tests/live/CLAUDE.md \
-    docs/agents/hook-scans.md \
-    docs/agents/session-transcripts.md \
-    .claude/rules/hook-scans.md)"
+# A glob that matches nothing stays as written, and reads as missing.
+check "no instruction file over the limit" "" "$(cd "$root" && oversize . \
+    CLAUDE.md tests/CLAUDE.md tests/live/CLAUDE.md docs/agents/*.md .claude/rules/*.md)"
 
 echo "instruction-size: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

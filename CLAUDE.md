@@ -16,7 +16,7 @@ Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/age
 
 ## Guidance to read when it applies
 
-Each file below holds rules that only some tickets need. Read it before the work it names. The two `CLAUDE.md` files also load by themselves when a session reads a file in their folder, but not when it only runs a script there or creates a file.
+Each file below holds rules that only some tickets need. Read it before the work it names. The two `CLAUDE.md` files also load by themselves when a session reads a file in their folder, but not when it only runs a script there or appends to a file with `>>` (Claude Code 2.1.358).
 
 - `tests/CLAUDE.md`: before writing or changing a test, a fake or a fixture.
 - `tests/live/CLAUDE.md`: before writing or running a live test, starting a `claude` session to try something, or measuring what a session loads.

@@ -1,6 +1,8 @@
-# Checking what a hook did
+# Reading a session's transcript
 
 For finding out from a session's transcript what a hook, a worker or a command did, and for a script that reads transcripts.
+
+## Checking what a hook did
 
 The terminal and a screenshot show a session's title and state, not what set them. To learn whether a `SessionStart` hook ran and what it printed, read the session's transcript, `$CLAUDE_CONFIG_DIR/projects/<cwd with / as ->/<session id>.jsonl`. A session that entered a worktree has its whole transcript moved to the worktree's folder, so a script finds it by session id in any folder, `projects/*/<session id>.jsonl`; `supervise`'s scripts call `transcript_of` in `transcript.sh` for it. Each hook run is an `attachment` record carrying `hookName` (`SessionStart:<source>`), `command` and `stdout`, and the title in force is the last `custom-title` record. A forked or branched session's transcript opens with copies of its parent's records, timestamps included, so a hook run belongs to the new session only when its timestamp is after the fork.
 
