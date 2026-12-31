@@ -107,7 +107,13 @@ For each thing the session changed, search the `CONTEXT.md`, ADRs, docs and open
 
 ## 3. Synthesis
 
-Ask a separate question from the sweep: would anything here change how a *different* piece of work is done? Detection done more carefully finds more instances, never a rule. If something would, write it as one rule, with `writing-for-agents`: in the repo's `CLAUDE.md` or `AGENTS.md`, or in a user-level rule when it reaches beyond this repo. A rule, never a memory: memory is keyed per directory and other repos never see it. If nothing would, say so.
+Ask a separate question from the sweep: would anything here change how a *different* piece of work is done? Detection done more carefully finds more instances, never a rule. If something would, write it as one rule, with `writing-for-agents`. A rule, never a memory: memory is keyed per directory and other repos never see it. If nothing would, say so.
+
+- **Place.** Put it in the narrowest place that loads when it is needed. A rule that matters only with certain files goes beside them: in the `CLAUDE.md` of their folder, in a file the repo already names for the subject, or in the skill it concerns, when this repo holds that skill. The root `CLAUDE.md` or `AGENTS.md` takes only a rule that any ticket could need, since every session loads it. In a repo with one instruction file and no size check, every repo rule goes in that file. A rule that reaches beyond this repo is a user-level rule, and one that matters only with certain files gets a `paths:` header naming them.
+- **Length.** Write the rule and one clause of reason. The incident that taught it goes in the message of the commit that adds the rule.
+- **Size.** When the repo has a size check for its instruction files, run it before the commit. Over the limit, move or shorten something in the same commit rather than raise the limit, and name what moved in the report.
+
+An unattended capture does the same and asks nothing. When it is refused the write, as a supervised worker is for a user-level rule, it puts the rule's text and its place in the report.
 
 ## 4. Waiting on others
 

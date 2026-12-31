@@ -163,5 +163,37 @@ check "the next step names a Local Markdown ticket by its id" yes \
 check "the held close is kept" yes \
     "$(contains "$capturing" "so do not add the line; without the note, write it with \`local-tracker.sh close\`")"
 
+# Move 3 puts a new rule in the narrowest place that loads when it is needed,
+# short, and inside the repo's size check (#350). Read from the move's own
+# section, so the same words elsewhere in the file do not count.
+move3=$(sed -n '/^## 3\. Synthesis$/,/^## 4\. /p' "$capturing")
+in_move3() { # <fixed string> -- yes or no
+    if printf '%s\n' "$move3" | grep -qF -- "$1"; then echo yes; else echo no; fi
+}
+check "a rule goes to the narrowest place" yes \
+    "$(in_move3 "Put it in the narrowest place that loads when it is needed")"
+check "a rule for certain files goes beside them" yes \
+    "$(in_move3 "in the \`CLAUDE.md\` of their folder, in a file the repo already names for the subject, or in the skill it concerns")"
+check "the root file takes only what any ticket could need" yes \
+    "$(in_move3 "The root \`CLAUDE.md\` or \`AGENTS.md\` takes only a rule that any ticket could need")"
+check "a repo with one instruction file keeps its rules there" yes \
+    "$(in_move3 "In a repo with one instruction file and no size check, every repo rule goes in that file")"
+check "a user-level rule for certain files gets a paths: header" yes \
+    "$(in_move3 "one that matters only with certain files gets a \`paths:\` header")"
+check "a rule carries one clause of reason" yes \
+    "$(in_move3 "Write the rule and one clause of reason")"
+check "the incident goes in the commit message" yes \
+    "$(in_move3 "The incident that taught it goes in the message of the commit that adds the rule")"
+check "the repo's size check runs before the commit" yes \
+    "$(in_move3 "When the repo has a size check for its instruction files, run it before the commit")"
+check "over the limit, something moves and the limit stays" yes \
+    "$(in_move3 "move or shorten something in the same commit rather than raise the limit, and name what moved in the report")"
+check "an unattended capture follows move 3 without a question" yes \
+    "$(in_move3 "An unattended capture does the same and asks nothing")"
+check "a rule is never a memory" yes "$(in_move3 "A rule, never a memory")"
+check "no rule is reported too" yes "$(in_move3 "If nothing would, say so")"
+check "move 3 names no file particular to this repo" "" \
+    "$(printf '%s\n' "$move3" | grep -E 'instruction-size|docs/agents|tests/|hook-scans|session-transcripts')"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]
