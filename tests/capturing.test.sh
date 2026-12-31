@@ -9,7 +9,7 @@
 # It also checks that move 1 reads a ticket's parent before moving the
 # in-motion label, so an in-motion parent keeps it, and that a ticket the
 # sweep files under a parent gets its blockers and a place in the parent's
-# order (#124). What state.sh prints in
+# order (#124), and where move 3 puts a new rule (#350). What state.sh prints in
 # that state is checked in tests/resuming.test.sh. Reads only files in this
 # checkout.
 #
@@ -173,7 +173,7 @@ in_move3() { # <fixed string> -- yes or no
 check "a rule goes to the narrowest place" yes \
     "$(in_move3 "Put it in the narrowest place that loads when it is needed")"
 check "a rule for certain files goes beside them" yes \
-    "$(in_move3 "in the \`CLAUDE.md\` of their folder, in a file the repo already names for the subject, or in the skill it concerns")"
+    "$(in_move3 "in the \`CLAUDE.md\` or \`AGENTS.md\` of their folder, whichever the repo uses, in a file the repo already names for the subject, or in the skill it concerns")"
 check "the root file takes only what any ticket could need" yes \
     "$(in_move3 "The root \`CLAUDE.md\` or \`AGENTS.md\` takes only a rule that any ticket could need")"
 check "a repo with one instruction file keeps its rules there" yes \
@@ -183,13 +183,20 @@ check "a user-level rule for certain files gets a paths: header" yes \
 check "a rule carries one clause of reason" yes \
     "$(in_move3 "Write the rule and one clause of reason")"
 check "the incident goes in the commit message" yes \
-    "$(in_move3 "The incident that taught it goes in the message of the commit that adds the rule")"
+    "$(in_move3 "The incident that taught it goes in the message of the commit that adds the rule, or in the report when no commit holds the rule")"
 check "the repo's size check runs before the commit" yes \
     "$(in_move3 "When the repo has a size check for its instruction files, run it before the commit")"
+check "the size check covers a file the capture made" yes \
+    "$(in_move3 "first adding any instruction file this capture made that it does not cover")"
 check "over the limit, something moves and the limit stays" yes \
     "$(in_move3 "move or shorten something in the same commit rather than raise the limit, and name what moved in the report")"
 check "an unattended capture follows move 3 without a question" yes \
     "$(in_move3 "An unattended capture does the same and asks nothing")"
+check "a refused rule is reported" yes \
+    "$(in_move3 "put the rule's text, its place and its incident in the report")"
+check "the report lists what move 3 did" yes \
+    "$(contains "$capturing" "Move 3's rule with the file it went in, or that there was none; what moved to keep a file under its size limit; and a refused rule's text, place and incident.")"
+# These three held before #350 too, and guard what it had to keep.
 check "a rule is never a memory" yes "$(in_move3 "A rule, never a memory")"
 check "no rule is reported too" yes "$(in_move3 "If nothing would, say so")"
 check "move 3 names no file particular to this repo" "" \
