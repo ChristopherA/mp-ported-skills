@@ -46,17 +46,22 @@
 # It guards against a slip, not a determined session: a file written from
 # Bash (`>`, `sed -i`, `cp`), a git command that names its checkout with
 # `--git-dir` or `--work-tree`, one built from variables, and a script that
-# runs git all get through. So does a git command after a redirection whose
-# file is a quoted name with a space in it, one after a redirection with a
-# named descriptor (`{fd}>f git commit`), one whose words a process
-# substitution parts (`git 2> >(cat) commit`), and one where a quoted `<` or
-# `>` takes the subcommand from the second reading and a redirection hides it
-# from the first (`timeout 5 2> f git -c x="a>" commit`).
+# runs git all get through. So does a git command with one of these:
+#   - a redirection to a quoted file name with a space in it, before its
+#     subcommand (`>"a b" git commit`) or after `stash` (`git stash>"a list"`)
+#   - a redirection with a named descriptor (`{fd}>f git commit`)
+#   - a command or process substitution as a redirection's file, between `git`
+#     and its subcommand (`git >$(mktemp) commit`, `git 2> >(cat) commit`)
+#   - a quoted `<` or `>` that takes the subcommand from the second reading,
+#     and a redirection that hides it from the first
+#     (`timeout 5 2> f git -c x="a>" commit`)
 #
 # Known gap: the split drops quotes, so it reads quoted text as commands.
 # Text that only names a git command after a separator, a `}`, a `]]` or a
 # redirection, such as `echo "a; git commit"` or a quoted line
-# `> The git commit`, is refused.
+# `> The git commit`, is refused. So is a `git stash list` or `show` with a
+# redirection before that word to a command substitution, or to a quoted file
+# name with a space (`git stash>$(mktemp) list`).
 #
 # Reads the PreToolUse payload on stdin. Prints a deny decision and exits 0
 # when the call is refused; otherwise prints nothing and exits 0. A missing
@@ -141,14 +146,15 @@ split=$(printf '%s' "$cmd" | sed -E \
     -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\2\3/g' \
     -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\2\3/g' |
     sed -E -e '/["'\''\\]|[$][{[]/s/^/; /' -e 's/["'\''\\]//g')
-# The second reading: digits that stand alone before a redirection are its file
-# descriptor, and go with it.
+# The second reading: a digit that stands alone before a redirection is its file
+# descriptor, and goes with it. Two digits are a word of their own in zsh
+# (`nice -n 10> f git commit`).
 cut=$split
 case $split in
     *[\<\>]*)
         cut=$(printf '%s\n' "$split" | sed -E \
-            -e 's/(^|[[:space:]])[0-9]+([<>])/\1\2/g' \
-            -e 's/(<<-|[<>]+!?)[[:space:]]*[^[:space:]<>]*/ /g') ;;
+            -e 's/(^|[[:space:]])[0-9]([<>])/\1\2/g' \
+            -e 's/(<<-|<+|<?>+!?)[[:space:]]*[^[:space:]<>]*/ /g') ;;
 esac
 
 # The folders already found not held, one a line: a long command names the
@@ -162,20 +168,6 @@ $1
     held "$1" && return 0
     clear="$clear$1
 "
-    return 1
-}
-
-# skip_redirection <word> <words left>: when the word starts a redirection,
-# after its file descriptor, set skip to the redirection's number of words: two
-# when its file is the next word.
-skip_redirection() {
-    redir=${1#"${1%%[!0-9]*}"}
-    case $redir in
-        *[\<\>] | *[\<\>]! | '<<-') skip=2 ;;
-        *) skip=1 ;;
-    esac
-    [ "$2" -ge "$skip" ] || skip=1
-    case $redir in [\<\>]*) return 0 ;; esac
     return 1
 }
 
@@ -195,8 +187,11 @@ scan() { # <text>: refuse when a line of it runs a guarded git command
         set -- $seg
         IFS='
 '
-        quoted=0
-        [ "${1:-}" = ';' ] && { quoted=1; shift; }
+        # spaced: a file's name on this line may hold a space. The reading of a
+        # stash clears it at a redirection the hook did not read before #352,
+        # so that `git stash list` is not newly refused there.
+        spaced=0
+        [ "${1:-}" = ';' ] && { spaced=1; shift; }
         # Skip words that run what follows them.
         sure=1
         while [ $# -gt 0 ]; do
@@ -205,11 +200,19 @@ scan() { # <text>: refuse when a line of it runs a guarded git command
                 '}' | ']]') sure=0; shift; continue ;;
                 '{' | '!' | if | then | else | elif | do | while | until | always) shift; continue ;;
             esac
-            if skip_redirection "$1" $#; then
-                sure=0
-                shift "$skip"
-                continue
-            fi
+            # A redirection, after its file descriptor, and its file when that
+            # is the next word. This stays out of a function, here and below:
+            # a call copies the whole word list, for each word.
+            redir=${1#"${1%%[!0-9]*}"}
+            case $redir in
+                [\<\>]*)
+                    sure=0
+                    shift
+                    case $redir in
+                        *[\<\>] | *[\<\>]! | '<<-') [ $# -gt 0 ] && shift ;;
+                    esac
+                    continue ;;
+            esac
             case ${1##*/} in
                 env)
                     shift
@@ -258,39 +261,51 @@ scan() { # <text>: refuse when a line of it runs a guarded git command
                 shift
                 at=$dir
                 plain_at=$plain
+                stash=0
                 while [ $# -gt 0 ]; do
+                    redir=${1#"${1%%[!0-9]*}"}
+                    case $redir in
+                        [\<\>]*)
+                            # After `stash`, a word past the redirection may be
+                            # the rest of its file's name (`>"a list"`), and
+                            # skipping it would allow a stash.
+                            if [ "$stash" = 1 ]; then
+                                [ "$spaced" = 0 ] || break
+                            else
+                                spaced=0
+                            fi
+                            shift
+                            # Only a bare operator has its file in the next
+                            # word: `<a@b>` is quoted text.
+                            case $redir in
+                                '<<-') [ $# -gt 0 ] && shift ;;
+                                *[!\<\>!]*) ;;
+                                *) [ $# -gt 0 ] && shift ;;
+                            esac
+                            continue ;;
+                    esac
+                    [ "$stash" = 0 ] || break
                     case $1 in
                         -C) [ $# -ge 2 ] || break; at=$(resolve "$2" "$at"); plain_at=$(resolve "$2" "$plain_at"); shift 2 ;;
                         -c) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
                         -*) shift ;;
-                        *)
-                            skip_redirection "$1" $# || break
-                            quoted=0
-                            shift "$skip" ;;
+                        stash) stash=1; shift ;;
+                        stash[\<\>]*)
+                            stash=1
+                            spaced=0
+                            redir=${1#stash}
+                            shift
+                            # `stash> f`: the next word is the file.
+                            case $redir in *[!\<\>!]*) ;; *) [ $# -gt 0 ] && shift ;; esac ;;
+                        *) break ;;
                     esac
                 done
                 # A redirection attached to the subcommand, or to the word after
                 # `stash`, is no part of it.
-                sub=${1:-}
-                case ${sub%%[<>]*} in
-                    commit | merge | rebase | checkout | switch | reset) ;;
-                    stash)
-                        shift
-                        # `stash> f`: the next word is the file.
-                        case $sub in
-                            *[\<\>] | *[\<\>]!) quoted=0; [ $# -gt 0 ] && shift ;;
-                            *[\<\>]*) quoted=0 ;;
-                        esac
-                        # On a line with quotes, a word after the redirection may
-                        # be the rest of its file's name (`>"a list"`), so it is
-                        # not skipped and the stash is refused, as before #352.
-                        # After a redirection earlier in the command, which the
-                        # hook did not read then, it is skipped.
-                        while [ "$quoted" = 0 ] && [ $# -gt 0 ] && skip_redirection "$1" $#; do
-                            shift "$skip"
-                        done
-                        sub=${1:-}
-                        case ${sub%%[<>]*} in list | show) continue ;; esac ;;
+                word=${1:-}
+                case $stash:${word%%[<>]*} in
+                    1:list | 1:show) continue ;;
+                    1:* | 0:commit | 0:merge | 0:rebase | 0:checkout | 0:switch | 0:reset) ;;
                     *) continue ;;
                 esac
                 { held_once "$at" || { [ "$plain_at" != "$at" ] && held_once "$plain_at"; }; } && { set +f; IFS=$oldIFS; refuse; } ;;

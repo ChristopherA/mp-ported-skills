@@ -133,6 +133,7 @@ timeout 5 2> /dev/null COMMAND
 timeout 5>/dev/null 10 COMMAND
 env -u>/dev/null X COMMAND
 nice -n 2>/dev/null 5 COMMAND
+nice -n 10> /dev/null COMMAND
 echo a | xargs 2> /dev/null COMMAND
 EOF
 # A redirection attached to git's own words, or between them, is cut out
@@ -149,6 +150,8 @@ git>/dev/null SUB -m x
 git 2>&1>/dev/null SUB -m x
 git >! /dev/null SUB -m x
 git <<- E SUB -m x
+git <<! SUB -F -
+git -c user.name="A <a@b>" SUB -m x
 git -c 2>/dev/null a=b SUB -m x
 git -C>/dev/null . SUB -m x
 git -c x="a>b" SUB
@@ -212,13 +215,14 @@ check "a background & after an escaped >" "deny" "$(bash_in "$project" 'echo \>&
 check "&& before a redirection" "deny" "$(bash_in "$project" 'true &&>/dev/null git commit -m x')"
 
 # A long command is read well inside the hook's 5-second timeout, past which
-# Claude Code runs it. The scan starts no process for a line, so 4,000 lines,
-# which took the one before #352 about 10 seconds, leave room for a loaded
-# machine.
+# Claude Code runs it. The scan starts a process only for a line with a `cd` or
+# a `git -C`, so 4,000 others, which took the one before #352 about 10 seconds,
+# leave room for a loaded machine. So do thousands of redirections on one line.
 lines=$(awk 'BEGIN { for (i = 0; i < 4000; i++) print "echo a" i " >/dev/null" }')
 start=$(date +%s)
 check "a long command" "deny" "$(bash_in "$project" "$lines
 git commit -m x")"
+check "many redirections on a line" "deny" "$(bash_in "$project" "$(awk 'BEGIN { for (i = 0; i < 12000; i++) printf ">f " }')git commit -m x")"
 took=$(($(date +%s) - start))
 check "a long command is read in time" "under 5s" "$([ "$took" -lt 5 ] && echo 'under 5s' || echo "${took}s")"
 
