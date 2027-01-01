@@ -1118,17 +1118,29 @@ add_body() {
 }
 rs=$(printf '\036')
 
-# command_done: judge the simple command whose words are in $words.
+# add_word <word>: add a word to the simple command being read. Each word is
+# in a variable of its own, word_1 to word_$word_n, and the list command_done
+# judges is made from quoted references to them, so a word's text is never
+# split or read as shell: an empty one (`sed -i ''`) keeps its place, and one
+# holding any character stays one word. The references are gathered in
+# $word_tail and moved to $word_refs a hundred at a time. Adding each to one
+# long string copies the string for every word, which takes seconds at 6,000
+# words, as rebuilding the list for each word did (#351).
+add_word() {
+    word_n=$((word_n + 1))
+    eval "word_$word_n=\$1"
+    word_tail="$word_tail \"\$word_$word_n\""
+    case "$word_n" in *00) word_refs=$word_refs$word_tail word_tail="" ;; esac
+}
+
+# reset_words: forget the words gathered, to start the next simple command.
+reset_words() { word_n=0 word_refs="" word_tail=""; }
+
+# command_done: judge the simple command add_word gathered, if it has words.
 command_done() {
-    IFS='
-'
-    # shellcheck disable=SC2086
-    set -- $words
-    IFS=$oldIFS
-    words=""
-    # Each word was stored with a `w` in front, so an empty one (`sed -i
-    # ''`) keeps its place; take it off.
-    for _a in "$@"; do shift; set -- "$@" "${_a#w}"; done
+    [ "$word_n" -gt 0 ] || return 0
+    eval "set -- $word_refs$word_tail"
+    reset_words
     # Skip words that run what follows them, each past its own flags.
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -1252,20 +1264,21 @@ command_done() {
 
 # scan <text>: judge each command in the text, in order, following cd.
 scan() {
-    words="" cut="" expect="" was_base=$base was_oldbase=$oldbase was_dirs=$dirs
+    reset_words
+    cut="" expect="" was_base=$base was_oldbase=$oldbase was_dirs=$dirs
     IFS='
 '
     for tok in $(tokens "$1"; echo s); do
         IFS=$oldIFS
         t=${tok#?}
         case "$tok" in
-            s*) cut="" expect=""; [ -z "$words" ] || command_done ;;
+            s*) cut="" expect=""; command_done ;;
             # A narrow pass reads on through these, and asks for a wide one.
-            c*) if [ "$pass" = narrow ]; then cut=yes; elif [ -n "$words" ]; then command_done; fi ;;
+            c*) if [ "$pass" = narrow ]; then cut=yes; else command_done; fi ;;
             x*) more=yes ;;
             # Each further reading starts from the folder the first did.
             a*)
-                cut="" expect=""; [ -z "$words" ] || command_done
+                cut="" expect=""; command_done
                 base=$was_base oldbase=$was_oldbase dirs=$was_dirs
                 ;;
             r* | d* | i*) expect=${tok%"$t"} ;;
@@ -1277,9 +1290,9 @@ scan() {
                     r) check '>' "$t" ;;
                     d) case "$t" in '' | - | *[!0-9]*) [ "$t" = - ] || check '>&' "$t" ;; esac ;;
                     i) ;;
-                    # Joined in this shell: a $( ) here starts a process for
+                    # Kept in this shell: a $( ) here starts a process for
                     # each word, and a long command ran past the limit (#343).
-                    *) words="$words${nl}w$t" ;;
+                    *) add_word "$t" ;;
                 esac
                 expect=""
                 ;;

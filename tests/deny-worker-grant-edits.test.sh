@@ -943,6 +943,22 @@ echo x > $cfg/rules/a.md" "$repo" "$cfg")"
 check "a 2,400-line harmless command is allowed" "" \
     "$(breason 0 auto "$(hung_long 2400)" "$repo" "$cfg")"
 
+# One command of thousands of words is read in time that grows with its
+# length (#351): with the list rebuilt for each word, 6,000 ran past 12 s.
+check "one command of 6,000 words is allowed" "" \
+    "$(breason 0 auto "echo$(awk 'BEGIN { for (i = 1; i <= 6000; i++) printf " word%d", i }')" "$repo" "$cfg")"
+check "a command of 250 words keeps its first and its last: deny" "deny" \
+    "$(bdecision 0 auto "cp$(awk 'BEGIN { for (i = 1; i <= 248; i++) printf " word%d", i }') $cfg/rules/a.md" "$repo" "$cfg")"
+# Each word keeps its place and its bounds in the list, an empty one and one
+# holding a control character included: a flag's value that is lost or split
+# moves the program, or hides it.
+check "an empty value for awk -F keeps its place: deny" "deny" \
+    "$(bdecision 0 auto "cd $cfg/rules && awk -F '' '{print > \"x\"}' f" "$repo" "$cfg")"
+check "an empty value for env -u keeps its place: deny" "deny" \
+    "$(bdecision 0 auto "env -u '' rm $cfg/rules/a.md" "$repo" "$cfg")"
+check "a value holding a record separator is one word: deny" "deny" \
+    "$(bdecision 0 auto "env -u 'a$(printf '\036')b' rm $cfg/rules/a.md" "$repo" "$cfg")"
+
 check "matcher: Edit, Write, NotebookEdit and Bash" "Edit|Write|NotebookEdit|Bash" "$(jq -r "$entry | .matcher" "$hooks")"
 check "timeout set" "15" "$(jq -r "$entry | .hooks[0].timeout" "$hooks")"
 
