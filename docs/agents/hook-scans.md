@@ -20,6 +20,8 @@ A step a hook gains in front of its scan, such as the time limit in `scan-limit.
 
 A replay that times a hook's scan, or judges a payload that takes seconds, calls the hook with `--scan` as its first argument, which runs the scan with no limit of its own. Without it, a payload past the limit (3 seconds in `deny-shared-actions.sh`, 12 in `deny-worker-grant-edits.sh`) reads as refused whatever it holds, so read the reason, not only the decision.
 
+A loop in a hook's scan that runs once per word or token does not add to one string that holds them all, nor rebuild the argument list: gather in short runs and join those, as `add_word` in `deny-worker-grant-edits.sh` does, since macOS `/bin/sh` copies the whole string or list each time. Time a change to such a loop at 6,000 and 12,000 words under `/bin/sh`, not only `dash`, where the same code can look fast enough.
+
 A change to a hook's refusal text goes to every script that reads it, found with `rg -n 'cannot run|on its own|ran out of time' plugins`. `actions.sh` cuts the refused form out of the reason and tells a refused call from a failed one by its words. #278 reworded the reason and left both patterns behind, so refused calls read as `failed`, and an issue comment that said push was reported as a push, until #325's review.
 
 Where bash and zsh read a form differently, a hook's scan reads it as zsh does, which is the shell that runs a worker's Bash commands. Before deciding what the scan should see in a new shape, run it under zsh as well as bash. In #311, the first build of `bal_bodies` ended a heredoc body at a line `EOF)`, as bash does. zsh reads past that line and runs what follows, so a write after it still went through, until the spec review ran the payload under both shells.
