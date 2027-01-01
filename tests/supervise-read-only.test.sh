@@ -127,6 +127,62 @@ if true; then >/dev/null COMMAND; fi
 </dev/null 2>&1 >>/dev/null COMMAND
 <<- E COMMAND
 command 2>/dev/null COMMAND
+if true; then>/dev/null COMMAND; fi
+if true; then 2>/dev/null COMMAND; fi
+timeout 5 2> /dev/null COMMAND
+timeout 5>/dev/null 10 COMMAND
+env -u>/dev/null X COMMAND
+nice -n 2>/dev/null 5 COMMAND
+echo a | xargs 2> /dev/null COMMAND
+EOF
+# A redirection attached to git's own words, or between them, is cut out
+# (#352). SUB stands for the subcommand.
+while IFS= read -r shape; do
+    check "refused: $shape" "deny" "$(bash_in "$project" "${shape%%SUB*}commit${shape#*SUB}")"
+    check "allowed with status: $shape" "" "$(bash_in "$project" "${shape%%SUB*}status${shape#*SUB}")"
+done <<'EOF'
+git SUB>/dev/null
+git SUB</dev/null>>/dev/null
+git 2>/dev/null SUB -m x
+git 2> /dev/null SUB -m x
+git>/dev/null SUB -m x
+git 2>&1>/dev/null SUB -m x
+git >! /dev/null SUB -m x
+git <<- E SUB -m x
+git -c 2>/dev/null a=b SUB -m x
+git -C>/dev/null . SUB -m x
+git -c x="a>b" SUB
+git -c x="<a>" SUB
+git -c x="a>" SUB>/dev/null
+git -c x="a>" 2>/dev/null SUB
+git -c x="a>" 2> /dev/null SUB
+EOF
+# `git stash list` and `show` are reads wherever the redirection stands, and
+# any other stash is not.
+while IFS= read -r c; do
+    check "allowed: $c" "" "$(bash_in "$project" "$c")"
+done <<'EOF'
+git stash list>/dev/null
+git stash show>/dev/null
+git stash>/dev/null list
+git stash> /dev/null list
+git stash 2>/dev/null list
+git -c x="a b" 2>/dev/null stash >/dev/null list
+git -c x="a b" stash>/dev/null 2>/dev/null list
+git stash 2> /dev/null show -p
+EOF
+while IFS= read -r c; do
+    check "refused: $c" "deny" "$(bash_in "$project" "$c")"
+done <<'EOF'
+git stash>/dev/null
+git stash 2>/dev/null
+git stash > list
+git stash> list
+git stash >! list
+git stash>/dev/null push
+git stash >"a list"
+git stash >a\ list
+git stash >${x:-a list }
 EOF
 # The `&` of a redirection is no separator, and one beside it still is.
 check "a pipe after 2>&1" "" "$(bash_in "$project" 'git status 2>&1 | head')"
@@ -136,6 +192,11 @@ check "git stash list with &> attached" "" "$(bash_in "$project" 'git stash list
 check "git stash with &> attached" "deny" "$(bash_in "$project" 'git stash&>/dev/null')"
 check "git commit with &>> attached" "deny" "$(bash_in "$project" 'git commit&>>/dev/null')"
 check "cd with &> attached" "deny" "$(bash_in "$work" "cd $project&>/dev/null && git commit -m x")"
+# Each reading follows its own `cd`.
+check "cd with a redirection attached" "deny" "$(bash_in "$work" "cd $project>/dev/null; git commit -m x")"
+check "cd with a redirection before its folder" "deny" "$(bash_in "$work" "cd 2>/dev/null $project; git commit -m x")"
+check "a cd only the second reading sees" "deny" "$(bash_in "$project" 'if true; then>/dev/null cd /tmp | git commit -m x; fi')"
+check "a cd elsewhere with a redirection attached" "" "$(bash_in "$project" "cd $other>/dev/null; git commit -m x")"
 for sep in '&&' '&' '|'; do
     check "a zsh number glob before $sep" "deny" "$(bash_in "$project" "echo f<->$sep git commit -m x")"
 done
@@ -149,6 +210,17 @@ check "a cd after a redirection, in a pipe" "deny" "$(bash_in "$project" '2>/dev
 check "a background & after 2>&1" "deny" "$(bash_in "$project" 'sleep 1 2>&1& git commit -m x')"
 check "a background & after an escaped >" "deny" "$(bash_in "$project" 'echo \>& git commit -m x')"
 check "&& before a redirection" "deny" "$(bash_in "$project" 'true &&>/dev/null git commit -m x')"
+
+# A long command is read well inside the hook's 5-second timeout, past which
+# Claude Code runs it. The scan starts no process for a line, so 4,000 lines,
+# which took the one before #352 about 10 seconds, leave room for a loaded
+# machine.
+lines=$(awk 'BEGIN { for (i = 0; i < 4000; i++) print "echo a" i " >/dev/null" }')
+start=$(date +%s)
+check "a long command" "deny" "$(bash_in "$project" "$lines
+git commit -m x")"
+took=$(($(date +%s) - start))
+check "a long command is read in time" "under 5s" "$([ "$took" -lt 5 ] && echo 'under 5s' || echo "${took}s")"
 
 # Reads, gh and the supervise scripts still run.
 check "git status" "" "$(bash_in "$project" 'git status')"

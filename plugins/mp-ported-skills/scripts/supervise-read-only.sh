@@ -37,14 +37,21 @@
 # (`2>&1`, `&>`, `>|`). It drops quotes and backslashes, and skips VAR=value,
 # shell keywords, a redirection before the program with its file (#346), env,
 # command, builtin, exec, time, nohup, nice, timeout, xargs, eval and `sh -c`.
+# The text is read twice (#352): as split, and with each redirection cut out
+# along with its file descriptor and its file, which finds a git command with
+# one attached to a word or among its words (`git stash>f`, `git 2> f commit`).
+# Quotes are dropped first, so the second reading takes a quoted `>` for a
+# redirection (`git -c x="<a>" commit`), and the first still finds the command.
+# A command is refused when either reading finds it.
 # It guards against a slip, not a determined session: a file written from
 # Bash (`>`, `sed -i`, `cp`), a git command that names its checkout with
 # `--git-dir` or `--work-tree`, one built from variables, and a script that
-# runs git all get through. So does a git command with a redirection the scan
-# does not skip: one to a quoted file name with a space in it, one attached to
-# the word before it (`then>f git commit`, `git stash>f`; `&>` is read), one
-# between `git` and its subcommand, or one among the arguments of a program it
-# skips (`timeout 5 2> f git commit`).
+# runs git all get through. So does a git command after a redirection whose
+# file is a quoted name with a space in it, one after a redirection with a
+# named descriptor (`{fd}>f git commit`), one whose words a process
+# substitution parts (`git 2> >(cat) commit`), and one where a quoted `<` or
+# `>` takes the subcommand from the second reading and a redirection hides it
+# from the first (`timeout 5 2> f git -c x="a>" commit`).
 #
 # Known gap: the split drops quotes, so it reads quoted text as commands.
 # Text that only names a git command after a separator, a `}`, a `]]` or a
@@ -121,7 +128,10 @@ case $cmd in *git*) ;; *) exit 0 ;; esac
 # ends the word before it (`git stash&>f`). zsh's number glob (`<->`, `<1-9>`)
 # is no redirection. Then split on the separators, and before a `}` or `]]`
 # that is a word of its own: twice, since one pass takes the space two of
-# them share.
+# them share. Last, drop the quotes and backslashes, and start a line that held
+# one, or a `${` or `$[`, whose text may hold spaces, with a `;` word: no other
+# is left after the split. This runs over the whole text at once, since a
+# process for each line ran past the hook's timeout on a long command (#352).
 split=$(printf '%s' "$cmd" | sed -E \
     -e 's/<[0-9]*-[0-9]*>/*/g' \
     -e 's/(^|[^\\])&(>>?)&?\|?/\1 \2/g' \
@@ -129,106 +139,166 @@ split=$(printf '%s' "$cmd" | sed -E \
     -e 's/(^|[^\\])<&/\1</g' \
     -e 's/(&&|\|\||[;&|()`])/\n/g' \
     -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\2\3/g' \
-    -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\2\3/g')
+    -e 's/(^|[[:space:]])([}]|]])([[:space:]]|$)/\1\n\2\3/g' |
+    sed -E -e '/["'\''\\]|[$][{[]/s/^/; /' -e 's/["'\''\\]//g')
+# The second reading: digits that stand alone before a redirection are its file
+# descriptor, and go with it.
+cut=$split
+case $split in
+    *[\<\>]*)
+        cut=$(printf '%s\n' "$split" | sed -E \
+            -e 's/(^|[[:space:]])[0-9]+([<>])/\1\2/g' \
+            -e 's/(<<-|[<>]+!?)[[:space:]]*[^[:space:]<>]*/ /g') ;;
+esac
+
+# The folders already found not held, one a line: a long command names the
+# same one on many lines, and held starts several processes.
+clear='
+'
+held_once() { # <folder>: held, asked once for each folder
+    case $clear in *"
+$1
+"*) return 1 ;; esac
+    held "$1" && return 0
+    clear="$clear$1
+"
+    return 1
+}
+
+# skip_redirection <word> <words left>: when the word starts a redirection,
+# after its file descriptor, set skip to the redirection's number of words: two
+# when its file is the next word.
+skip_redirection() {
+    redir=${1#"${1%%[!0-9]*}"}
+    case $redir in
+        *[\<\>] | *[\<\>]! | '<<-') skip=2 ;;
+        *) skip=1 ;;
+    esac
+    [ "$2" -ge "$skip" ] || skip=1
+    case $redir in [\<\>]*) return 0 ;; esac
+    return 1
+}
+
 # The folder is followed twice: dir takes every `cd`, and plain leaves out one
 # after a `}`, a `]]` or a redirection, which may be another command's
 # argument (`echo ]] cd /tmp`) or not run. A git command is refused when
-# either folder is held.
-dir=$cwd
-plain=$cwd
-oldIFS=$IFS
-IFS='
-'
-set -f
-for seg in $split; do
-    seg=$(printf '%s' "$seg" | tr -d "\"'\\\\")
-    IFS=$oldIFS
-    # shellcheck disable=SC2086
-    set -- $seg
+# either folder is held. Each reading follows its own, so a `cd` that only the
+# second finds cannot move the first away from a held checkout.
+scan() { # <text>: refuse when a line of it runs a guarded git command
+    dir=$cwd
+    plain=$cwd
     IFS='
 '
-    # Skip words that run what follows them.
-    sure=1
-    while [ $# -gt 0 ]; do
-        case $1 in
-            [A-Za-z_]*=*) shift; continue ;;
-            '}' | ']]') sure=0; shift; continue ;;
-            '{' | '!' | if | then | else | elif | do | while | until | always) shift; continue ;;
-        esac
-        # A redirection, after its file descriptor, and its file when that is
-        # the next word.
-        redir=${1#"${1%%[!0-9]*}"}
-        case $redir in
-            [\<\>]*)
+    for seg in $1; do
+        IFS=$oldIFS
+        # shellcheck disable=SC2086
+        set -- $seg
+        IFS='
+'
+        quoted=0
+        [ "${1:-}" = ';' ] && { quoted=1; shift; }
+        # Skip words that run what follows them.
+        sure=1
+        while [ $# -gt 0 ]; do
+            case $1 in
+                [A-Za-z_]*=*) shift; continue ;;
+                '}' | ']]') sure=0; shift; continue ;;
+                '{' | '!' | if | then | else | elif | do | while | until | always) shift; continue ;;
+            esac
+            if skip_redirection "$1" $#; then
                 sure=0
-                shift
-                case $redir in
-                    *[\<\>] | *[\<\>]! | '<<-') [ $# -gt 0 ] && shift ;;
-                esac
-                continue ;;
-        esac
+                shift "$skip"
+                continue
+            fi
+            case ${1##*/} in
+                env)
+                    shift
+                    while [ $# -gt 0 ]; do
+                        case $1 in
+                            -u | -C | -P) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
+                            -* | [A-Za-z_]*=*) shift ;;
+                            *) break ;;
+                        esac
+                    done ;;
+                command | builtin | exec | time | nohup | eval)
+                    shift
+                    while [ $# -gt 0 ]; do
+                        case $1 in -*) shift ;; *) break ;; esac
+                    done ;;
+                nice | timeout | gtimeout)
+                    shift
+                    while [ $# -gt 0 ]; do
+                        case $1 in
+                            -n | -s | -k) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
+                            -* | [0-9]*) shift ;;
+                            *) break ;;
+                        esac
+                    done ;;
+                xargs)
+                    shift
+                    while [ $# -gt 0 ]; do
+                        case $1 in
+                            -I | -n | -P | -L | -s | -d | -E | -a) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
+                            -*) shift ;;
+                            *) break ;;
+                        esac
+                    done ;;
+                sh | bash | zsh | dash | ksh)
+                    if [ "${2:-}" = -c ] || [ "${2:-}" = -lc ]; then shift 2; else break; fi ;;
+                *) break ;;
+            esac
+        done
+        [ $# -gt 0 ] || continue
         case ${1##*/} in
-            env)
+            cd)
+                if [ $# -ge 2 ]; then dir=$(resolve "$2" "$dir"); else dir=$HOME; fi
+                [ "$sure" = 1 ] || continue
+                if [ $# -ge 2 ]; then plain=$(resolve "$2" "$plain"); else plain=$HOME; fi ;;
+            git)
                 shift
+                at=$dir
+                plain_at=$plain
                 while [ $# -gt 0 ]; do
                     case $1 in
-                        -u | -C | -P) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
-                        -* | [A-Za-z_]*=*) shift ;;
-                        *) break ;;
-                    esac
-                done ;;
-            command | builtin | exec | time | nohup | eval)
-                shift
-                while [ $# -gt 0 ]; do
-                    case $1 in -*) shift ;; *) break ;; esac
-                done ;;
-            nice | timeout | gtimeout)
-                shift
-                while [ $# -gt 0 ]; do
-                    case $1 in
-                        -n | -s | -k) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
-                        -* | [0-9]*) shift ;;
-                        *) break ;;
-                    esac
-                done ;;
-            xargs)
-                shift
-                while [ $# -gt 0 ]; do
-                    case $1 in
-                        -I | -n | -P | -L | -s | -d | -E | -a) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
+                        -C) [ $# -ge 2 ] || break; at=$(resolve "$2" "$at"); plain_at=$(resolve "$2" "$plain_at"); shift 2 ;;
+                        -c) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
                         -*) shift ;;
-                        *) break ;;
+                        *)
+                            skip_redirection "$1" $# || break
+                            quoted=0
+                            shift "$skip" ;;
                     esac
-                done ;;
-            sh | bash | zsh | dash | ksh)
-                if [ "${2:-}" = -c ] || [ "${2:-}" = -lc ]; then shift 2; else break; fi ;;
-            *) break ;;
+                done
+                # A redirection attached to the subcommand, or to the word after
+                # `stash`, is no part of it.
+                sub=${1:-}
+                case ${sub%%[<>]*} in
+                    commit | merge | rebase | checkout | switch | reset) ;;
+                    stash)
+                        shift
+                        # `stash> f`: the next word is the file.
+                        case $sub in
+                            *[\<\>] | *[\<\>]!) quoted=0; [ $# -gt 0 ] && shift ;;
+                            *[\<\>]*) quoted=0 ;;
+                        esac
+                        # On a line with quotes, a word after the redirection may
+                        # be the rest of its file's name (`>"a list"`), so it is
+                        # not skipped and the stash is refused, as before #352.
+                        # After a redirection earlier in the command, which the
+                        # hook did not read then, it is skipped.
+                        while [ "$quoted" = 0 ] && [ $# -gt 0 ] && skip_redirection "$1" $#; do
+                            shift "$skip"
+                        done
+                        sub=${1:-}
+                        case ${sub%%[<>]*} in list | show) continue ;; esac ;;
+                    *) continue ;;
+                esac
+                { held_once "$at" || { [ "$plain_at" != "$at" ] && held_once "$plain_at"; }; } && { set +f; IFS=$oldIFS; refuse; } ;;
         esac
     done
-    [ $# -gt 0 ] || continue
-    case ${1##*/} in
-        cd)
-            if [ $# -ge 2 ]; then dir=$(resolve "$2" "$dir"); else dir=$HOME; fi
-            [ "$sure" = 1 ] || continue
-            if [ $# -ge 2 ]; then plain=$(resolve "$2" "$plain"); else plain=$HOME; fi ;;
-        git)
-            shift
-            at=$dir
-            plain_at=$plain
-            while [ $# -gt 0 ]; do
-                case $1 in
-                    -C) [ $# -ge 2 ] || break; at=$(resolve "$2" "$at"); plain_at=$(resolve "$2" "$plain_at"); shift 2 ;;
-                    -c) if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
-                    -*) shift ;;
-                    *) break ;;
-                esac
-            done
-            case ${1:-} in
-                commit | merge | rebase | checkout | switch | reset) ;;
-                stash) case ${2:-} in list | show) continue ;; esac ;;
-                *) continue ;;
-            esac
-            { held "$at" || { [ "$plain_at" != "$at" ] && held "$plain_at"; }; } && { set +f; IFS=$oldIFS; refuse; } ;;
-    esac
-done
+}
+oldIFS=$IFS
+set -f
+scan "$split"
+[ "$cut" = "$split" ] || scan "$cut"
 exit 0
